@@ -1,0 +1,98 @@
+/***************************************************************************
+ *   Copyright (C) 1998-2026 by authors (see AUTHORS.txt)                  *
+ *                                                                         *
+ *   This file is part of LuxRender.                                       *
+ *                                                                         *
+ *   LuxRender is free software; you can redistribute it and/or modify     *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 3 of the License, or     *
+ *   any later version.                                                    *
+ *                                                                         *
+ *   LuxRender is distributed in the hope that it will be useful,          *
+ *   but WITHOUT ANY WARRANTY; without even the implied warranty of        *
+ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the          *
+ *   GNU General Public License for more details.                          *
+ *                                                                         *
+ *   You should have received a copy of the GNU General Public License     *
+ *   along with this program. If not, see <http://www.gnu.org/licenses/>   *
+ *                                                                         *
+ *   This project is based on PBRT; see <http://www.pbrt.org>              *
+ ***************************************************************************/
+
+// Stochastic progressive photon mapping.
+
+#ifndef LUX2_INTEGRATORS_SPPM_H
+#define LUX2_INTEGRATORS_SPPM_H
+
+#include "core/integrator.h"
+#include "core/renderinghints.h"
+#include "integrators/sppm/sppm_arena.h"
+#include "integrators/sppm/sppm_types.h"
+#include "integrators/wavefront/lane/tile_ctx.h"
+
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace lux2
+{
+    struct PluginContext;
+    class Scene;
+    class PixelSampler;
+
+    class SPPMIntegrator : public SurfaceIntegrator
+    {
+    public:
+        explicit SPPMIntegrator(const sppm::Params &p) : m_p(p) {}
+
+        int PassCount() const override { return 1; }
+        bool SupportsMedia() const override { return false; }
+        bool WholeFrame() const override { return true; }
+
+        void Start(const Scene &scene) override;
+        void End(const Scene &scene) override;
+
+        // Not used; the driver calls RenderPass because WholeFrame().
+        void RenderTile(const Scene &, const Tile &, Film &, Sampler &,
+                        IntegratorWorkerState *, uint64_t, uint32_t) override;
+
+        // One full iteration.
+        void RenderPass(const Scene &scene, Film &dest, Sampler &sampler,
+                        uint32_t passIndex, uint64_t sampleBasis) override;
+
+        static std::shared_ptr<SurfaceIntegrator> CreateSurfaceIntegrator(
+            const PluginContext &ctx);
+
+    private:
+        SpectrumWavelengthsP PassWavelength(uint32_t pass) const;
+        void EyePhase(const Scene &, Film &, Sampler &, uint64_t basis,
+                      const SpectrumWavelengthsP &sw);
+        void EyeTile(const Scene &, const Tile &, Film &, Sampler &,
+                     uint64_t basis, const SpectrumWavelengthsP &sw,
+                     const PixelSampler *ps);
+        void CompactAndInitRadius(uint32_t pass);
+        void BuildGrid();
+        void PhotonPhase(Sampler &, uint32_t pass, uint64_t basis,
+                         const SpectrumWavelengthsP &sw);
+        // phi is already XYZ, so no wavelength needed.
+        void UpdatePhase(uint32_t pass);
+        void ResolveIndirect(Film &dest);
+
+        sppm::Params m_p;
+        const Scene *m_scene = nullptr;
+
+        std::vector<LightsSamplingStrategy> m_lsD, m_lsP;
+        TileCtx m_ctx; // immutable during a pass
+
+        sppm::Grid m_grid;
+        sppm::Arena m_arena;
+        sppm::PassStats m_stats;
+        uint32_t m_nValid = 0; // hitpoints this pass
+
+        // Eye pass traversal order.
+        std::shared_ptr<PixelSampler> m_eyePixelSampler;
+    };
+
+} // namespace lux2
+
+#endif // LUX2_INTEGRATORS_SPPM_H

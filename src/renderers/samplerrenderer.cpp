@@ -101,6 +101,38 @@ namespace lux2
         };
         tbb::enumerable_thread_specific<WorkerState> ets(makeWorker);
 
+        // Full frame integrators (SPPM) run their own pass loop.
+        if (integrator.WholeFrame())
+        {
+            WorkerState &ws0 = ets.local();
+            RenderThreadPool::Get().RunInArena([&]
+            {
+                uint32_t wpass = 0;
+                while (m_state.load() != RenderState::Terminate)
+                {
+                    // One SPPM pass == one sample-per-pixel.
+                    if (haltSpp > 0 && double(wpass + 1) >= double(haltSpp))
+                        break;
+                    if (haltTime > 0 &&
+                        std::chrono::duration<double>(
+                            std::chrono::steady_clock::now() - startTime)
+                                .count() >= double(haltTime))
+                    {
+                        break;
+                    }
+                    integrator.RenderPass(scene, film, *ws0.sampler, wpass,
+                                          uint64_t(wpass));
+                    film.AddSampleCount(1.0);
+                    ++wpass;
+                    while (m_state.load() == RenderState::Pause)
+                        std::this_thread::sleep_for(
+                            std::chrono::milliseconds(20));
+                }
+            });
+            integrator.End(scene);
+            return;
+        }
+
         // Repeat passes until every pixel reaches haltSpp (or haltTime).
         std::atomic<uint32_t> cursor{0};
         uint64_t pass = 0;

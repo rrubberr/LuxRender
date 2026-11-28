@@ -69,10 +69,11 @@ namespace lux2
         return r;
     }
 
-    // Refill dead lanes with blend.
-    template <class Lane, class SamplerT>
+    // Refill dead lanes with blend. CursorT is JobCursor or
+    // PixelSamplerCursor.
+    template <class Lane, class SamplerT, class CursorT>
     void RefillLanes(Lane &lane, const Camera *camera, const SamplerT &sampler,
-                     JobCursor &jobs, uint64_t sampleBasis, int k = 2)
+                     CursorT &jobs, uint64_t sampleBasis, int k = 2)
     {
         PixelPlan plan;
         if (!PlanPixels(camera, sampler, jobs, sampleBasis, lane.core.alive, k,

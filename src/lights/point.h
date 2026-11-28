@@ -79,6 +79,13 @@ namespace lux2
             return FloatP(0.f);
         }
 
+        // Light path origin sampling.
+        MaskP Sample_Le(const SpectrumWavelengthsP &sw,
+                        const FloatP &u0, const FloatP &u1, const FloatP &u2,
+                        BSDFPtr *bsdf, DifferentialGeometryP *dg,
+                        FloatP *pdfArea, SWCSpectrumP *Le,
+                        MaskP active = MaskP(true)) const override;
+
         static std::shared_ptr<Light> CreateLight(const PluginContext &ctx);
 
         bool OriginPoint(Point3f *out) const override

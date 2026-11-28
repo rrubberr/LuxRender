@@ -82,6 +82,9 @@ namespace lux2
                         const SpectrumWavelengthsP &sw,
                         MaskP active) override;
 
+        // Replace the indirect estimate of the active group.
+        void SetIndirectXYZ(const float *xyz3PerPixel) override;
+
         void Merge(Film *other) override;
 
         // Average samples per pixel == total committed / crop pixel count.
@@ -282,6 +285,9 @@ namespace lux2
             HugeVector<float> bX, bY, bZ, bAlpha, bW;
             // Light tracing accumulators (interleaved, size = 4 * npix).
             HugeVector<float> lRGB;
+            // Indirect radiance estimate.
+            HugeVector<float> iRGB;
+            static constexpr size_t kIndStride = 3;
         };
 
         // Composite modifiers.

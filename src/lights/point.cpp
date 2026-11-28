@@ -89,6 +89,36 @@ namespace lux2
         return valid;
     }
 
+    MaskP PointLight::Sample_Le(const SpectrumWavelengthsP &sw,
+                                const FloatP &, const FloatP &, const FloatP &,
+                                BSDFPtr *bsdf, DifferentialGeometryP *dg,
+                                FloatP *pdfArea, SWCSpectrumP *LeOut,
+                                MaskP active) const
+    {
+        // Emission origin is the point position when there is no surface.
+        const Point3fP lp(FloatP(m_pos.x()), FloatP(m_pos.y()),
+                          FloatP(m_pos.z()));
+
+        DifferentialGeometryP d;
+        d.p = lp;
+        d.n = Normal3fP(FloatP(0.f));
+        d.ng = Normal3fP(FloatP(0.f));
+        d.entering = MaskP(false);
+        d.uv_u = FloatP(0.f);
+        d.uv_v = FloatP(0.f);
+        *dg = d;
+
+        // No emission BSDF!
+        enoki::masked(*bsdf, active) = BSDFPtr(nullptr);
+        enoki::masked(*pdfArea, active) = FloatP(0.f);
+
+        // Radiant intensity spectrum is base color * gain.
+        const SWCSpectrumP base = m_L->Evaluate(DifferentialGeometryP(), sw,
+                                                active);
+        enoki::masked(*LeOut, active) = base * FloatP(m_gain);
+        return active;
+    }
+
     float PointLight::Power() const
     {
         // Lux Lbase->Y() * gain * 4pi.

@@ -61,6 +61,16 @@ namespace lux2
         // Called once before the first pass.
         virtual void Start(const Scene &scene) { (void)scene; }
 
+        // Full frame integrators drive their own pass loop.
+        virtual bool WholeFrame() const { return false; }
+
+        // One iteration.
+        virtual void RenderPass(const Scene & /*scene*/, Film & /*dest*/,
+                                Sampler & /*sampler*/, uint32_t /*passIndex*/,
+                                uint64_t /*sampleBasis*/)
+        {
+        }
+
         // True if this integrator advances rays through media.
         virtual bool SupportsMedia() const { return false; }
 

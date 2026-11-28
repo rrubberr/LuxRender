@@ -90,9 +90,7 @@ namespace lux2
         SWCSpectrum_(const Base &b) : Base(b) {}
     };
 
-    // Scalar and packet aliases.
-
-    // With monochromatic SWA,  each lane carries a single wavelength.
+    // With monochromatic SWA, each lane carries a single wavelength.
     using SWCSpectrum = SWCSpectrum_<Float>;
     using SWCSpectrumP = FloatP;
 

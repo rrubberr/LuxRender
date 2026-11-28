@@ -27,6 +27,7 @@
 #include "core/math/simd_transpose.h"
 #include "core/math/vecp.h"
 #include "core/memory/huge_alloc.h"
+#include "core/spatial/radix_sort.h"
 
 #include <enoki/array.h>
 #include <tbb/blocked_range.h>
@@ -214,8 +215,9 @@ namespace lux2
     class HashGrid
     {
     public:
-        static_assert(WORDS % uint32_t(SimdLanes) == 0u && WORDS >= 4u,
-                      "record must tile the vector width and hold xyz");
+        // Records are loaded with transpose.
+        static_assert(WORDS % uint32_t(RecordGranule) == 0u && WORDS >= 8u,
+                      "record must be a multiple of 8 words and hold xyz");
 
         HashGrid() = default;
         HashGrid(const HashGrid &) = delete;
@@ -661,76 +663,11 @@ namespace lux2
         }
 
         // LSD radix sort of `n` (slot<<32 | index) pairs keyed by the
-        // high 32 bits.
+        // high 32 bits. Delegates to the shared stable implementation.
         uint64_t *RadixSortBySlot(uint64_t *a, uint64_t *b, uint32_t n,
                                   uint32_t slotBits) const
         {
-            const uint32_t numChunks =
-                (n + kRadixChunk - 1u) / kRadixChunk;
-            assert(slotBits <= 24u); // 12-bit digits, at most two passes
-            const uint32_t w = 12u;
-            const uint32_t numPasses = (slotBits + w - 1u) / w;
-
-            std::vector<uint32_t> hist(std::size_t(numChunks) * (1u << w), 0u);
-
-            uint64_t *src = a;
-            uint64_t *dst = b;
-            for (uint32_t pass = 0; pass < numPasses; ++pass)
-            {
-                const uint32_t shift = 32u + pass * w;
-                const uint32_t pw =
-                    std::min(w, slotBits - pass * w); // last pass may be narrow
-                const uint64_t pmask = (1ull << pw) - 1ull;
-
-                tbb::parallel_for(
-                    tbb::blocked_range<uint32_t>(0u, numChunks),
-                    [&](const tbb::blocked_range<uint32_t> &chunks)
-                    {
-                        for (uint32_t c = chunks.begin(); c != chunks.end(); ++c)
-                        {
-                            uint32_t *row = &hist[std::size_t(c) << w];
-                            const uint32_t r0 = c * kRadixChunk;
-                            const uint32_t r1 =
-                                std::min(r0 + kRadixChunk, n);
-                            for (uint32_t i = r0; i < r1; ++i)
-                                row[(src[i] >> shift) & pmask]++;
-                        }
-                    });
-
-                // Exclusive scan.
-                uint32_t run = 0;
-                const uint32_t digits = 1u << pw;
-                for (uint32_t d = 0; d < digits; ++d)
-                    for (uint32_t c = 0; c < numChunks; ++c)
-                    {
-                        uint32_t *cell = &hist[std::size_t(c) << w] + d;
-                        const uint32_t cnt = *cell;
-                        *cell = run;
-                        run += cnt;
-                    }
-                assert(run == n);
-
-                tbb::parallel_for(
-                    tbb::blocked_range<uint32_t>(0u, numChunks),
-                    [&](const tbb::blocked_range<uint32_t> &chunks)
-                    {
-                        for (uint32_t c = chunks.begin(); c != chunks.end(); ++c)
-                        {
-                            uint32_t *row = &hist[std::size_t(c) << w];
-                            const uint32_t r0 = c * kRadixChunk;
-                            const uint32_t r1 =
-                                std::min(r0 + kRadixChunk, n);
-                            for (uint32_t i = r0; i < r1; ++i)
-                                dst[row[(src[i] >> shift) & pmask]++] = src[i];
-                        }
-                    });
-
-                if (pass + 1u < numPasses)
-                    std::fill(hist.begin(), hist.end(), 0u);
-
-                std::swap(src, dst);
-            }
-            return src;
+            return RadixSortByKey(a, b, n, slotBits);
         }
 
         // Parallel point build.

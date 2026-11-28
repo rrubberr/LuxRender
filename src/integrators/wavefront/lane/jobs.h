@@ -28,6 +28,7 @@
 #include "core/color/color.h"
 #include "core/math/ray.h"
 #include "core/math/vecp.h"
+#include "core/pixelsampler.h"
 #include "core/rng.h"
 #include "core/sampler.h"
 #include "core/tilequeue.h"
@@ -75,6 +76,37 @@ namespace lux2
         }
     };
 
+    // Enumerate (px, py, s) jobs over a tile in the order produced by a PixelSampler.
+    struct PixelSamplerCursor
+    {
+        const PixelSampler *ps;
+        Tile tile;
+        uint32_t spp;
+        uint32_t total;
+        uint32_t pos = 0;
+        uint32_t s = 0;
+
+        PixelSamplerCursor(const PixelSampler *p, const Tile &t, uint32_t n)
+            : ps(p), tile(t), spp(n), total(p ? p->TotalPixels(t) : 0u)
+        {
+        }
+
+        bool Next(Job &j)
+        {
+            if (s >= spp || total == 0u)
+                return false;
+            int x, y;
+            ps->GetPixel(pos, tile, &x, &y);
+            j = Job{x, y, s};
+            if (++pos == total)
+            {
+                pos = 0;
+                ++s;
+            }
+            return true;
+        }
+    };
+
     // Produce each new lane.
     struct PixelPlan
     {
@@ -87,8 +119,9 @@ namespace lux2
     };
 
     // Fill dead lanes from the job queue.
+    template <class CursorT>
     inline bool PlanPixels(const Camera *camera, const Sampler &sampler,
-                           JobCursor &jobs, uint64_t sampleBasis,
+                           CursorT &jobs, uint64_t sampleBasis,
                            const MaskP &alive, int k, PixelPlan &out,
                            uint32_t maxFill = 0u, uint32_t lensDimBase = 0u)
     {

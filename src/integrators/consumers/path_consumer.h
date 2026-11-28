@@ -440,7 +440,8 @@ namespace lux2
         PathLanes &Tail() { return mL; }
         void SetTail(const PathLanes &t) { mL = t; }
 
-      private:
+      protected:
+        // Derived consumers (SPPM eye pass) reuse the transport state.
         const TileCtx &m_c;
         const PathConfig &m_cfg;
         PathLanes mL;

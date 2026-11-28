@@ -84,6 +84,9 @@ namespace lux2
         {
         }
 
+        // SPPM calls once per pass to add XYZ to the image composite.
+        virtual void SetIndirectXYZ(const float * /*xyz3PerPixel*/) {}
+
         // Merge another film's buffer into this one.
         virtual void Merge(Film *other) = 0;
 

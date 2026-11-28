@@ -70,6 +70,7 @@ namespace lux2
             s.bAlpha.assign(n, 0.f);
             s.bW.assign(n, 0.f);
             s.lRGB.assign(n * BufferSet::kStride, 0.f);
+            s.iRGB.assign(n * BufferSet::kIndStride, 0.f);
         }
         m_gmod.assign(m_groups.size(), GroupModifier{});
         m_activeGroup = 0;
@@ -93,6 +94,7 @@ namespace lux2
             std::fill(s.bAlpha.begin(), s.bAlpha.end(), 0.f);
             std::fill(s.bW.begin(), s.bW.end(), 0.f);
             std::fill(s.lRGB.begin(), s.lRGB.end(), 0.f);
+            std::fill(s.iRGB.begin(), s.iRGB.end(), 0.f);
         }
         m_totalCommitted.store(0.0, std::memory_order_relaxed);
     }
@@ -152,6 +154,16 @@ namespace lux2
         enoki::scatter_add(bufZ, weight * xyzP[2], idx, ok);
         enoki::scatter_add(bufA, alpha * weight, idx, ok);
         enoki::scatter_add(bufW, weight, idx, ok);
+    }
+
+    void FlexImageFilm::SetIndirectXYZ(const float *xyz3PerPixel)
+    {
+        BufferSet &bs = Active();
+        if (bs.iRGB.empty() || !xyz3PerPixel)
+            return;
+        // Replace.
+        std::memcpy(bs.iRGB.data(), xyz3PerPixel,
+                    bs.iRGB.size() * sizeof(float));
     }
 
     void FlexImageFilm::SplatLight(const FloatP &x, const FloatP &y,
@@ -401,6 +413,15 @@ namespace lux2
                 XYZColor lc(lx * invP, ly * invP, lz * invP);
                 acc += GroupConvertIsIdentity(g) ? lc : sc.converts[g].Adapt(lc);
             }
+        }
+        // Indirect radiance estimate added after normalization.
+        if (!sets.empty() && !sets[0].iRGB.empty())
+        {
+            const BufferSet &s = sets[0];
+            const float *p = &s.iRGB[idx * BufferSet::kIndStride];
+            const XYZColor ic(p[0], p[1], p[2]);
+            acc += GroupConvertIsIdentity(0) ? ic
+                                             : sc.converts[0].Adapt(ic);
         }
         alpha = started > 0 ? aSum / float(started) : 0.f;
         return acc;

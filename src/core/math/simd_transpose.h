@@ -127,6 +127,75 @@ namespace lux2
         out[15] = rf;
     }
 
+    // 16 records x 8 words -> out[w] holds word w of all 16 records.
+    inline void Transpose16x8Paired(const __m512 rows[8], __m512 out[8])
+    {
+        const __m512 a0 = _mm512_unpacklo_ps(rows[0], rows[1]);
+        const __m512 a1 = _mm512_unpackhi_ps(rows[0], rows[1]);
+        const __m512 a2 = _mm512_unpacklo_ps(rows[2], rows[3]);
+        const __m512 a3 = _mm512_unpackhi_ps(rows[2], rows[3]);
+        const __m512 b0 = _mm512_unpacklo_ps(rows[4], rows[5]);
+        const __m512 b1 = _mm512_unpackhi_ps(rows[4], rows[5]);
+        const __m512 b2 = _mm512_unpacklo_ps(rows[6], rows[7]);
+        const __m512 b3 = _mm512_unpackhi_ps(rows[6], rows[7]);
+
+        const __m512 t0 = _mm512_shuffle_ps(a0, a2, _MM_SHUFFLE(1, 0, 1, 0));
+        const __m512 t1 = _mm512_shuffle_ps(a0, a2, _MM_SHUFFLE(3, 2, 3, 2));
+        const __m512 t2 = _mm512_shuffle_ps(a1, a3, _MM_SHUFFLE(1, 0, 1, 0));
+        const __m512 t3 = _mm512_shuffle_ps(a1, a3, _MM_SHUFFLE(3, 2, 3, 2));
+        const __m512 u0 = _mm512_shuffle_ps(b0, b2, _MM_SHUFFLE(1, 0, 1, 0));
+        const __m512 u1 = _mm512_shuffle_ps(b0, b2, _MM_SHUFFLE(3, 2, 3, 2));
+        const __m512 u2 = _mm512_shuffle_ps(b1, b3, _MM_SHUFFLE(1, 0, 1, 0));
+        const __m512 u3 = _mm512_shuffle_ps(b1, b3, _MM_SHUFFLE(3, 2, 3, 2));
+
+        out[0] = _mm512_shuffle_f32x4(t0, u0, _MM_SHUFFLE(2, 0, 2, 0));
+        out[1] = _mm512_shuffle_f32x4(t1, u1, _MM_SHUFFLE(2, 0, 2, 0));
+        out[2] = _mm512_shuffle_f32x4(t2, u2, _MM_SHUFFLE(2, 0, 2, 0));
+        out[3] = _mm512_shuffle_f32x4(t3, u3, _MM_SHUFFLE(2, 0, 2, 0));
+        out[4] = _mm512_shuffle_f32x4(t0, u0, _MM_SHUFFLE(3, 1, 3, 1));
+        out[5] = _mm512_shuffle_f32x4(t1, u1, _MM_SHUFFLE(3, 1, 3, 1));
+        out[6] = _mm512_shuffle_f32x4(t2, u2, _MM_SHUFFLE(3, 1, 3, 1));
+        out[7] = _mm512_shuffle_f32x4(t3, u3, _MM_SHUFFLE(3, 1, 3, 1));
+    }
+
+    // Exact inverse of Transpose16x8Paired: field-major in[w] back to the
+    // paired rows described above.
+    inline void Untranspose16x8Paired(const __m512 in[8], __m512 rows[8])
+    {
+        // Undo stage 3: t[c] = blocks {in[c].0, in[4+c].0, in[c].1, in[4+c].1},
+        //               u[c] = blocks {in[c].2, in[4+c].2, in[c].3, in[4+c].3}.
+        const __m512i ti = _mm512_setr_epi32(0, 1, 2, 3, 16, 17, 18, 19,
+                                             4, 5, 6, 7, 20, 21, 22, 23);
+        const __m512i ui = _mm512_setr_epi32(8, 9, 10, 11, 24, 25, 26, 27,
+                                             12, 13, 14, 15, 28, 29, 30, 31);
+        const __m512 t0 = _mm512_permutex2var_ps(in[0], ti, in[4]);
+        const __m512 t1 = _mm512_permutex2var_ps(in[1], ti, in[5]);
+        const __m512 t2 = _mm512_permutex2var_ps(in[2], ti, in[6]);
+        const __m512 t3 = _mm512_permutex2var_ps(in[3], ti, in[7]);
+        const __m512 u0 = _mm512_permutex2var_ps(in[0], ui, in[4]);
+        const __m512 u1 = _mm512_permutex2var_ps(in[1], ui, in[5]);
+        const __m512 u2 = _mm512_permutex2var_ps(in[2], ui, in[6]);
+        const __m512 u3 = _mm512_permutex2var_ps(in[3], ui, in[7]);
+
+        // In-lane 4x4 transpose is an involution.
+        const __m512 p0 = _mm512_unpacklo_ps(t0, t1);
+        const __m512 p1 = _mm512_unpackhi_ps(t0, t1);
+        const __m512 p2 = _mm512_unpacklo_ps(t2, t3);
+        const __m512 p3 = _mm512_unpackhi_ps(t2, t3);
+        rows[0] = _mm512_shuffle_ps(p0, p2, _MM_SHUFFLE(1, 0, 1, 0));
+        rows[1] = _mm512_shuffle_ps(p0, p2, _MM_SHUFFLE(3, 2, 3, 2));
+        rows[2] = _mm512_shuffle_ps(p1, p3, _MM_SHUFFLE(1, 0, 1, 0));
+        rows[3] = _mm512_shuffle_ps(p1, p3, _MM_SHUFFLE(3, 2, 3, 2));
+        const __m512 q0 = _mm512_unpacklo_ps(u0, u1);
+        const __m512 q1 = _mm512_unpackhi_ps(u0, u1);
+        const __m512 q2 = _mm512_unpacklo_ps(u2, u3);
+        const __m512 q3 = _mm512_unpackhi_ps(u2, u3);
+        rows[4] = _mm512_shuffle_ps(q0, q2, _MM_SHUFFLE(1, 0, 1, 0));
+        rows[5] = _mm512_shuffle_ps(q0, q2, _MM_SHUFFLE(3, 2, 3, 2));
+        rows[6] = _mm512_shuffle_ps(q1, q3, _MM_SHUFFLE(1, 0, 1, 0));
+        rows[7] = _mm512_shuffle_ps(q1, q3, _MM_SHUFFLE(3, 2, 3, 2));
+    }
+
  #endif // __AVX512F__
 
 #if defined(__AVX2__)
@@ -193,14 +262,37 @@ namespace lux2
     // Load one record per lane and transpose to field-major where f[w] holds
     // word w of every lane. recA[i] is lane i's record index; laneBits has
     // bit i set for active lanes.
+
+    // Records must be a whole number of 8-word half tiles (RecordGranule).
+    constexpr int RecordGranule = 8;
+
+#if defined(__AVX512F__)
+    namespace transpose_detail
+    {
+        // Two 8-word records in one vector: [ *lo | *hi ]; inactive -> zero.
+        inline __m512 LoadPair8(const std::uint32_t *lo, bool aLo,
+                                const std::uint32_t *hi, bool aHi)
+        {
+            const __m256 l = aLo ? _mm256_loadu_ps(reinterpret_cast<const float *>(lo))
+                                 : _mm256_setzero_ps();
+            const __m256 h = aHi ? _mm256_loadu_ps(reinterpret_cast<const float *>(hi))
+                                 : _mm256_setzero_ps();
+            return _mm512_castpd_ps(_mm512_insertf64x4(
+                _mm512_castps_pd(_mm512_castps256_ps512(l)),
+                _mm256_castps_pd(h), 1));
+        }
+    } // namespace transpose_detail
+#endif
+
     template <int RECORD_WORDS>
     inline void LoadRecords(SimdVec f[RECORD_WORDS], const std::uint32_t *base,
                             const std::uint32_t *recA, unsigned laneBits)
     {
-        static_assert(RECORD_WORDS % SimdLanes == 0,
-                      "record must tile the vector width exactly");
-        constexpr int TILES = RECORD_WORDS / SimdLanes;
+        static_assert(RECORD_WORDS % RecordGranule == 0,
+                      "record must be a whole number of 8-word half tiles");
 #if defined(__AVX512F__)
+        constexpr int TILES = RECORD_WORDS / SimdLanes;
+        constexpr bool HALF = (RECORD_WORDS % SimdLanes) != 0;
         for (int t = 0; t < TILES; ++t)
         {
             SimdVec rows[SimdLanes];
@@ -212,7 +304,24 @@ namespace lux2
                         base + std::size_t(recA[i]) * RECORD_WORDS + off));
             Transpose16x16Shuffle(rows, f + off);
         }
+        if constexpr (HALF)
+        {
+            // 16 records x 8 words at word offset 16 * TILES.
+            constexpr std::size_t off = std::size_t(SimdLanes) * TILES;
+            auto P = [&](int i)
+            { return base + std::size_t(recA[i]) * RECORD_WORDS + off; };
+            auto A = [&](int i) { return (laneBits >> i & 1u) != 0u; };
+            SimdVec rows[8];
+            for (int j = 0; j < 4; ++j)
+            {
+                rows[j] = transpose_detail::LoadPair8(P(j), A(j), P(j + 4), A(j + 4));
+                rows[4 + j] = transpose_detail::LoadPair8(P(8 + j), A(8 + j),
+                                                          P(12 + j), A(12 + j));
+            }
+            Transpose16x8Paired(rows, f + off);
+        }
 #else
+        constexpr int TILES = RECORD_WORDS / SimdLanes;
         for (int t = 0; t < TILES; ++t)
         {
             SimdVec rows[SimdLanes];
@@ -233,9 +342,35 @@ namespace lux2
     inline void StoreRecords(std::uint32_t *base, const SimdVec f[RECORD_WORDS],
                              const std::uint32_t *recA, unsigned laneBits)
     {
-        static_assert(RECORD_WORDS % SimdLanes == 0,
-                      "record must tile the vector width exactly");
+        static_assert(RECORD_WORDS % RecordGranule == 0,
+                      "record must be a whole number of 8-word half tiles");
         constexpr int TILES = RECORD_WORDS / SimdLanes;
+#if defined(__AVX512F__)
+        constexpr bool HALF = (RECORD_WORDS % SimdLanes) != 0;
+        if constexpr (HALF)
+        {
+            constexpr std::size_t off = std::size_t(SimdLanes) * TILES;
+            SimdVec rows[8];
+            Untranspose16x8Paired(f + off, rows);
+            auto P = [&](int i)
+            { return reinterpret_cast<float *>(
+                  base + std::size_t(recA[i]) * RECORD_WORDS + off); };
+            auto A = [&](int i) { return (laneBits >> i & 1u) != 0u; };
+            for (int j = 0; j < 4; ++j)
+            {
+                if (A(j))
+                    _mm256_storeu_ps(P(j), _mm512_castps512_ps256(rows[j]));
+                if (A(j + 4))
+                    _mm256_storeu_ps(P(j + 4), _mm256_castpd_ps(_mm512_extractf64x4_pd(
+                                                   _mm512_castps_pd(rows[j]), 1)));
+                if (A(8 + j))
+                    _mm256_storeu_ps(P(8 + j), _mm512_castps512_ps256(rows[4 + j]));
+                if (A(12 + j))
+                    _mm256_storeu_ps(P(12 + j), _mm256_castpd_ps(_mm512_extractf64x4_pd(
+                                                    _mm512_castps_pd(rows[4 + j]), 1)));
+            }
+        }
+#endif
         for (int t = 0; t < TILES; ++t)
         {
             SimdVec rows[SimdLanes];

@@ -557,19 +557,23 @@ namespace lux2
         // Sampler/filter/camera.
         {
             auto &samplerReg = DynamicLoader::registeredSamplers();
-            const std::string sname =
+            std::string sname =
                 desc.samplerName.empty() ? "lowdiscrepancy" : desc.samplerName;
             auto it = samplerReg.find(sname);
+            if (it == samplerReg.end())
+            {
+                // Never leave m_sampler null!
+                LOG(LUX_WARNING, LUX_NOERROR)
+                    << "No sampler plugin registered as '" << sname
+                    << "'; using 'lowdiscrepancy' instead";
+                sname = "lowdiscrepancy";
+                it = samplerReg.find(sname);
+            }
             if (it != samplerReg.end())
             {
                 PluginContext pctx;
                 pctx.params = &desc.samplerParams;
                 m_sampler = it->second(pctx);
-            }
-            else
-            {
-                LOG(LUX_ERROR, LUX_BADHANDLE)
-                    << "No sampler plugin registered as '" << sname << "'";
             }
         }
 
