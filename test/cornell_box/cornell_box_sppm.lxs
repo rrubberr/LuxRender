@@ -11,13 +11,13 @@ Sampler "metropolis"
 Accelerator "embree"
 
 SurfaceIntegrator "sppm"
-	"integer maxeyedepth" [32]
-	"integer maxphotondepth" [8]
+	"integer maxeyedepth" [8]
+	"integer maxphotondepth" [4]
 	"integer photonperpass" [1000000]
 	"integer hitpointperpass" [0]
 	"float startradius" [2.000000000000000]
 	"float alpha" [0.699999988079071]
-	"bool includeenvironment" ["true"]
+	"bool includeenvironment" ["false"]
 	"bool directlightsampling" ["true"]
 	"bool storeglossy" ["false"]
 	"bool useproba" ["true"]
@@ -29,7 +29,7 @@ SurfaceIntegrator "sppm"
 
 VolumeIntegrator "none"
 
-PixelFilter "blackmanharris"
+PixelFilter "gaussian"
 	"float xwidth" [3.299999952316284]
 	"float ywidth" [3.299999952316284]
 
@@ -43,8 +43,8 @@ Camera "perspective"
 	"float shutterclose" [0.041666666666667]
 
 Film "fleximage"
-	"integer xresolution" [500]
-	"integer yresolution" [500]
+	"integer xresolution" [512]
+	"integer yresolution" [512]
 	"float gamma" [2.200000000000000]
 	"float colorspace_white" [0.314275000000000 0.329411000000000]
 	"float colorspace_red" [0.630000000000000 0.340000000000000]

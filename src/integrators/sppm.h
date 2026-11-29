@@ -26,6 +26,7 @@
 
 #include "core/integrator.h"
 #include "core/renderinghints.h"
+#include "core/sampler.h"
 #include "integrators/sppm/sppm_arena.h"
 #include "integrators/sppm/sppm_types.h"
 #include "integrators/wavefront/lane/tile_ctx.h"
@@ -91,6 +92,9 @@ namespace lux2
 
         // Eye pass traversal order.
         std::shared_ptr<PixelSampler> m_eyePixelSampler;
+
+        // Dedicated ld stream for photons, sized to the pass.
+        std::unique_ptr<Sampler> m_photonSampler;
     };
 
 } // namespace lux2

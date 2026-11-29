@@ -37,6 +37,7 @@
 #include "core/register.h"
 #include "core/rng.h"
 #include "core/scene.h"
+#include "samplers/lowdiscrepancy.h"
 
 #include <tbb/blocked_range.h>
 #include <tbb/parallel_for.h>
@@ -103,6 +104,10 @@ namespace lux2
                 m_eyePixelSampler = it->second(pctx);
             }
         }
+
+        // Photons get their own ld stream sized to the pass.
+        m_photonSampler =
+            std::make_unique<LDSampler>(m_p.photonsPerPass, 0);
     }
 
     void SPPMIntegrator::End(const Scene &) {}
@@ -114,8 +119,7 @@ namespace lux2
             << "SPPM: RenderTile called; the driver must use RenderPass";
     }
 
-    // Eye and photons share one wavelength per pass so that hitpoint
-    // throughput, flux, and BSDF are evaluated at the same lambda.
+    // Eye and photons share one wavelength per pass.
     SpectrumWavelengthsP SPPMIntegrator::PassWavelength(uint32_t pass) const
     {
         float u;
@@ -164,7 +168,7 @@ namespace lux2
         EyePhase(scene, dest, sampler, basis, sw); // parallel over tiles
         CompactAndInitRadius(pass);                // parallel scan
         BuildGrid();                               // parallel
-        PhotonPhase(sampler, pass, basis, sw);     // parallel over photons
+        PhotonPhase(*m_photonSampler, pass, basis, sw); // parallel over photons
         m_stats.photonsEmitted += double(m_p.photonsPerPass);
         UpdatePhase(pass);                         // parallel over pixels
         ResolveIndirect(dest);                     // parallel over pixels
@@ -311,11 +315,7 @@ namespace lux2
         }
         m_nValid = run;
 
-        // Pass 0: legacy initial radius
-        //   R0 = scale * meanExtent / sqrt(hitpoint count) * 2
-        // applied to every pixel. The trailing *2.f is part of the legacy
-        // formula (hitpoints.cpp); the denominator is the hitpoint count,
-        // not the pixel count.
+        // Initial radius.
         if (pass == 0 && run > 0)
         {
             struct BB
@@ -357,9 +357,7 @@ namespace lux2
             std::fill(m_arena.R2.begin(), m_arena.R2.end(), R0 * R0);
         }
 
-        // Copy valid records, patching in the search radius. The grid
-        // stores the radius (QueryAt tests d2 <= r*r) while the arena
-        // tracks R^2.
+        // Copy valid records, patching in the search radius.
         const float *R2 = m_arena.R2.data();
         uint32_t *out = m_arena.gridRecs.data();
         tbb::parallel_for(0u, nChunks, [&](uint32_t c)
@@ -404,7 +402,7 @@ namespace lux2
         m_grid.BuildSpheres(recs, n, 2.f * maxR, sppm::GW_R);
     }
 
-    // ---------------------------------------------------------------- photons
+    // Photons
     void SPPMIntegrator::PhotonPhase(Sampler &sampler, uint32_t pass,
                                      uint64_t basis,
                                      const SpectrumWavelengthsP &sw)
@@ -425,9 +423,7 @@ namespace lux2
             return;
 
         const uint32_t total = m_p.photonsPerPass;
-        // Photon index is unique over the whole render so a low discrepancy
-        // stream keeps progressing across passes.
-        const uint64_t idxBase = uint64_t(pass) * total;
+        // Photon index.
         const uint32_t passSeed =
             uint32_t(SplitMix64(basis ^ 0xF07015ull) >> 32);
 
@@ -466,7 +462,7 @@ namespace lux2
                         idx[i] = 0;
                         if (deadF[i] > 0.f && next < last)
                         {
-                            idx[i] = uint32_t(idxBase + next++);
+                            idx[i] = next++;
                             take[i] = 1;
                             any_ = true;
                         }
@@ -502,19 +498,13 @@ namespace lux2
             });
     }
 
-    // ---------------------------------------------------------------- update
-    // Legacy radius schedule + shrinkage of the XYZ flux accumulator. phi is
-    // already in XYZ (converted at deposit with the strata 1/pdf weight), so
-    // no per-channel spectrum weight is applied here.
+    // Update.
     void SPPMIntegrator::UpdatePhase(uint32_t pass)
     {
         const size_t P = m_arena.pixels;
         const double alpha = m_p.alpha;
         const bool proba = m_p.useProba;
-        // Legacy proba schedule: R2 *= (pass + alpha) / (pass + 1), 0-based
-        // pass, applied to every pixel each pass. Unseen pixels keep tau=0
-        // (phi=0) and stay black in ResolveIndirect, so shrinking R2 for them
-        // is harmless and matches legacy's all-hitpoint shrink.
+        // Proba.
         const double gProba =
             (double(pass) + alpha) / double(pass + 1u);
 
@@ -529,12 +519,12 @@ namespace lux2
                     double g = 1.0;
                     if (proba)
                     {
-                        // Shrink every seen pixel each pass, regardless of M.
+                        // Shrink every pixel each pass.
                         g = gProba;
                     }
                     else if (M > 0.0)
                     {
-                        // Legacy non-proba: g = alpha*(P+M)/(alpha*P + M).
+                        // Lux non-proba where g = alpha*(P+M)/(alpha*P + M).
                         g = alpha * (Np + M) / (alpha * Np + M);
                     }
                     if (g <= 0.0 || !std::isfinite(g))
@@ -551,14 +541,13 @@ namespace lux2
                     m_arena.tauZ[i] =
                         float((double(m_arena.tauZ[i]) +
                                double(m_arena.phi[i * 3 + 2])) * gz);
-                    // Legacy: photonCount += accumPhotonCount (raw, not g*M).
+                    // Lux photonCount += accumPhotonCount (raw, not g*M).
                     m_arena.N[i] = Np + M;
                 }
             });
     }
 
-    // L_indirect(pixel) = tau / (pi R^2 Ne). Pixels that never had a
-    // hitpoint stay black.
+    // L_indirect(pixel) = tau / (pi R^2 Ne).
     void SPPMIntegrator::ResolveIndirect(Film &dest)
     {
         const double Ne = std::max(m_stats.photonsEmitted, 1.0);
@@ -591,7 +580,7 @@ namespace lux2
         dest.SetIndirectXYZ(m_arena.indirect.data());
     }
 
-    // ---------------------------------------------------------------- create
+    // Create!
     std::shared_ptr<SurfaceIntegrator> SPPMIntegrator::CreateSurfaceIntegrator(
         const PluginContext &ctx)
     {
@@ -616,23 +605,18 @@ namespace lux2
         p.lightPathStrategy = ps.FindOneString("lightpathstrategy", "one");
         p.pixelSampler = ps.FindOneString("pixelsampler", "hilbert");
 
-        // Legacy parameters accepted for scene compatibility and ignored:
-        // lookupaccel (all variants map to the sphere hash grid; kdtree
-        // warns), photonsampler ("amc" falls back to the addressed
-        // sampler), hitpointperpass, startk, parallelhashgridspare, debug.
-        // pixelsampler is honoured: it orders the eye-pass job queue (see
-        // Start()).
+        // These parameters are ignored, but accepted for compatibility.
         const std::string acc =
             ps.FindOneString("lookupaccel", "hybridhashgrid");
         if (acc == "kdtree")
             LOG(LUX_WARNING, LUX_NOERROR)
                 << "SPPM: lookupaccel \"kdtree\" is not implemented; using "
-                   "the sphere hash grid";
+                   "hash grid";
         const std::string psamp = ps.FindOneString("photonsampler", "halton");
         if (psamp == "amc")
             LOG(LUX_WARNING, LUX_NOERROR)
                 << "SPPM: photonsampler \"amc\" is not implemented; using "
-                   "the addressed low-discrepancy stream";
+                   "lowdiscrepancy";
 
         return std::make_shared<SPPMIntegrator>(p);
     }

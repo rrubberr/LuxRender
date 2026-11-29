@@ -91,9 +91,10 @@ namespace lux2
     constexpr UInt64 BDPT_LIGHT_SALT = SaltHash("bdpt/light");
     constexpr UInt64 BDPT_CONN_SALT = SaltHash("bdpt/conn");
     constexpr UInt64 MIX_GOLDEN = SaltHash("additivestep");
-    constexpr UInt64 MIX_MUL1 = SaltHash("multiplierone");
-    constexpr UInt64 MIX_MUL2 = SaltHash("multipliertwo");
-    constexpr UInt64 MIX_MUL3 = SaltHash("multiplierthree");
+    // Every multiplier is forced odd because an even factor makes it lossy.
+    constexpr UInt64 MIX_MUL1 = SaltHash("multiplierone") | 1ull;
+    constexpr UInt64 MIX_MUL2 = SaltHash("multipliertwo") | 1ull;
+    constexpr UInt64 MIX_MUL3 = SaltHash("multiplierthree") | 1ull;
     constexpr UInt64 MIX_SEQ_XOR = SaltHash("sequenceoffset");
     constexpr UInt64 MIX_SEQ_MUL = SaltHash("sequencemulti");
 

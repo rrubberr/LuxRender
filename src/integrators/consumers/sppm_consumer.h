@@ -556,12 +556,14 @@ namespace lux2
 
                         BSDFEvalP ev2;
                         FloatP cosT;
-                        // Eval.f includes |cos(theta_i)| (as NEE assumes).
+                        // Eval.f includes |cos(theta_i)| for the photon
+                        // direction (as NEE assumes).
                         EvalVertex(hv, sw, wiPhoton, &ev2, &cosT, ok,
                                    TransportMode::Radiance);
+                        const MaskP cosOk = ok && (cosT > FloatP(1e-6f));
                         // Monochromatic contribution at the pass wavelength.
                         const SWCSpectrumP c =
-                            select(ok, phiP * ev2.f * betaH,
+                            select(cosOk, phiP * (ev2.f / cosT) * betaH,
                                    SWCSpectrumP(0.f));
                         const XYZColorP xyz = SWCToXYZ(c, sw);
 
@@ -576,7 +578,7 @@ namespace lux2
                         enoki::store_unaligned(za, xyz[2]);
                         enoki::store_unaligned(idA, id);
                         enoki::store_unaligned(
-                            mA, select(ok, UInt32P(1u), UInt32P(0u)));
+                            mA, select(cosOk, UInt32P(1u), UInt32P(0u)));
                         for (size_t i = 0; i < SimdLanes; ++i)
                         {
                             if (!mA[i])

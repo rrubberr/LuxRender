@@ -69,7 +69,7 @@ namespace lux2
             uint32_t wpass = 0;
             while (m_state.load() != SppmRenderState::Terminate)
             {
-                if (haltSpp > 0 && double(wpass + 1) >= double(haltSpp))
+                if (haltSpp > 0 && int(wpass) >= haltSpp)
                     break;
                 if (haltTime > 0 &&
                     std::chrono::duration<double>(
