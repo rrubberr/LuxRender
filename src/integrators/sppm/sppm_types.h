@@ -19,9 +19,6 @@
  *   This project is based on PBRT; see <http://www.pbrt.org>              *
  ***************************************************************************/
 
-// Shared SPPM data structures: hitpoint record layout, grid record layout
-// and parameters.
-
 #ifndef LUX2_INTEGRATORS_SPPM_TYPES_H
 #define LUX2_INTEGRATORS_SPPM_TYPES_H
 
@@ -32,19 +29,20 @@
 #include <cstdint>
 #include <string>
 
+#if defined(__GCC_HAVE_SYNC_COMPARE_AND_SWAP_16)
+#include <x86intrin.h>
+#endif
+
 namespace lux2
 {
     namespace wf
     {
-        // Hitpoint aux record (32 words, crop-pixel indexed, NOT in the
-        // grid). Written once per pass by the eye walker, read by the
-        // photon walker only for lanes that passed the grid distance test,
-        // via wf::LoadField<HpTag::x>(base, pixelId, mask).
-        //
-        // 28 field words + 1 pair word = 29 <= 32.
-#define SPPM_HP_FIELDS(X)                                          \
-    X(V3, p)                                                       \
-    X(V3, n) X(V3, ng) X(V3, wo) X(V3, dp_du) X(V3, dp_dv)        \
+        // Hitpoint aux record.
+#define SPPM_HP_FIELDS(X)               \
+    X(V3, p)                            \
+    X(V3, n)                            \
+    X(V3, ng)                           \
+    X(V3, wo) X(V3, dp_du) X(V3, dp_dv) \
         X(V3, dp_ds) X(V3, dp_dt) X(V2, uv) X(F, beta) X(F, spare)
         // matID in the low half, flags in the high half (bit0 = entering).
 #define SPPM_HP_PAIRS(X) X(matID, flags)
@@ -55,36 +53,66 @@ namespace lux2
 
     namespace sppm
     {
-        // Grid record, 8 words / 32 B. Word order is dictated by HashGrid:
-        // xyz must be words 0..2, the radius word is passed to BuildSpheres.
+        // Grid record, 8 words/32B.
         using Grid = HashGrid<8>;
         constexpr uint32_t GW_P = 0;  // 0,1,2
-        constexpr uint32_t GW_R = 3;  // current search radius (QueryAt
-                                      // tests d2 <= r*r on this word)
-        constexpr uint32_t GW_ID = 4; // crop pixel index (aux + stats key)
-        constexpr uint32_t GW_NG = 5; // 5,6,7 geometric normal (plane test)
+        constexpr uint32_t GW_R = 3;  // current search radius
+        constexpr uint32_t GW_ID = 4; // crop pixel index
+        constexpr uint32_t GW_NG = 5; // 5,6,7 geometric normal
         constexpr uint32_t INVALID_HP = 0xFFFFFFFFu;
+
+        // Photon accumulator.
+        struct DepRec
+        {
+            float x, y, z;
+            uint32_t c;
+        };
+        static_assert(sizeof(DepRec) == 16,
+                      "deposit record must be 16 B (one cache line/4)");
+
+        // Locked add of (x, y, z, 1) into a DepRec via cmpxchg16b.
+#if defined(__GCC_HAVE_SYNC_COMPARE_AND_SWAP_16)
+#define LUX2_SPPM_CAS_DEPOSIT 1
+        inline void AddDeposit(DepRec &d, float x, float y, float z)
+        {
+            const __m128 add = _mm_setr_ps(x, y, z, 0.f);
+            const __m128i one = _mm_setr_epi32(0, 0, 0, 1);
+            __int128 *p = reinterpret_cast<__int128 *>(&d);
+            __m128i old = _mm_load_si128(reinterpret_cast<const __m128i *>(p));
+            for (;;)
+            {
+                const __m128i sum = _mm_castps_si128(
+                    _mm_add_ps(_mm_castsi128_ps(old), add));
+                const __m128i next =
+                    _mm_add_epi32(_mm_blend_epi32(sum, old, 0x8), one);
+                const __int128 seen = __sync_val_compare_and_swap(
+                    p, (__int128)old, (__int128)next);
+                if (seen == (__int128)old)
+                    return;
+                old = (__m128i)seen; // lost the race: retry on the new value
+            }
+        }
+#endif
 
         struct Params
         {
             uint32_t photonsPerPass = 1000000;
             int maxEyeDepth = 16;
             int maxPhotonDepth = 16;
-            double alpha = 0.7;          // radius reduction
+            double alpha = 0.7; // radius reduction
             float startRadiusScale = 2.f;
             bool includeEnvironment = true;
             bool directLightSampling = true;
             bool storeGlossy = false;
-            // Legacy default: pass-driven shrink R2 *= (p+alpha)/(p+1).
+            // Lux radius shrink R2 *= (p+alpha)/(p+1).
             bool useProba = true;
             // Reject photons whose plane distance to the hitpoint exceeds
             // planeTol * R (0 = off). Cuts thin-wall light leaks.
             float planeTol = 0.f;
-            uint32_t wavelengthStrata = 8; // 0 = fresh random wavelength per pass
+            uint32_t wavelengthStrata = 8; // 0 = random wavelength per pass
             std::string lightStrategy = "one";
             std::string lightPathStrategy = "one";
-            // Legacy SPPM-owned pixel sampler: orders the eye-pass job
-            // queue (hilbert/linear/lowdiscrepancy). Locality only.
+            // Orders the eye-pass job queue (hilbert/linear/lowdiscrepancy).
             std::string pixelSampler = "hilbert";
         };
 

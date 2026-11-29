@@ -27,6 +27,7 @@
 #define LUX2_INTEGRATORS_SPPM_ARENA_H
 
 #include "core/memory/huge_alloc.h"
+#include "integrators/sppm/sppm_types.h"
 
 #include <cstdint>
 
@@ -50,10 +51,8 @@ namespace lux2
             HugeVector<uint8_t> seen;
 
             // Per-pass photon accumulators, filled by atomic deposit in the
-            // photon pass and drained by UpdatePhase. phi is XYZ (3/pixel);
-            // cnt counts (photon,hitpoint) contributions.
-            HugeVector<float> phi; // pixels * 3
-            HugeVector<uint32_t> cnt;
+            // photon pass and drained by UpdatePhase.
+            HugeVector<DepRec> dep;
 
             // Resolve staging: 3 floats per pixel, handed to
             // Film::SetIndirectXYZ.
@@ -74,8 +73,7 @@ namespace lux2
                 tauY.assign(n, 0.f);
                 tauZ.assign(n, 0.f);
                 seen.assign(n, 0);
-                phi.assign(n * 3, 0.f);
-                cnt.assign(n, 0u);
+                dep.assign(n, DepRec{0.f, 0.f, 0.f, 0u});
                 indirect.assign(n * 3, 0.f);
             }
         };

@@ -27,6 +27,7 @@
 #include "core/math/simd_transpose.h"
 #include "core/math/vecp.h"
 #include "core/memory/huge_alloc.h"
+#include "core/spatial/hash_grid_debug.h"
 #include "core/spatial/radix_sort.h"
 
 #include <enoki/array.h>
@@ -311,174 +312,220 @@ namespace lux2
             {
                 float lo[3], hi[3], maxR;
             };
-            const Bounds b0{{1e30f, 1e30f, 1e30f},
-                            {-1e30f, -1e30f, -1e30f},
-                            0.f};
-            Bounds bs = tbb::parallel_reduce(
-                tbb::blocked_range<uint32_t>(0u, count, 1u << 14), b0,
-                [&](const tbb::blocked_range<uint32_t> &r, Bounds acc)
-                {
-                    for (uint32_t i = r.begin(); i != r.end(); ++i)
-                    {
-                        const uint32_t *rec =
-                            records + std::size_t(i) * WORDS;
-                        const float R =
-                            std::bit_cast<float>(rec[radiusWord]);
-                        const float px = std::bit_cast<float>(rec[0]);
-                        const float py = std::bit_cast<float>(rec[1]);
-                        const float pz = std::bit_cast<float>(rec[2]);
-                        if (!std::isfinite(px) || !std::isfinite(py) ||
-                            !std::isfinite(pz) || !std::isfinite(R))
-                            continue;
-                        acc.maxR = std::max(acc.maxR, R);
-                        acc.lo[0] = std::min(acc.lo[0], px);
-                        acc.lo[1] = std::min(acc.lo[1], py);
-                        acc.lo[2] = std::min(acc.lo[2], pz);
-                        acc.hi[0] = std::max(acc.hi[0], px);
-                        acc.hi[1] = std::max(acc.hi[1], py);
-                        acc.hi[2] = std::max(acc.hi[2], pz);
-                    }
-                    return acc;
-                },
-                [](Bounds a, const Bounds &o)
-                {
-                    for (int k = 0; k < 3; ++k)
-                    {
-                        a.lo[k] = std::min(a.lo[k], o.lo[k]);
-                        a.hi[k] = std::max(a.hi[k], o.hi[k]);
-                    }
-                    a.maxR = std::max(a.maxR, o.maxR);
-                    return a;
-                });
-            m_radius = bs.maxR;
-
-            // Pad the bbox by the same factor as the splat AABBs.
-            const float pad = bs.maxR *
-                                      (1.f + 4.f *
-                                                    std::numeric_limits<float>::epsilon()) +
-                              EPS_DENOM;
-            for (int k = 0; k < 3; ++k)
             {
-                bs.lo[k] -= pad;
-                bs.hi[k] += pad;
-            }
-            m_min = Point3f(bs.lo[0], bs.lo[1], bs.lo[2]);
-            m_minP = Point3fP(m_min.x(), m_min.y(), m_min.z());
-            m_maxP = Point3fP(bs.hi[0], bs.hi[1], bs.hi[2]);
-            cellSize = std::max(cellSize, bs.maxR * 0.25f);
-            m_invCell = 1.f / cellSize;
-
-            m_payload.assign(records, records + std::size_t(count) * WORDS);
-
-            // Size the slot table from the (record, slot) pair upper bound.
-            const uint32_t numChunks =
-                (count + kRadixChunk - 1u) / kRadixChunk;
-            std::vector<uint32_t> ub(numChunks + 1u, 0u);
-            tbb::parallel_for(
-                tbb::blocked_range<uint32_t>(0u, numChunks),
-                [&](const tbb::blocked_range<uint32_t> &chunks)
-                {
-                    for (uint32_t c = chunks.begin(); c != chunks.end(); ++c)
+                SppmGridTimer t(SPPM_GRID_REDUCE);
+                const Bounds b0{{1e30f, 1e30f, 1e30f},
+                                {-1e30f, -1e30f, -1e30f},
+                                0.f};
+                Bounds bs = tbb::parallel_reduce(
+                    tbb::blocked_range<uint32_t>(0u, count, 1u << 14), b0,
+                    [&](const tbb::blocked_range<uint32_t> &r, Bounds acc)
                     {
-                        const uint32_t r0 = c * kRadixChunk;
-                        const uint32_t r1 =
-                            std::min(r0 + kRadixChunk, count);
-                        uint32_t s = 0;
-                        for (uint32_t r = r0; r < r1; ++r)
-                            s += hashgrid_detail::SplatSpan<WORDS>(
-                                records + std::size_t(r) * WORDS, m_min,
-                                m_invCell, radiusWord);
-                        ub[c] = s;
-                    }
-                });
-            uint32_t run = 0;
-            for (uint32_t c = 0; c < numChunks; ++c)
-            {
-                const uint32_t n = ub[c];
-                ub[c] = run;
-                run += n;
-            }
-            ub[numChunks] = run; // upper bound on total pairs
-            m_slots = hashgrid_detail::NextPow2(
-                std::max(run, count + count / 2u));
-            m_slotMask = m_slots - 1u;
-
-            // Emit (slot<<32 | record) pairs at the chunk upper bound offsets.
-            HugeVector<uint64_t> pairsA, pairsB;
-            pairsA.resize(std::size_t(run ? run : 1));
-            pairsB.resize(std::size_t(run ? run : 1));
-            std::vector<uint32_t> nn(numChunks + 1u, 0u);
-            tbb::parallel_for(
-                tbb::blocked_range<uint32_t>(0u, numChunks),
-                [&](const tbb::blocked_range<uint32_t> &chunks)
-                {
-                    std::vector<uint32_t> scratch;
-                    for (uint32_t c = chunks.begin(); c != chunks.end(); ++c)
-                    {
-                        const uint32_t r0 = c * kRadixChunk;
-                        const uint32_t r1 =
-                            std::min(r0 + kRadixChunk, count);
-                        uint64_t *o = &pairsA[ub[c]];
-                        for (uint32_t r = r0; r < r1; ++r)
+                        for (uint32_t i = r.begin(); i != r.end(); ++i)
                         {
-                            const int n = hashgrid_detail::SplatSlots<WORDS>(
-                                records + std::size_t(r) * WORDS, m_min,
-                                m_invCell, radiusWord, scratch, m_slotMask);
-                            for (int i = 0; i < n; ++i)
-                                *o++ = (uint64_t(scratch[i]) << 32) |
-                                       uint64_t(r);
+                            const uint32_t *rec =
+                                records + std::size_t(i) * WORDS;
+                            const float R =
+                                std::bit_cast<float>(rec[radiusWord]);
+                            const float px = std::bit_cast<float>(rec[0]);
+                            const float py = std::bit_cast<float>(rec[1]);
+                            const float pz = std::bit_cast<float>(rec[2]);
+                            if (!std::isfinite(px) || !std::isfinite(py) ||
+                                !std::isfinite(pz) || !std::isfinite(R))
+                                continue;
+                            acc.maxR = std::max(acc.maxR, R);
+                            acc.lo[0] = std::min(acc.lo[0], px);
+                            acc.lo[1] = std::min(acc.lo[1], py);
+                            acc.lo[2] = std::min(acc.lo[2], pz);
+                            acc.hi[0] = std::max(acc.hi[0], px);
+                            acc.hi[1] = std::max(acc.hi[1], py);
+                            acc.hi[2] = std::max(acc.hi[2], pz);
                         }
-                        nn[c] = uint32_t(o - &pairsA[ub[c]]);
-                    }
-                });
-            // Compact.
-            run = 0;
-            for (uint32_t c = 0; c < numChunks; ++c)
+                        return acc;
+                    },
+                    [](Bounds a, const Bounds &o)
+                    {
+                        for (int k = 0; k < 3; ++k)
+                        {
+                            a.lo[k] = std::min(a.lo[k], o.lo[k]);
+                            a.hi[k] = std::max(a.hi[k], o.hi[k]);
+                        }
+                        a.maxR = std::max(a.maxR, o.maxR);
+                        return a;
+                    });
+                m_radius = bs.maxR;
+
+                // Pad the bbox by the same factor as the splat AABBs.
+                const float pad = bs.maxR *
+                                      (1.f + 4.f *
+                                                 std::numeric_limits<float>::epsilon()) +
+                                  EPS_DENOM;
+                for (int k = 0; k < 3; ++k)
+                {
+                    bs.lo[k] -= pad;
+                    bs.hi[k] += pad;
+                }
+                m_min = Point3f(bs.lo[0], bs.lo[1], bs.lo[2]);
+                m_minP = Point3fP(m_min.x(), m_min.y(), m_min.z());
+                m_maxP = Point3fP(bs.hi[0], bs.hi[1], bs.hi[2]);
+                cellSize = std::max(cellSize, bs.maxR * 0.25f);
+                m_invCell = 1.f / cellSize;
+            } // SPPM_GRID_REDUCE
+
+            uint32_t total = 0;
             {
-                const uint32_t n = nn[c];
-                nn[c] = run;
-                run += n;
-            }
-            nn[numChunks] = run;
-            const uint32_t total = run;
+                SppmGridTimer t(SPPM_GRID_PAYLOAD);
+                // resize only grows!
+                const std::size_t nWords = std::size_t(count) * WORDS;
+                if (m_payload.size() < nWords)
+                    m_payload.resize(nWords);
+                tbb::parallel_for(
+                    tbb::blocked_range<std::size_t>(0, nWords, 1u << 15),
+                    [&](const tbb::blocked_range<std::size_t> &r)
+                    {
+                        std::memcpy(&m_payload[r.begin()], &records[r.begin()],
+                                    (r.end() - r.begin()) * sizeof(uint32_t));
+                    });
+            } // SPPM_GRID_PAYLOAD
 
-            tbb::parallel_for(
-                tbb::blocked_range<uint32_t>(0u, numChunks),
-                [&](const tbb::blocked_range<uint32_t> &chunks)
+            {
+                SppmGridTimer t(SPPM_GRID_EMIT);
+                // Size the slot table from the (record, slot) pair upper bound.
+                const uint32_t numChunks =
+                    (count + kRadixChunk - 1u) / kRadixChunk;
+                std::vector<uint32_t> ub(numChunks + 1u, 0u);
+                tbb::parallel_for(
+                    tbb::blocked_range<uint32_t>(0u, numChunks),
+                    [&](const tbb::blocked_range<uint32_t> &chunks)
+                    {
+                        for (uint32_t c = chunks.begin(); c != chunks.end(); ++c)
+                        {
+                            const uint32_t r0 = c * kRadixChunk;
+                            const uint32_t r1 =
+                                std::min(r0 + kRadixChunk, count);
+                            uint32_t s = 0;
+                            for (uint32_t r = r0; r < r1; ++r)
+                                s += hashgrid_detail::SplatSpan<WORDS>(
+                                    records + std::size_t(r) * WORDS, m_min,
+                                    m_invCell, radiusWord);
+                            ub[c] = s;
+                        }
+                    });
+                uint32_t run = 0;
+                for (uint32_t c = 0; c < numChunks; ++c)
                 {
-                    for (uint32_t c = chunks.begin(); c != chunks.end(); ++c)
-                        std::memcpy(&pairsB[nn[c]], &pairsA[ub[c]],
-                                    std::size_t(nn[c + 1] - nn[c]) *
-                                        sizeof(uint64_t));
-                });
+                    const uint32_t n = ub[c];
+                    ub[c] = run;
+                    run += n;
+                }
+                ub[numChunks] = run; // upper bound on total pairs
+                m_slots = hashgrid_detail::NextPow2(
+                    std::max(run, count + count / 2u));
+                m_slotMask = m_slots - 1u;
 
-            const uint64_t *sorted = RadixSortBySlot(
-                pairsB.data(), pairsA.data(), total, SlotBits());
-
-            // cellStart over the sorted pair keys.
-            m_cellStart.assign(m_slots + 1u, 0u);
-            tbb::parallel_for(
-                tbb::blocked_range<uint32_t>(0u, m_slots),
-                [&](const tbb::blocked_range<uint32_t> &slotRange)
+                // Emit (slot<<32 | record) pairs at the chunk upper bound offsets.
+                const std::size_t pairCap = std::size_t(run ? run : 1);
+                if (m_pairsA.size() < pairCap)
+                    m_pairsA.resize(pairCap);
+                if (m_pairsB.size() < pairCap)
+                    m_pairsB.resize(pairCap);
+                std::vector<uint32_t> nn(numChunks + 1u, 0u);
+                tbb::parallel_for(
+                    tbb::blocked_range<uint32_t>(0u, numChunks),
+                    [&](const tbb::blocked_range<uint32_t> &chunks)
+                    {
+                        std::vector<uint32_t> scratch;
+                        for (uint32_t c = chunks.begin(); c != chunks.end(); ++c)
+                        {
+                            const uint32_t r0 = c * kRadixChunk;
+                            const uint32_t r1 =
+                                std::min(r0 + kRadixChunk, count);
+                            uint64_t *o = &m_pairsA[ub[c]];
+                            for (uint32_t r = r0; r < r1; ++r)
+                            {
+                                const int n = hashgrid_detail::SplatSlots<WORDS>(
+                                    records + std::size_t(r) * WORDS, m_min,
+                                    m_invCell, radiusWord, scratch, m_slotMask);
+                                for (int i = 0; i < n; ++i)
+                                    *o++ = (uint64_t(scratch[i]) << 32) |
+                                           uint64_t(r);
+                            }
+                            nn[c] = uint32_t(o - &m_pairsA[ub[c]]);
+                        }
+                    });
+                // Compact.
+                run = 0;
+                for (uint32_t c = 0; c < numChunks; ++c)
                 {
-                    for (uint32_t s = slotRange.begin(); s != slotRange.end();
-                         ++s)
-                        m_cellStart[s] = uint32_t(std::lower_bound(
-                                                      sorted, sorted + total,
-                                                      uint64_t(s) << 32) -
-                                                  sorted);
-                });
-            m_cellStart[m_slots] = total;
+                    const uint32_t n = nn[c];
+                    nn[c] = run;
+                    run += n;
+                }
+                nn[numChunks] = run;
+                total = run;
+
+                tbb::parallel_for(
+                    tbb::blocked_range<uint32_t>(0u, numChunks),
+                    [&](const tbb::blocked_range<uint32_t> &chunks)
+                    {
+                        for (uint32_t c = chunks.begin(); c != chunks.end(); ++c)
+                            std::memcpy(&m_pairsB[nn[c]], &m_pairsA[ub[c]],
+                                        std::size_t(nn[c + 1] - nn[c]) *
+                                            sizeof(uint64_t));
+                    });
+            } // SPPM_GRID_EMIT
+
+            const uint64_t *sorted = nullptr;
+            {
+                SppmGridTimer t(SPPM_GRID_SORT);
+                sorted = RadixSortBySlot(m_pairsB.data(), m_pairsA.data(), total,
+                                         SlotBits());
+            } // SPPM_GRID_SORT
+
+            // Linear sweep over the sorted keys.
+            {
+                SppmGridTimer t(SPPM_GRID_CELLSTART);
+                if (m_cellStart.size() < std::size_t(m_slots) + 1u)
+                    m_cellStart.resize(std::size_t(m_slots) + 1u);
+                if (total == 0)
+                {
+                    std::fill_n(m_cellStart.data(), std::size_t(m_slots) + 1u, 0u);
+                }
+                else
+                {
+                    tbb::parallel_for(
+                        tbb::blocked_range<uint32_t>(0u, total, 1u << 14),
+                        [&](const tbb::blocked_range<uint32_t> &r)
+                        {
+                            for (uint32_t i = r.begin(); i != r.end(); ++i)
+                            {
+                                const uint32_t s = uint32_t(sorted[i] >> 32);
+                                uint32_t q = i ? uint32_t(sorted[i - 1] >> 32) + 1u
+                                               : 0u;
+                                for (; q <= s; ++q)
+                                    m_cellStart[q] = i;
+                            }
+                        });
+                    const uint32_t lastSlot =
+                        uint32_t(sorted[total - 1] >> 32) + 1u;
+                    for (uint32_t q = lastSlot; q <= m_slots; ++q)
+                        m_cellStart[q] = total;
+                }
+            } // SPPM_GRID_CELLSTART
 
             // Bucket = record index half of each sorted pair.
-            m_bucket.assign(std::size_t(total), 0u);
-            tbb::parallel_for(
-                tbb::blocked_range<uint32_t>(0u, total, 1u << 14),
-                [&](const tbb::blocked_range<uint32_t> &r)
-                {
-                    for (uint32_t i = r.begin(); i != r.end(); ++i)
-                        m_bucket[i] = uint32_t(sorted[i]);
-                });
+            {
+                SppmGridTimer t(SPPM_GRID_BUCKET);
+                if (m_bucket.size() < std::size_t(total))
+                    m_bucket.resize(std::size_t(total));
+                tbb::parallel_for(
+                    tbb::blocked_range<uint32_t>(0u, total, 1u << 14),
+                    [&](const tbb::blocked_range<uint32_t> &r)
+                    {
+                        for (uint32_t i = r.begin(); i != r.end(); ++i)
+                            m_bucket[i] = uint32_t(sorted[i]);
+                    });
+            } // SPPM_GRID_BUCKET
         }
 
         // Packet proximity query (point mode).
@@ -759,6 +806,8 @@ namespace lux2
             while (enoki::any(work && cur < i1))
             {
                 const MaskP lane = work && (cur < i1);
+                SppmPhotonWalkStep(
+                    unsigned(__builtin_popcount(LaneBits(lane))));
                 const UInt32P rec = Bucketed
                                         ? enoki::gather<UInt32P>(m_bucket.data(), cur, lane)
                                         : cur;
@@ -798,17 +847,19 @@ namespace lux2
 
         Mode m_mode = Mode::None;
         uint32_t m_count = 0;
-        uint32_t m_slots = 0;       // power of two
-        uint32_t m_slotMask = 0;    // m_slots - 1
+        uint32_t m_slots = 0;    // power of two
+        uint32_t m_slotMask = 0; // m_slots - 1
         uint32_t m_radiusWord = 0;
-        float m_radius = 0.f;       // build radius (points) / max record R (spheres)
+        float m_radius = 0.f; // build radius (points) / max record R (spheres)
         float m_invCell = 0.f;
-        Point3f m_min;              // scalar bbox min for the build path
-        Point3fP m_minP, m_maxP;    // packet copy for the inside test
+        Point3f m_min;           // scalar bbox min for the build path
+        Point3fP m_minP, m_maxP; // packet copy for the inside test
 
         HugeVector<uint32_t> m_payload;   // count * WORDS
         HugeVector<uint32_t> m_cellStart; // slots + 1
         HugeVector<uint32_t> m_bucket;    // sphere mode only
+        // Sphere-build scratch, reused across passes (no per-pass alloc).
+        HugeVector<uint64_t> m_pairsA, m_pairsB;
     };
 } // namespace lux2
 

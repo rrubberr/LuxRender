@@ -88,10 +88,13 @@ endif()
 # Forwarded to the LuxRender2's build to enable/disable integrator debug.
 if(UPPER_BUILD_TYPE STREQUAL "DEBUG")
 	set(LUX2_INTEGRATOR_DEBUG_DEFAULT ON)
+    set(LUX2_SPPM_DEBUG_DEFAULT ON)  
 else()
 	set(LUX2_INTEGRATOR_DEBUG_DEFAULT OFF)
+    set(LUX2_SPPM_DEBUG_DEFAULT OFF)
 endif()
 option(LUX2_INTEGRATOR_DEBUG "Compile lux2 integrator debug instrumentation" ${LUX2_INTEGRATOR_DEBUG_DEFAULT})
+option(LUX2_SPPM_DEBUG "Compile SPPM phase and hashgrid timing instrumentation" ${LUX2_SPPM_DEBUG_DEFAULT})
 
 # Buffers = vertex arenas, film accumulators, pointer tables.
 option(LUX_USE_HUGEPAGES "Back lux2 render buffers with huge pages" ON)
@@ -155,6 +158,7 @@ ExternalProject_Add(
         -DLIB_DIR=${LIB_DIR}
         -DINC_DIR=${INC_DIR}
         -DLUX2_INTEGRATOR_DEBUG=${LUX2_INTEGRATOR_DEBUG}
+        -DLUX2_SPPM_DEBUG=${LUX2_SPPM_DEBUG}
         -DLUX_USE_HUGEPAGES=${LUX_USE_HUGEPAGES}
         -DCMAKE_FIND_ROOT_PATH=${BUILD_DIR}
         -DCMAKE_PREFIX_PATH=${BUILD_DIR}

@@ -78,6 +78,12 @@ if(LUX2_INTEGRATOR_DEBUG)
 	ADD_DEFINITIONS(-DLUX2_INTEGRATOR_DEBUG)
 endif()
 
+# SPPM instrumentation.
+option(LUX2_SPPM_DEBUG "Compile SPPM phase and hashgrid timing instrumentation" OFF)
+if(LUX2_SPPM_DEBUG)
+	ADD_DEFINITIONS(-DLUX2_SPPM_DEBUG)
+endif()
+
 # Hugepage backed render buffers (vertex arenas, film accumulators, tables).
 option(LUX_USE_HUGEPAGES "Back lux2 render buffers with huge pages" ON)
 if(LUX_USE_HUGEPAGES)

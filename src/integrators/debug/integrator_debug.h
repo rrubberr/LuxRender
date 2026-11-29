@@ -377,7 +377,75 @@ namespace lux2
     };
     inline void WfStatDump() {}
 
-#endif
+#endif // LUX2_INTEGRATOR_DEBUG
+
+// ---------------------------------------------------------------------------
+// SPPM phase timing
+// ---------------------------------------------------------------------------
+#ifdef LUX2_SPPM_DEBUG
+
+    enum SppmPhase
+    {
+        SPPM_PH_INVALIDATE = 0, // gridByPx reset
+        SPPM_PH_EYE,            // EyePhase
+        SPPM_PH_COMPACT,        // CompactAndInitRadius
+        SPPM_PH_GRID,           // BuildGrid (incl. BuildSpheres)
+        SPPM_PH_PHOTON,         // PhotonPhase
+        SPPM_PH_UPDATE,         // UpdatePhase
+        SPPM_PH_RESOLVE,        // ResolveIndirect
+        SPPM_PH_PASS,           // whole RenderPass
+        SPPM_PH_COUNT
+    };
+    void SppmTimeNs(int phase, double ns);
+    // Hitpoints stored this pass (m_nValid).
+    void SppmCountHitpoints(uint32_t n);
+    // Photons emitted / deposited this pass.
+    void SppmCountPhotons(uint64_t emitted, uint64_t deposited);
+    // Emit one per-pass summary line and reset the per-pass accumulators.
+    void SppmPassEnd(uint32_t pass);
+    // Print cumulative totals across all passes.
+    void SppmDump();
+
+    // Scoped accumulator for an SPPM phase.
+    class SppmTimer
+    {
+    public:
+        explicit SppmTimer(int phase);
+        ~SppmTimer();
+        SppmTimer(const SppmTimer &) = delete;
+        SppmTimer &operator=(const SppmTimer &) = delete;
+
+    private:
+        int m_phase;
+        double m_t0;
+    };
+
+#else // !LUX2_SPPM_DEBUG
+
+    enum SppmPhase
+    {
+        SPPM_PH_INVALIDATE = 0,
+        SPPM_PH_EYE,
+        SPPM_PH_COMPACT,
+        SPPM_PH_GRID,
+        SPPM_PH_PHOTON,
+        SPPM_PH_UPDATE,
+        SPPM_PH_RESOLVE,
+        SPPM_PH_PASS,
+        SPPM_PH_COUNT
+    };
+    inline void SppmTimeNs(int, double) {}
+    inline void SppmCountHitpoints(uint32_t) {}
+    inline void SppmCountPhotons(uint64_t, uint64_t) {}
+    inline void SppmPassEnd(uint32_t) {}
+    inline void SppmDump() {}
+    class SppmTimer
+    {
+    public:
+        explicit SppmTimer(int) {}
+    };
+
+#endif // LUX2_SPPM_DEBUG
 
 } // namespace lux2
 

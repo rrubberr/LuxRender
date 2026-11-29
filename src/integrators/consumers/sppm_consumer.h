@@ -30,6 +30,7 @@
 #include "core/color/color.h"
 
 #include <atomic>
+#include <cstring>
 
 namespace lux2
 {
@@ -281,11 +282,71 @@ namespace lux2
             const Params *prm = nullptr;
             const Grid *grid = nullptr;
             const uint32_t *aux = nullptr;
-            // Hitpoint accumulators.
-            float *phi = nullptr;    // pixels * 3 (XYZ)
-            uint32_t *cnt = nullptr; // pixels
+            // Hitpoint accumulators: one packed record per pixel.
+            DepRec *dep = nullptr;
             uint32_t passSeed = 0;
             const BsdfPtrTable *table = nullptr;
+        };
+
+        // Batch (hitpoint id, photon direction, flux) so the aux load and
+        // BSDF eval run on a full packet).
+        struct HitQueue
+        {
+            static constexpr size_t W = PACKET_WIDTH;
+            static constexpr size_t CAP = 3 * PACKET_WIDTH;
+
+            void Push(const UInt32P &id, const Vector3fP &wi,
+                      const SWCSpectrumP &phi, const MaskP &m)
+            {
+                uint32_t *pi = id_ + n;
+                float *pwx = wx_ + n, *pwy = wy_ + n, *pwz = wz_ + n,
+                      *pp = phi_ + n;
+                const size_t c = enoki::compress(pi, id, m);
+                enoki::compress(pwx, wi.x(), m);
+                enoki::compress(pwy, wi.y(), m);
+                enoki::compress(pwz, wi.z(), m);
+                enoki::compress(pp, phi, m);
+                n += c;
+            }
+
+            bool Full() const { return n >= W; }
+            size_t Size() const { return n; }
+
+            struct Batch
+            {
+                UInt32P id;
+                Vector3fP wi;
+                SWCSpectrumP phi;
+                MaskP ok;
+            };
+
+            // Load the first `take` entries into packet registers and compact
+            // the remainder to the front.
+            Batch Take(size_t take)
+            {
+                const MaskP real =
+                    enoki::arange<UInt32P>() < UInt32P(uint32_t(take));
+                Batch b;
+                b.id = enoki::load_unaligned<UInt32P>(id_);
+                b.wi = Vector3fP(enoki::load_unaligned<FloatP>(wx_),
+                                 enoki::load_unaligned<FloatP>(wy_),
+                                 enoki::load_unaligned<FloatP>(wz_));
+                b.phi = SWCSpectrumP(enoki::load_unaligned<FloatP>(phi_));
+                b.ok = real;
+                const size_t rem = n - take;
+                std::memmove(id_, id_ + take, rem * sizeof(uint32_t));
+                std::memmove(wx_, wx_ + take, rem * sizeof(float));
+                std::memmove(wy_, wy_ + take, rem * sizeof(float));
+                std::memmove(wz_, wz_ + take, rem * sizeof(float));
+                std::memmove(phi_, phi_ + take, rem * sizeof(float));
+                n = rem;
+                return b;
+            }
+
+        private:
+            alignas(64) uint32_t id_[CAP];
+            alignas(64) float wx_[CAP], wy_[CAP], wz_[CAP], phi_[CAP];
+            size_t n = 0;
         };
 
         class PhotonConsumer
@@ -299,6 +360,12 @@ namespace lux2
             {
                 mL.core.alive = MaskP(false);
                 mL.core.sw = passSw;
+                m_sw = passSw; // constant along the photon path
+                // sw is fixed for the consumer's lifetime.
+                const XYZColorP cie = SWCToXYZ(SWCSpectrumP(1.f), passSw);
+                m_cieX = cie[0];
+                m_cieY = cie[1];
+                m_cieZ = cie[2];
                 mL.core.beta = SWCSpectrumP(0.f);
                 mL.core.medium = UInt32P(LUX2_MEDIUM_CLEAR);
                 mL.core.o = Point3fP(0.f);
@@ -314,6 +381,13 @@ namespace lux2
             }
 
             PhotonLanes &Tail() { return mL; }
+
+            // Shade the last partial packet of a photon chunk.
+            void FlushDeposits()
+            {
+                if (m_q.Size())
+                    Shade(m_q.Take(m_q.Size()));
+            }
 
             Int32P Bounce(const LaneCore &) const { return mL.bounce; }
             Int32P DepthBase(const LaneCore &) const { return mL.depth; }
@@ -427,7 +501,10 @@ namespace lux2
                 const MaskP dep =
                     stores && ((mL.depth > Int32P(0)) || allowDirect);
                 if (any(dep))
+                {
+                    SppmPhotonTimer tt(&PhotonStats::deposit);
                     Deposit(core, ev, dep);
+                }
 
                 // Importance transport.
                 VertexP vtx;
@@ -485,13 +562,13 @@ namespace lux2
             }
 
         private:
-            // Grid query for this vertex.
+            // Grid query for this vertex then filter candidates and enqueue them
+            // as (id, wiPhoton, phi) tuples.
             void Deposit(const LaneCore &core, const Event &ev,
                          const MaskP &dep)
             {
                 const Point3fP pp = ev.hit.p;
                 const Vector3fP wiPhoton = -core.d; // toward origin
-                const SpectrumWavelengthsP &sw = core.sw;
                 const SWCSpectrumP phiP = core.beta;
                 const float planeTol = m_h.prm->planeTol;
 
@@ -499,8 +576,6 @@ namespace lux2
                     pp, dep,
                     [&](const HashGridFields &f, const MaskP &hit)
                     {
-                        using namespace wf;
-                        const UInt32P id = f.U(GW_ID);
                         const FloatP R = f.F(GW_R);
                         MaskP ok = hit;
                         if (planeTol > 0.f)
@@ -516,84 +591,95 @@ namespace lux2
                         }
                         if (none(ok))
                             return;
-
-                        // Rebuild the hitpoint vertex from aux.
-                        const uint32_t *aux = m_h.aux;
-                        auto v3 = [&](auto tag)
-                        {
-                            const Point3fP q =
-                                LoadField<decltype(tag)>(aux, id, ok);
-                            return Vector3fP(q.x(), q.y(), q.z());
-                        };
-                        VertexP hv;
-                        hv.valid = ok;
-                        hv.isMedium = MaskP(false);
-                        hv.p = LoadField<HpTag::p>(aux, id, ok);
-                        const Vector3fP n = v3(HpTag::n{});
-                        const Vector3fP ng = v3(HpTag::ng{});
-                        hv.wo = v3(HpTag::wo{});
-                        hv.dg.p = hv.p;
-                        hv.dg.n = Normal3fP(n.x(), n.y(), n.z());
-                        hv.dg.ng = Normal3fP(ng.x(), ng.y(), ng.z());
-                        const PairU16 mp =
-                            LoadField<HpTag::matID>(aux, id, ok);
-                        hv.dg.entering =
-                            neq(mp.hi & UInt32P(1u), UInt32P(0u));
-                        const Point2fP uv =
-                            LoadField<HpTag::uv>(aux, id, ok);
-                        hv.dg.uv_u = uv.x();
-                        hv.dg.uv_v = uv.y();
-                        hv.dg.dp_du = v3(HpTag::dp_du{});
-                        hv.dg.dp_dv = v3(HpTag::dp_dv{});
-                        hv.dg.dp_ds = v3(HpTag::dp_ds{});
-                        hv.dg.dp_dt = v3(HpTag::dp_dt{});
-                        hv.k = FloatP(0.f);
-                        hv.bsdf = m_h.table->Gather(mp.lo, ok);
-                        hv.med = MediumPtr(nullptr);
-
-                        const FloatP betaH =
-                            LoadField<HpTag::beta>(aux, id, ok);
-
-                        BSDFEvalP ev2;
-                        FloatP cosT;
-                        // Eval.f includes |cos(theta_i)| for the photon
-                        // direction (as NEE assumes).
-                        EvalVertex(hv, sw, wiPhoton, &ev2, &cosT, ok,
-                                   TransportMode::Radiance);
-                        const MaskP cosOk = ok && (cosT > FloatP(1e-6f));
-                        // Monochromatic contribution at the pass wavelength.
-                        const SWCSpectrumP c =
-                            select(cosOk, phiP * (ev2.f / cosT) * betaH,
-                                   SWCSpectrumP(0.f));
-                        const XYZColorP xyz = SWCToXYZ(c, sw);
-
-                        // Relaxed atomics into per-hitpoint XYZ + count.
-                        float *phi = m_h.phi;
-                        uint32_t *cnt = m_h.cnt;
-                        alignas(64) float xa[SimdLanes], ya[SimdLanes],
-                            za[SimdLanes];
-                        alignas(64) uint32_t idA[SimdLanes], mA[SimdLanes];
-                        enoki::store_unaligned(xa, xyz[0]);
-                        enoki::store_unaligned(ya, xyz[1]);
-                        enoki::store_unaligned(za, xyz[2]);
-                        enoki::store_unaligned(idA, id);
-                        enoki::store_unaligned(
-                            mA, select(cosOk, UInt32P(1u), UInt32P(0u)));
-                        for (size_t i = 0; i < SimdLanes; ++i)
-                        {
-                            if (!mA[i])
-                                continue;
-                            const size_t h = idA[i] * 3u;
-                            std::atomic_ref<float>(phi[h + 0])
-                                .fetch_add(xa[i], std::memory_order_relaxed);
-                            std::atomic_ref<float>(phi[h + 1])
-                                .fetch_add(ya[i], std::memory_order_relaxed);
-                            std::atomic_ref<float>(phi[h + 2])
-                                .fetch_add(za[i], std::memory_order_relaxed);
-                            std::atomic_ref<uint32_t>(cnt[idA[i]])
-                                .fetch_add(1u, std::memory_order_relaxed);
-                        }
+                        m_q.Push(f.U(GW_ID), wiPhoton, phiP, ok);
+                        if (m_q.Full())
+                            Shade(m_q.Take(HitQueue::W));
                     });
+            }
+
+            // Full packet shading of a batch.
+            void Shade(const HitQueue::Batch &b)
+            {
+                using namespace wf;
+                const UInt32P id = b.id;
+                const Vector3fP wiPhoton = b.wi;
+                const SWCSpectrumP phiP = b.phi;
+                const MaskP ok = b.ok;
+
+                // visit covers aux load + BSDF eval + atomics.
+                SppmPhotonVisit(__builtin_popcount(LaneBits(ok)));
+                SppmPhotonTimer vt(&PhotonStats::visit);
+
+                // One transposed load of the aux.
+                alignas(64) wf::recx::VecT hf[wf::HP_WORDS];
+                wf::recx::LoadFields<wf::HP_WORDS>(hf, m_h.aux, id, ok);
+                VertexP hv;
+                hv.valid = ok;
+                hv.isMedium = MaskP(false);
+                hv.p = wf::recx::V3(hf, HpTag::p::Word);
+                const Vector3fP n = wf::recx::V3(hf, HpTag::n::Word);
+                const Vector3fP ng = wf::recx::V3(hf, HpTag::ng::Word);
+                hv.wo = wf::recx::V3(hf, HpTag::wo::Word);
+                hv.dg.p = hv.p;
+                hv.dg.n = Normal3fP(n.x(), n.y(), n.z());
+                hv.dg.ng = Normal3fP(ng.x(), ng.y(), ng.z());
+                // Pair word.
+                const UInt32P mw = wf::recx::U(hf, HpTag::matID::Word);
+                hv.dg.entering = neq(mw & UInt32P(0x10000u), UInt32P(0u));
+                const Point2fP uv = wf::recx::V2(hf, HpTag::uv::Word);
+                hv.dg.uv_u = uv.x();
+                hv.dg.uv_v = uv.y();
+                hv.dg.dp_du = wf::recx::V3(hf, HpTag::dp_du::Word);
+                hv.dg.dp_dv = wf::recx::V3(hf, HpTag::dp_dv::Word);
+                hv.dg.dp_ds = wf::recx::V3(hf, HpTag::dp_ds::Word);
+                hv.dg.dp_dt = wf::recx::V3(hf, HpTag::dp_dt::Word);
+                hv.k = FloatP(0.f);
+                hv.bsdf = m_h.table->Gather(mw & UInt32P(0xFFFFu), ok);
+                hv.med = MediumPtr(nullptr);
+
+                const FloatP betaH = wf::recx::F(hf, HpTag::beta::Word);
+
+                BSDFEvalP ev2;
+                FloatP cosT;
+                // Eval.f includes |cos(theta_i)| for the photon direction.
+                EvalVertex(hv, m_sw, wiPhoton, &ev2, &cosT, ok,
+                           TransportMode::Radiance);
+                const MaskP cosOk = ok && (cosT > FloatP(1e-6f));
+                // Scalar spectrum factor.
+                const SWCSpectrumP s =
+                    select(cosOk, phiP * (ev2.f / cosT) * betaH,
+                           SWCSpectrumP(0.f));
+
+                // Accumulate into one packed record/pixel.
+                DepRec *dep = m_h.dep;
+                alignas(64) float xa[SimdLanes], ya[SimdLanes],
+                    za[SimdLanes];
+                alignas(64) uint32_t idA[SimdLanes], mA[SimdLanes];
+                enoki::store_unaligned(xa, m_cieX * s);
+                enoki::store_unaligned(ya, m_cieY * s);
+                enoki::store_unaligned(za, m_cieZ * s);
+                enoki::store_unaligned(idA, id);
+                enoki::store_unaligned(
+                    mA, select(cosOk, UInt32P(1u), UInt32P(0u)));
+                SppmPhotonTimer at(&PhotonStats::atomics);
+                for (size_t i = 0; i < SimdLanes; ++i)
+                {
+                    if (!mA[i])
+                        continue;
+                    DepRec &d = dep[idA[i]];
+#ifdef LUX2_SPPM_CAS_DEPOSIT
+                    AddDeposit(d, xa[i], ya[i], za[i]);
+#else
+                    std::atomic_ref<float>(d.x)
+                        .fetch_add(xa[i], std::memory_order_relaxed);
+                    std::atomic_ref<float>(d.y)
+                        .fetch_add(ya[i], std::memory_order_relaxed);
+                    std::atomic_ref<float>(d.z)
+                        .fetch_add(za[i], std::memory_order_relaxed);
+                    std::atomic_ref<uint32_t>(d.c)
+                        .fetch_add(1u, std::memory_order_relaxed);
+#endif
+                }
             }
 
             const TileCtx &m_c;
@@ -601,6 +687,11 @@ namespace lux2
             PhotonLanes mL;
             BSDFSampleP m_sample;
             FloatP m_urr = FloatP(0.f);
+            // CIE weight.
+            FloatP m_cieX, m_cieY, m_cieZ;
+            // Pass wavelength (constant) + pending deposit batch.
+            SpectrumWavelengthsP m_sw;
+            HitQueue m_q;
         };
 
     } // namespace sppm

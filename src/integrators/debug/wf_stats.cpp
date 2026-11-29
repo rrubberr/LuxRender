@@ -111,6 +111,9 @@ namespace lux2
             // Wall time per phase (ns).
             std::atomic<uint64_t> phaseNs[WF_PH_COUNT];
 
+            // Bumped by any wavefront hook so the exit dump can be skipped.
+            std::atomic<uint64_t> activity{0};
+
             // MIS live lane totals.
             std::atomic<uint64_t> misSumI{0}, misSumJ{0}, misAct{0};
 
@@ -233,8 +236,10 @@ namespace lux2
 
     void WfStatTimeNs(int phase, double ns)
     {
-        Stats().phaseNs[phase].fetch_add(uint64_t(ns),
-                                         std::memory_order_relaxed);
+        WfStats &s = Stats();
+        s.phaseNs[phase].fetch_add(uint64_t(ns), std::memory_order_relaxed);
+        // Any wavefront phase timing implies a wavefront integrator ran.
+        s.activity.fetch_add(1, std::memory_order_relaxed);
     }
 
     WfTimer::WfTimer(int phase) : m_phase(phase), m_t0(NowNs()) {}
@@ -361,8 +366,12 @@ namespace lux2
         static bool dumped = false;
         if (dumped)
             return;
-        dumped = true;
         WfStats &s = Stats();
+        // Nothing to report for renders that never ran a wavefront
+        // integrator (e.g. SPPM); skip.
+        if (s.activity.load(std::memory_order_relaxed) == 0)
+            return;
+        dumped = true;
         fprintf(stderr, "[WFSTAT] ===== wavefront connection stats =====\n");
         fprintf(stderr, "[WFSTAT] genPairs=%" PRIu64 " misCalls=%" PRIu64 " misIters/call=%.2f\n",
                 s.pairs.load(std::memory_order_relaxed),

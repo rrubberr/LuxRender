@@ -22,6 +22,7 @@
 #include "integrators/sppm.h"
 
 #include "integrators/consumers/sppm_consumer.h"
+#include "integrators/debug/integrator_debug.h"
 #include "integrators/wavefront/lane/jobs.h"
 #include "integrators/wavefront/lane/keys.h"
 #include "integrators/wavefront/lane/lane_core.h"
@@ -41,6 +42,7 @@
 
 #include <tbb/blocked_range.h>
 #include <tbb/parallel_for.h>
+#include <tbb/task_arena.h>
 #include <tbb/parallel_reduce.h>
 
 #include <algorithm>
@@ -52,7 +54,8 @@ namespace lux2
     namespace
     {
         // Photon work granularity for the parallel pass.
-        constexpr uint32_t kPhotonBatch = 1u << 14;
+        // Small fixed grain + simple_partitioner.
+        constexpr uint32_t kPhotonBatch = 1u << 11;
         constexpr uint32_t kCompactChunk = 1u << 16;
         constexpr int kTile = 32;
 
@@ -151,28 +154,71 @@ namespace lux2
         const uint64_t basis = SplitMix64(sampleBasis ^ (uint64_t(pass) << 32));
         const SpectrumWavelengthsP sw = PassWavelength(pass);
 
-        // A pixel without a hitpoint this pass must not keep last pass's
-        // grid record, so invalidate before the eye pass!
         {
-            const size_t P = m_arena.pixels;
-            uint32_t *g = m_arena.gridByPx.data();
-            tbb::parallel_for(tbb::blocked_range<size_t>(0, P, 1u << 14),
-                              [&](const tbb::blocked_range<size_t> &r)
-                              {
-                                  for (size_t i = r.begin(); i != r.end(); ++i)
-                                      g[i * 8u + sppm::GW_ID] =
-                                          sppm::INVALID_HP;
-                              });
-        }
+            SppmTimer passTimer(SPPM_PH_PASS);
 
-        EyePhase(scene, dest, sampler, basis, sw); // parallel over tiles
-        CompactAndInitRadius(pass);                // parallel scan
-        BuildGrid();                               // parallel
-        PhotonPhase(*m_photonSampler, pass, basis, sw); // parallel over photons
-        m_stats.photonsEmitted += double(m_p.photonsPerPass);
-        UpdatePhase(pass);                         // parallel over pixels
-        ResolveIndirect(dest);                     // parallel over pixels
-        m_stats.pass = pass + 1;
+            // A pixel without a hitpoint this pass must not keep last pass's
+            // grid record!
+            {
+                SppmTimer t(SPPM_PH_INVALIDATE);
+                const size_t P = m_arena.pixels;
+                uint32_t *g = m_arena.gridByPx.data();
+                tbb::parallel_for(tbb::blocked_range<size_t>(0, P, 1u << 14),
+                                  [&](const tbb::blocked_range<size_t> &r)
+                                  {
+                                      for (size_t i = r.begin(); i != r.end(); ++i)
+                                          g[i * 8u + sppm::GW_ID] =
+                                              sppm::INVALID_HP;
+                                  });
+            }
+
+            {
+                SppmTimer t(SPPM_PH_EYE);
+                EyePhase(scene, dest, sampler, basis, sw); // parallel over tiles
+            }
+            {
+                SppmTimer t(SPPM_PH_COMPACT);
+                CompactAndInitRadius(pass); // parallel scan
+            }
+            {
+                SppmTimer t(SPPM_PH_GRID);
+                BuildGrid(); // parallel
+            }
+            {
+                SppmTimer t(SPPM_PH_PHOTON);
+                PhotonPhase(*m_photonSampler, pass, basis, sw); // parallel
+            }
+            m_stats.photonsEmitted += double(m_p.photonsPerPass);
+#ifdef LUX2_SPPM_DEBUG
+            {
+                const auto *dep = m_arena.dep.data();
+                const size_t P = m_arena.pixels;
+                const uint64_t deposited = tbb::parallel_reduce(
+                    tbb::blocked_range<size_t>(0, P, 1u << 14), uint64_t(0),
+                    [&](const tbb::blocked_range<size_t> &r, uint64_t acc)
+                    {
+                        for (size_t i = r.begin(); i != r.end(); ++i)
+                            acc += dep[i].c;
+                        return acc;
+                    },
+                    [](uint64_t a, uint64_t b)
+                    { return a + b; });
+                SppmCountPhotons(m_p.photonsPerPass, deposited);
+            }
+#endif
+            {
+                SppmTimer t(SPPM_PH_UPDATE);
+                UpdatePhase(pass); // parallel over pixels
+            }
+            {
+                SppmTimer t(SPPM_PH_RESOLVE);
+                ResolveIndirect(dest); // parallel over pixels
+            }
+            m_stats.pass = pass + 1;
+        } // passTimer records SPPM_PH_PASS before the summary
+
+        SppmCountHitpoints(m_nValid);
+        SppmPassEnd(pass);
     }
 
     // =========================================================================
@@ -297,14 +343,13 @@ namespace lux2
         const uint32_t *g = m_arena.gridByPx.data();
 
         tbb::parallel_for(0u, nChunks, [&](uint32_t c)
-        {
+                          {
             const size_t a = size_t(c) * kCompactChunk;
             const size_t b = std::min(P, a + kCompactChunk);
             uint32_t n = 0;
             for (size_t i = a; i < b; ++i)
                 n += (g[i * 8u + sppm::GW_ID] != sppm::INVALID_HP);
-            chunkCount[c] = n;
-        });
+            chunkCount[c] = n; });
         // Exclusive scan over chunk counts.
         uint32_t run = 0;
         for (uint32_t c = 0; c < nChunks; ++c)
@@ -351,7 +396,8 @@ namespace lux2
                     return a;
                 });
             const float ext = ((bb.hi[0] - bb.lo[0]) + (bb.hi[1] - bb.lo[1]) +
-                               (bb.hi[2] - bb.lo[2])) / 3.f;
+                               (bb.hi[2] - bb.lo[2])) /
+                              3.f;
             const float R0 = m_p.startRadiusScale * ext /
                              std::sqrt(float(run)) * 2.f;
             std::fill(m_arena.R2.begin(), m_arena.R2.end(), R0 * R0);
@@ -361,7 +407,7 @@ namespace lux2
         const float *R2 = m_arena.R2.data();
         uint32_t *out = m_arena.gridRecs.data();
         tbb::parallel_for(0u, nChunks, [&](uint32_t c)
-        {
+                          {
             const size_t a = size_t(c) * kCompactChunk;
             const size_t b = std::min(P, a + kCompactChunk);
             size_t o = chunkCount[c];
@@ -374,8 +420,7 @@ namespace lux2
                 out[o * 8u + sppm::GW_R] = std::bit_cast<uint32_t>(r);
                 m_arena.seen[i] = 1;
                 ++o;
-            }
-        });
+            } });
     }
 
     void SPPMIntegrator::BuildGrid()
@@ -398,7 +443,8 @@ namespace lux2
                         std::bit_cast<float>(recs[i * 8u + sppm::GW_R]));
                 return acc;
             },
-            [](float a, float b) { return std::max(a, b); });
+            [](float a, float b)
+            { return std::max(a, b); });
         m_grid.BuildSpheres(recs, n, 2.f * maxR, sppm::GW_R);
     }
 
@@ -412,12 +458,7 @@ namespace lux2
                           [&](const tbb::blocked_range<size_t> &r)
                           {
                               for (size_t i = r.begin(); i != r.end(); ++i)
-                              {
-                                  m_arena.phi[i * 3 + 0] = 0.f;
-                                  m_arena.phi[i * 3 + 1] = 0.f;
-                                  m_arena.phi[i * 3 + 2] = 0.f;
-                                  m_arena.cnt[i] = 0u;
-                              }
+                                  m_arena.dep[i] = sppm::DepRec{};
                           });
         if (m_grid.Empty() || !m_ctx.nLights)
             return;
@@ -427,19 +468,25 @@ namespace lux2
         const uint32_t passSeed =
             uint32_t(SplitMix64(basis ^ 0xF07015ull) >> 32);
 
+#ifdef LUX2_SPPM_DEBUG
+        const unsigned long long phaseWallT0 = SppmRdtsc();
+#endif
         tbb::parallel_for(
             tbb::blocked_range<uint32_t>(0u, total, kPhotonBatch),
             [&](const tbb::blocked_range<uint32_t> &range)
             {
                 const uint32_t first = range.begin();
                 const uint32_t last = range.end();
+#ifdef LUX2_SPPM_DEBUG
+                // Worker-lambda cycles.
+                const unsigned long long chunkT0 = SppmRdtsc();
+#endif
 
                 sppm::PhotonHooks hooks;
                 hooks.prm = &m_p;
                 hooks.grid = &m_grid;
                 hooks.aux = m_arena.aux.data();
-                hooks.phi = m_arena.phi.data();
-                hooks.cnt = m_arena.cnt.data();
+                hooks.dep = m_arena.dep.data();
                 hooks.passSeed = passSeed;
                 hooks.table = m_ctx.table;
 
@@ -486,8 +533,12 @@ namespace lux2
                             break;
                         continue;
                     }
-                    Event ev = Advance<Dir::Light>(m_ctx, st.core, cons,
-                                                   st.core.alive);
+                    Event ev;
+                    {
+                        SppmPhotonTimer tt(&PhotonStats::trace);
+                        ev = Advance<Dir::Light>(m_ctx, st.core, cons,
+                                                 st.core.alive);
+                    }
                     cons.OnEvent(st.core, ev);
                     cons.OnVertex(
                         SamplerSource{sampler, st.core.seed, st.core.sampleIdx},
@@ -495,7 +546,22 @@ namespace lux2
                     cons.Survival(st.core);
                     cons.PostVertex(st.core, ev);
                 }
-            });
+                {
+                    // Shade the last partial packet of this chunk.
+                    SppmPhotonTimer dt(&PhotonStats::deposit);
+                    cons.FlushDeposits();
+                }
+#ifdef LUX2_SPPM_DEBUG
+                SppmPhotonStats().chunk +=
+                    uint64_t(SppmRdtsc() - chunkT0);
+                SppmPhotonFlush();
+#endif
+            },
+            tbb::simple_partitioner{});
+#ifdef LUX2_SPPM_DEBUG
+        SppmPhotonPhaseWall(SppmRdtsc() - phaseWallT0,
+                            uint32_t(tbb::this_task_arena::max_concurrency()));
+#endif
     }
 
     // Update.
@@ -514,7 +580,7 @@ namespace lux2
             {
                 for (size_t i = r.begin(); i != r.end(); ++i)
                 {
-                    const double M = double(m_arena.cnt[i]);
+                    const double M = double(m_arena.dep[i].c);
                     const double Np = m_arena.N[i];
                     double g = 1.0;
                     if (proba)
@@ -532,15 +598,15 @@ namespace lux2
 
                     m_arena.R2[i] *= float(g);
                     const double gx = g, gy = g, gz = g;
-                    m_arena.tauX[i] =
-                        float((double(m_arena.tauX[i]) +
-                               double(m_arena.phi[i * 3 + 0])) * gx);
-                    m_arena.tauY[i] =
-                        float((double(m_arena.tauY[i]) +
-                               double(m_arena.phi[i * 3 + 1])) * gy);
-                    m_arena.tauZ[i] =
-                        float((double(m_arena.tauZ[i]) +
-                               double(m_arena.phi[i * 3 + 2])) * gz);
+                    m_arena.tauX[i] = float((double(m_arena.tauX[i]) +
+                                             double(m_arena.dep[i].x)) *
+                                            gx);
+                    m_arena.tauY[i] = float((double(m_arena.tauY[i]) +
+                                             double(m_arena.dep[i].y)) *
+                                            gy);
+                    m_arena.tauZ[i] = float((double(m_arena.tauZ[i]) +
+                                             double(m_arena.dep[i].z)) *
+                                            gz);
                     // Lux photonCount += accumPhotonCount (raw, not g*M).
                     m_arena.N[i] = Np + M;
                 }
