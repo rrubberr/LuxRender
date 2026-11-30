@@ -239,7 +239,6 @@ namespace lux2
             m_mode = Mode::Points;
             m_count = count;
             m_radius = buildRadius;
-            m_bucket.clear();
             if (count == 0)
                 return;
             ComputeBBox(records, count, buildRadius + EPS_RAY);
@@ -250,7 +249,12 @@ namespace lux2
         }
         const uint32_t *CellStartData() const { return m_cellStart.data(); }
         uint32_t Slots() const { return m_slots; }
-        const uint32_t *BucketData() const { return m_bucket.data(); }
+        // Sphere SoA bucket accessors.
+        const float *BucketX() const { return m_bx.data(); }
+        const float *BucketY() const { return m_by.data(); }
+        const float *BucketZ() const { return m_bz.data(); }
+        const float *BucketR2() const { return m_br2.data(); }
+        const uint32_t *BucketId() const { return m_bid.data(); }
         uint32_t SlotOfRecordForTesting(const uint32_t *rec) const
         {
             return ScalarSlot(rec) & m_slotMask;
@@ -265,8 +269,6 @@ namespace lux2
             m_mode = Mode::Points;
             m_count = count;
             m_radius = buildRadius;
-            m_bucket.clear();
-            m_bucket.shrink_to_fit();
             if (count == 0)
             {
                 m_slots = m_slotMask = 0;
@@ -291,18 +293,19 @@ namespace lux2
         // Sphere mode where each sphere is splatted into every cell it
         // overlaps; QueryAt walks a single cell.
         void BuildSpheres(const uint32_t *records, uint32_t count,
-                          float cellSize, uint32_t radiusWord)
+                          float cellSize, uint32_t radiusWord,
+                          uint32_t idWord, bool withNormals,
+                          uint32_t normalWord = 0)
         {
-            assert(cellSize > 0.f && radiusWord < WORDS);
+            assert(cellSize > 0.f && radiusWord < WORDS && idWord < WORDS);
+            assert(!withNormals || (normalWord + 2u < WORDS));
             m_mode = Mode::Spheres;
             m_count = count;
-            m_radiusWord = radiusWord;
             if (count == 0)
             {
                 m_slots = m_slotMask = 0;
                 m_payload.clear();
                 m_cellStart.clear();
-                m_bucket.clear();
                 return;
             }
             assert(std::uint64_t(count) * WORDS < (1ull << 31));
@@ -318,7 +321,7 @@ namespace lux2
                                 {-1e30f, -1e30f, -1e30f},
                                 0.f};
                 Bounds bs = tbb::parallel_reduce(
-                    tbb::blocked_range<uint32_t>(0u, count, 1u << 14), b0,
+                    tbb::blocked_range<uint32_t>(0u, count, kGrainScan), b0,
                     [&](const tbb::blocked_range<uint32_t> &r, Bounds acc)
                     {
                         for (uint32_t i = r.begin(); i != r.end(); ++i)
@@ -373,26 +376,12 @@ namespace lux2
             } // SPPM_GRID_REDUCE
 
             uint32_t total = 0;
-            {
-                SppmGridTimer t(SPPM_GRID_PAYLOAD);
-                // resize only grows!
-                const std::size_t nWords = std::size_t(count) * WORDS;
-                if (m_payload.size() < nWords)
-                    m_payload.resize(nWords);
-                tbb::parallel_for(
-                    tbb::blocked_range<std::size_t>(0, nWords, 1u << 15),
-                    [&](const tbb::blocked_range<std::size_t> &r)
-                    {
-                        std::memcpy(&m_payload[r.begin()], &records[r.begin()],
-                                    (r.end() - r.begin()) * sizeof(uint32_t));
-                    });
-            } // SPPM_GRID_PAYLOAD
 
             {
                 SppmGridTimer t(SPPM_GRID_EMIT);
                 // Size the slot table from the (record, slot) pair upper bound.
                 const uint32_t numChunks =
-                    (count + kRadixChunk - 1u) / kRadixChunk;
+                    (count + kGrainData - 1u) / kGrainData;
                 std::vector<uint32_t> ub(numChunks + 1u, 0u);
                 tbb::parallel_for(
                     tbb::blocked_range<uint32_t>(0u, numChunks),
@@ -400,9 +389,9 @@ namespace lux2
                     {
                         for (uint32_t c = chunks.begin(); c != chunks.end(); ++c)
                         {
-                            const uint32_t r0 = c * kRadixChunk;
+                            const uint32_t r0 = c * kGrainData;
                             const uint32_t r1 =
-                                std::min(r0 + kRadixChunk, count);
+                                std::min(r0 + kGrainData, count);
                             uint32_t s = 0;
                             for (uint32_t r = r0; r < r1; ++r)
                                 s += hashgrid_detail::SplatSpan<WORDS>(
@@ -437,9 +426,9 @@ namespace lux2
                         std::vector<uint32_t> scratch;
                         for (uint32_t c = chunks.begin(); c != chunks.end(); ++c)
                         {
-                            const uint32_t r0 = c * kRadixChunk;
+                            const uint32_t r0 = c * kGrainData;
                             const uint32_t r1 =
-                                std::min(r0 + kRadixChunk, count);
+                                std::min(r0 + kGrainData, count);
                             uint64_t *o = &m_pairsA[ub[c]];
                             for (uint32_t r = r0; r < r1; ++r)
                             {
@@ -494,7 +483,7 @@ namespace lux2
                 else
                 {
                     tbb::parallel_for(
-                        tbb::blocked_range<uint32_t>(0u, total, 1u << 14),
+                        tbb::blocked_range<uint32_t>(0u, total, kGrainScan),
                         [&](const tbb::blocked_range<uint32_t> &r)
                         {
                             for (uint32_t i = r.begin(); i != r.end(); ++i)
@@ -513,22 +502,56 @@ namespace lux2
                 }
             } // SPPM_GRID_CELLSTART
 
-            // Bucket = record index half of each sorted pair.
+            // Sorted bucket fill.
             {
                 SppmGridTimer t(SPPM_GRID_BUCKET);
-                if (m_bucket.size() < std::size_t(total))
-                    m_bucket.resize(std::size_t(total));
+                const std::size_t cap = std::size_t(total) + SimdLanes;
+                auto grow = [&](auto &v)
+                {
+                    if (v.size() < cap)
+                        v.resize(cap);
+                };
+                grow(m_bx);
+                grow(m_by);
+                grow(m_bz);
+                grow(m_br2);
+                grow(m_bid);
+                if (withNormals)
+                {
+                    grow(m_bnx);
+                    grow(m_bny);
+                    grow(m_bnz);
+                }
+
+                auto F = [](uint32_t u)
+                { return std::bit_cast<float>(u); };
                 tbb::parallel_for(
-                    tbb::blocked_range<uint32_t>(0u, total, 1u << 14),
+                    tbb::blocked_range<uint32_t>(0u, total, kGrainScan),
                     [&](const tbb::blocked_range<uint32_t> &r)
                     {
                         for (uint32_t i = r.begin(); i != r.end(); ++i)
-                            m_bucket[i] = uint32_t(sorted[i]);
+                        {
+                            const uint32_t *rec =
+                                records +
+                                std::size_t(uint32_t(sorted[i])) * WORDS;
+                            m_bx[i] = F(rec[0]);
+                            m_by[i] = F(rec[1]);
+                            m_bz[i] = F(rec[2]);
+                            const float R = F(rec[radiusWord]);
+                            m_br2[i] = R * R;
+                            m_bid[i] = rec[idWord];
+                            if (withNormals)
+                            {
+                                m_bnx[i] = F(rec[normalWord + 0]);
+                                m_bny[i] = F(rec[normalWord + 1]);
+                                m_bnz[i] = F(rec[normalWord + 2]);
+                            }
+                        }
                     });
             } // SPPM_GRID_BUCKET
         }
 
-        // Packet proximity query (point mode).
+        // Packet proximity query.
         template <class VisitFn>
         void QueryNear(const Point3fP &p, const FloatP &radius2,
                        const MaskP &active, const VisitFn &visit) const
@@ -581,15 +604,14 @@ namespace lux2
                 if (!enoki::any(fresh))
                     continue;
 
-                WalkBucket</*Bucketed=*/false, /*PerRecordR=*/false>(
-                    h, fresh, p, radius2, 0u, visit);
+                WalkBucket(h, fresh, p, radius2, visit);
             }
         }
 
         // Point query against sphere records.
-        template <class VisitFn>
-        void QueryAt(const Point3fP &p, const MaskP &active,
-                     const VisitFn &visit) const
+        template <bool Plane, class EmitFn>
+        void QueryAt(const Point3fP &p, const MaskP &active, float planeTol,
+                     const EmitFn &emit) const
         {
             assert(m_mode == Mode::Spheres);
             if (m_count == 0 || !enoki::any(active))
@@ -607,8 +629,59 @@ namespace lux2
             const UInt32P h =
                 hashgrid_detail::SlotHash(bx, by, bz) & UInt32P(m_slotMask);
 
-            WalkBucket</*Bucketed=*/true, /*PerRecordR=*/true>(
-                h, inside, p, FloatP(0.f), m_radiusWord, visit);
+            alignas(64) uint32_t beginA[SimdLanes], endA[SimdLanes];
+            alignas(64) float px[SimdLanes], py[SimdLanes], pz[SimdLanes];
+            enoki::store_unaligned(
+                beginA, enoki::gather<UInt32P>(m_cellStart.data(), h, inside));
+            enoki::store_unaligned(
+                endA, enoki::gather<UInt32P>(m_cellStart.data(),
+                                             h + UInt32P(1u), inside));
+            enoki::store_unaligned(px, p.x());
+            enoki::store_unaligned(py, p.y());
+            enoki::store_unaligned(pz, p.z());
+
+            const FloatP tol2 = FloatP(planeTol * planeTol);
+            const UInt32P arange = enoki::arange<UInt32P>();
+
+            for (unsigned lanes = LaneBits(inside); lanes; lanes &= lanes - 1)
+            {
+                const unsigned l = unsigned(__builtin_ctz(lanes));
+                const FloatP qx(px[l]), qy(py[l]), qz(pz[l]);
+                for (uint32_t i = beginA[l]; i < endA[l];
+                     i += uint32_t(SimdLanes))
+                {
+                    const uint32_t n =
+                        std::min(endA[l] - i, uint32_t(SimdLanes));
+                    const MaskP valid = arange < UInt32P(n);
+                    SppmPhotonWalkStep(n); // candidates tested this block
+
+                    const FloatP dx =
+                        enoki::load_unaligned<FloatP>(m_bx.data() + i) - qx;
+                    const FloatP dy =
+                        enoki::load_unaligned<FloatP>(m_by.data() + i) - qy;
+                    const FloatP dz =
+                        enoki::load_unaligned<FloatP>(m_bz.data() + i) - qz;
+                    const FloatP r2 =
+                        enoki::load_unaligned<FloatP>(m_br2.data() + i);
+                    const FloatP d2 = dx * dx + dy * dy + dz * dz;
+                    MaskP hit = valid && (d2 <= r2);
+
+                    if constexpr (Plane)
+                    {
+                        const FloatP nx =
+                            enoki::load_unaligned<FloatP>(m_bnx.data() + i);
+                        const FloatP ny =
+                            enoki::load_unaligned<FloatP>(m_bny.data() + i);
+                        const FloatP nz =
+                            enoki::load_unaligned<FloatP>(m_bnz.data() + i);
+                        const FloatP nd = nx * dx + ny * dy + nz * dz;
+                        hit = hit && (nd * nd <= tol2 * r2);
+                    }
+                    if (enoki::any(hit))
+                        emit(l, hit,
+                             enoki::load_unaligned<UInt32P>(m_bid.data() + i));
+                }
+            }
         }
 
     private:
@@ -619,9 +692,8 @@ namespace lux2
             Spheres
         };
 
-        // Point mode builds switch.
+        // Point mode serial/parallel switch.
         static constexpr uint32_t kParallelBuildThreshold = 1u << 18;
-        static constexpr uint32_t kRadixChunk = 1u << 16;
 
         const Float *PosF() const
         {
@@ -721,7 +793,7 @@ namespace lux2
         void BuildPointsParallel(const uint32_t *records, uint32_t count)
         {
             const uint32_t numChunks =
-                (count + kRadixChunk - 1u) / kRadixChunk;
+                (count + kGrainSort - 1u) / kGrainSort;
 
             HugeVector<uint64_t> pairsA;
             HugeVector<uint64_t> pairsB;
@@ -735,8 +807,8 @@ namespace lux2
                 {
                     for (uint32_t c = chunks.begin(); c != chunks.end(); ++c)
                     {
-                        const uint32_t r0 = c * kRadixChunk;
-                        const uint32_t r1 = std::min(r0 + kRadixChunk, count);
+                        const uint32_t r0 = c * kGrainSort;
+                        const uint32_t r1 = std::min(r0 + kGrainSort, count);
                         for (uint32_t r = r0; r < r1; ++r)
                         {
                             const uint32_t h = ScalarSlot(
@@ -791,11 +863,11 @@ namespace lux2
                 });
         }
 
-        // Bucket walk shared by both query modes.
-        template <bool Bucketed, bool PerRecordR, class VisitFn>
+        // Bucket walk.
+        template <class VisitFn>
         void WalkBucket(const UInt32P &h, const MaskP &work,
                         const Point3fP &p, const FloatP &radius2,
-                        uint32_t radiusWord, const VisitFn &visit) const
+                        const VisitFn &visit) const
         {
             const UInt32P i0 =
                 enoki::gather<UInt32P>(m_cellStart.data(), h, work);
@@ -808,9 +880,7 @@ namespace lux2
                 const MaskP lane = work && (cur < i1);
                 SppmPhotonWalkStep(
                     unsigned(__builtin_popcount(LaneBits(lane))));
-                const UInt32P rec = Bucketed
-                                        ? enoki::gather<UInt32P>(m_bucket.data(), cur, lane)
-                                        : cur;
+                const UInt32P rec = cur;
 
                 // Packet typed gathers.
                 const UInt32P off = rec * uint32_t(WORDS);
@@ -822,14 +892,7 @@ namespace lux2
                     enoki::gather<FloatP>(PosF(), off + 2u, lane) - p.z();
                 const FloatP d2 = dx * dx + dy * dy + dz * dz;
 
-                FloatP lim2 = radius2;
-                if (PerRecordR)
-                {
-                    const FloatP r = enoki::gather<FloatP>(
-                        PosF(), off + radiusWord, lane);
-                    lim2 = r * r;
-                }
-                const MaskP hit = lane && (d2 <= lim2);
+                const MaskP hit = lane && (d2 <= radius2);
 
                 if (enoki::any(hit))
                 {
@@ -849,16 +912,17 @@ namespace lux2
         uint32_t m_count = 0;
         uint32_t m_slots = 0;    // power of two
         uint32_t m_slotMask = 0; // m_slots - 1
-        uint32_t m_radiusWord = 0;
-        float m_radius = 0.f; // build radius (points) / max record R (spheres)
+        float m_radius = 0.f;    // build radius (points) / max record R (spheres)
         float m_invCell = 0.f;
         Point3f m_min;           // scalar bbox min for the build path
         Point3fP m_minP, m_maxP; // packet copy for the inside test
 
         HugeVector<uint32_t> m_payload;   // count * WORDS
         HugeVector<uint32_t> m_cellStart; // slots + 1
-        HugeVector<uint32_t> m_bucket;    // sphere mode only
-        // Sphere-build scratch, reused across passes (no per-pass alloc).
+        HugeVector<float> m_bx, m_by, m_bz, m_br2;
+        HugeVector<uint32_t> m_bid;
+        HugeVector<float> m_bnx, m_bny, m_bnz; // filled/read only if planeTol>0
+        // Scratch reused across passes.
         HugeVector<uint64_t> m_pairsA, m_pairsB;
     };
 } // namespace lux2

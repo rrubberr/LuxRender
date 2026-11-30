@@ -248,7 +248,7 @@ void TestNonFiniteRecords()
         recs[W + kIdWord] = 11;
 
         HashGrid<W> grid;
-        grid.BuildSpheres(recs.data(), 2, 0.75f, RWORD);
+        grid.BuildSpheres(recs.data(), 2, 0.75f, RWORD, kIdWord, false);
         const auto got = QueryAtOne<W>(grid, 5.f, 5.f, 5.f);
         Check(got.count(11) == 1 && got.count(10) == 0,
               "sphere mode skips non-finite radius, keeps finite");
@@ -275,11 +275,14 @@ void TestSphereDeterminism()
     }
 
     HashGrid<W> ref;
-    ref.BuildSpheres(recs.data(), count, 1.5f, RWORD);
+    ref.BuildSpheres(recs.data(), count, 1.5f, RWORD, kIdWord, false);
     const uint32_t slots = ref.Slots();
-    std::vector<uint32_t> refBucket(ref.BucketData(),
-                                    ref.BucketData() +
-                                        ref.CellStartData()[slots]);
+    const uint32_t total = ref.CellStartData()[slots];
+    std::vector<float> refX(ref.BucketX(), ref.BucketX() + total);
+    std::vector<float> refY(ref.BucketY(), ref.BucketY() + total);
+    std::vector<float> refZ(ref.BucketZ(), ref.BucketZ() + total);
+    std::vector<float> refR2(ref.BucketR2(), ref.BucketR2() + total);
+    std::vector<uint32_t> refId(ref.BucketId(), ref.BucketId() + total);
     std::vector<uint32_t> refStart(ref.CellStartData(),
                                    ref.CellStartData() + slots + 1u);
 
@@ -290,13 +293,16 @@ void TestSphereDeterminism()
         {
             tbb::global_control gc(
                 tbb::global_control::max_allowed_parallelism, threads);
-            g.BuildSpheres(recs.data(), count, 1.5f, RWORD);
+            g.BuildSpheres(recs.data(), count, 1.5f, RWORD, kIdWord, false);
         }
         const uint32_t gs = g.Slots();
         if (gs != slots ||
-            !std::equal(refStart.begin(), refStart.end(),
-                        g.CellStartData()) ||
-            !std::equal(refBucket.begin(), refBucket.end(), g.BucketData()))
+            !std::equal(refStart.begin(), refStart.end(), g.CellStartData()) ||
+            !std::equal(refX.begin(), refX.end(), g.BucketX()) ||
+            !std::equal(refY.begin(), refY.end(), g.BucketY()) ||
+            !std::equal(refZ.begin(), refZ.end(), g.BucketZ()) ||
+            !std::equal(refR2.begin(), refR2.end(), g.BucketR2()) ||
+            !std::equal(refId.begin(), refId.end(), g.BucketId()))
         {
             std::cerr << "  sphere build mismatch at threads=" << threads
                       << "\n";
@@ -369,15 +375,17 @@ std::set<uint32_t> QueryAtOne(const HashGrid<WORDS> &grid, float x, float y,
         py[l] = 1e30f;
         pz[l] = 1e30f;
     }
-    grid.QueryAt(Point3fP(px, py, pz), MaskP(true),
-                 [&](const HashGridFields &F, MaskP hit)
-                 {
-                     alignas(64) uint32_t ids[SimdLanes];
-                     enoki::store_unaligned(ids, F.U(kIdWord));
-                     for (int l = 0; l < SimdLanes; ++l)
-                         if (hit[l])
-                             visited.insert(ids[l]);
-                 });
+    grid.template QueryAt<false>(
+        Point3fP(px, py, pz), MaskP(true), 0.f,
+        [&](unsigned /*lane*/, const MaskP &hit, const UInt32P &ids)
+        {
+            alignas(64) uint32_t idA[SimdLanes];
+            enoki::store_unaligned(idA, ids);
+            const unsigned bits = LaneBits(hit);
+            for (int k = 0; k < SimdLanes; ++k)
+                if ((bits >> k) & 1u)
+                    visited.insert(idA[k]);
+        });
     return visited;
 }
 
@@ -398,7 +406,7 @@ void TestSphereModeContainment()
     }
 
     HashGrid<W> grid;
-    grid.BuildSpheres(recs.data(), count, 0.75f, RWORD);
+    grid.BuildSpheres(recs.data(), count, 0.75f, RWORD, kIdWord, false);
 
     bool ok = true;
     // Sample points, including ones deliberately placed just outside the
@@ -436,7 +444,7 @@ void TestSphereModeContainment()
     MakeRecord<W>(edge, 0, 0.f, 0.f, 0.f, 2.f, RWORD);
     edge[kIdWord] = 42;
     HashGrid<W> eg;
-    eg.BuildSpheres(edge.data(), 1, 0.5f, RWORD);
+    eg.BuildSpheres(edge.data(), 1, 0.5f, RWORD, kIdWord, false);
     // Point at (-1.5, 0, 0): outside center bbox (a single point), inside
     // the sphere of radius 2.
     const auto e = QueryAtOne<W>(eg, -1.5f, 0.f, 0.f);

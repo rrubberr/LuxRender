@@ -29,9 +29,7 @@
 #include <cstdint>
 #include <string>
 
-#if defined(__GCC_HAVE_SYNC_COMPARE_AND_SWAP_16)
 #include <x86intrin.h>
-#endif
 
 namespace lux2
 {
@@ -70,9 +68,8 @@ namespace lux2
         static_assert(sizeof(DepRec) == 16,
                       "deposit record must be 16 B (one cache line/4)");
 
-        // Locked add of (x, y, z, 1) into a DepRec via cmpxchg16b.
-#if defined(__GCC_HAVE_SYNC_COMPARE_AND_SWAP_16)
-#define LUX2_SPPM_CAS_DEPOSIT 1
+        // Locked add of (x, y, z, 1) into a DepRec via cmpxchg16b. Every
+        // concurrent update of a DepRec must go through this path.
         inline void AddDeposit(DepRec &d, float x, float y, float z)
         {
             const __m128 add = _mm_setr_ps(x, y, z, 0.f);
@@ -92,7 +89,6 @@ namespace lux2
                 old = (__m128i)seen; // lost the race: retry on the new value
             }
         }
-#endif
 
         struct Params
         {

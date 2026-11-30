@@ -53,10 +53,18 @@ namespace lux2
 {
     namespace
     {
-        // Photon work granularity for the parallel pass.
-        // Small fixed grain + simple_partitioner.
-        constexpr uint32_t kPhotonBatch = 1u << 11;
-        constexpr uint32_t kCompactChunk = 1u << 16;
+    // =========================================================================
+    // Work Unit Sizes
+    // =========================================================================
+
+        // Photons processed per parallel task: smaller doubles
+        // setup cost, larger loses TBB stealing.
+        constexpr uint32_t kPhotonBatch = 1u << 10;
+
+        // Per pixel grain: reads dep + writes tau/N/R2.
+        constexpr uint32_t kGrainUpdate = 1u << 12;
+
+        // Eye-pass tile edge (spatial, not a chunk grain).
         constexpr int kTile = 32;
 
         // Scalar draw from the mixer.
@@ -87,6 +95,8 @@ namespace lux2
         BuildTileCtx(scene, opts, m_ctx);
         m_stats = {};
         m_nValid = 0;
+        m_arenaStale = true;
+        m_radiusSeeded = false;
 
         // Resolve the eye pass traversal order from the pixelsampler.
         {
@@ -148,8 +158,11 @@ namespace lux2
                                     uint64_t sampleBasis)
     {
         const uint32_t W = uint32_t(dest.XCount()), H = uint32_t(dest.YCount());
-        if (m_arena.pixels != size_t(W) * size_t(H))
-            m_arena.Init(W, H);
+        if (m_arena.pixels != size_t(W) * size_t(H) || m_arenaStale)
+        {
+            m_arena.Init(W, H); // zeroes R2/N/tau/seen/dep/gridByPx
+            m_arenaStale = false;
+        }
 
         const uint64_t basis = SplitMix64(sampleBasis ^ (uint64_t(pass) << 32));
         const SpectrumWavelengthsP sw = PassWavelength(pass);
@@ -163,7 +176,7 @@ namespace lux2
                 SppmTimer t(SPPM_PH_INVALIDATE);
                 const size_t P = m_arena.pixels;
                 uint32_t *g = m_arena.gridByPx.data();
-                tbb::parallel_for(tbb::blocked_range<size_t>(0, P, 1u << 14),
+                tbb::parallel_for(tbb::blocked_range<size_t>(0, P, kGrainScan),
                                   [&](const tbb::blocked_range<size_t> &r)
                                   {
                                       for (size_t i = r.begin(); i != r.end(); ++i)
@@ -194,7 +207,7 @@ namespace lux2
                 const auto *dep = m_arena.dep.data();
                 const size_t P = m_arena.pixels;
                 const uint64_t deposited = tbb::parallel_reduce(
-                    tbb::blocked_range<size_t>(0, P, 1u << 14), uint64_t(0),
+                    tbb::blocked_range<size_t>(0, P, kGrainScan), uint64_t(0),
                     [&](const tbb::blocked_range<size_t> &r, uint64_t acc)
                     {
                         for (size_t i = r.begin(); i != r.end(); ++i)
@@ -334,18 +347,18 @@ namespace lux2
     // =========================================================================
     // Compaction and radius reduction
     // =========================================================================
-    void SPPMIntegrator::CompactAndInitRadius(uint32_t pass)
+    void SPPMIntegrator::CompactAndInitRadius(uint32_t /*pass*/)
     {
         const size_t P = m_arena.pixels;
         const uint32_t nChunks =
-            uint32_t((P + kCompactChunk - 1) / kCompactChunk);
+            uint32_t((P + kGrainData - 1) / kGrainData);
         std::vector<uint32_t> chunkCount(nChunks + 1u, 0u);
         const uint32_t *g = m_arena.gridByPx.data();
 
         tbb::parallel_for(0u, nChunks, [&](uint32_t c)
                           {
-            const size_t a = size_t(c) * kCompactChunk;
-            const size_t b = std::min(P, a + kCompactChunk);
+            const size_t a = size_t(c) * kGrainData;
+            const size_t b = std::min(P, a + kGrainData);
             uint32_t n = 0;
             for (size_t i = a; i < b; ++i)
                 n += (g[i * 8u + sppm::GW_ID] != sppm::INVALID_HP);
@@ -361,7 +374,7 @@ namespace lux2
         m_nValid = run;
 
         // Initial radius.
-        if (pass == 0 && run > 0)
+        if (!m_radiusSeeded && run > 0)
         {
             struct BB
             {
@@ -369,7 +382,7 @@ namespace lux2
             };
             const BB id{{1e30f, 1e30f, 1e30f}, {-1e30f, -1e30f, -1e30f}};
             const BB bb = tbb::parallel_reduce(
-                tbb::blocked_range<size_t>(0, P, 1u << 14), id,
+                tbb::blocked_range<size_t>(0, P, kGrainScan), id,
                 [&](const tbb::blocked_range<size_t> &r, BB acc)
                 {
                     for (size_t i = r.begin(); i != r.end(); ++i)
@@ -398,9 +411,13 @@ namespace lux2
             const float ext = ((bb.hi[0] - bb.lo[0]) + (bb.hi[1] - bb.lo[1]) +
                                (bb.hi[2] - bb.lo[2])) /
                               3.f;
-            const float R0 = m_p.startRadiusScale * ext /
-                             std::sqrt(float(run)) * 2.f;
+            float R0 = m_p.startRadiusScale * ext /
+                       std::sqrt(float(run)) * 2.f;
+            // Floor at EPS_RAY so R0*R2 stays finite.
+            if (!(R0 > EPS_RAY) || !std::isfinite(R0))
+                R0 = EPS_RAY;
             std::fill(m_arena.R2.begin(), m_arena.R2.end(), R0 * R0);
+            m_radiusSeeded = true;
         }
 
         // Copy valid records, patching in the search radius.
@@ -408,8 +425,8 @@ namespace lux2
         uint32_t *out = m_arena.gridRecs.data();
         tbb::parallel_for(0u, nChunks, [&](uint32_t c)
                           {
-            const size_t a = size_t(c) * kCompactChunk;
-            const size_t b = std::min(P, a + kCompactChunk);
+            const size_t a = size_t(c) * kGrainData;
+            const size_t b = std::min(P, a + kGrainData);
             size_t o = chunkCount[c];
             for (size_t i = a; i < b; ++i)
             {
@@ -428,13 +445,13 @@ namespace lux2
         const uint32_t n = m_nValid;
         if (n == 0)
         {
-            m_grid.BuildSpheres(nullptr, 0, 1.f, sppm::GW_R);
+            m_grid.BuildSpheres(nullptr, 0, 1.f, sppm::GW_R, sppm::GW_ID, false);
             return;
         }
         // Cell = 2 * current max radius: every sphere spans <= 2 cells/axis.
         const uint32_t *recs = m_arena.gridRecs.data();
         const float maxR = tbb::parallel_reduce(
-            tbb::blocked_range<uint32_t>(0, n, 1u << 14), 0.f,
+            tbb::blocked_range<uint32_t>(0, n, kGrainScan), 0.f,
             [&](const tbb::blocked_range<uint32_t> &r, float acc)
             {
                 for (uint32_t i = r.begin(); i != r.end(); ++i)
@@ -445,7 +462,8 @@ namespace lux2
             },
             [](float a, float b)
             { return std::max(a, b); });
-        m_grid.BuildSpheres(recs, n, 2.f * maxR, sppm::GW_R);
+        m_grid.BuildSpheres(recs, n, 2.f * maxR, sppm::GW_R, sppm::GW_ID,
+                            m_p.planeTol > 0.f, sppm::GW_NG);
     }
 
     // Photons
@@ -454,7 +472,7 @@ namespace lux2
                                      const SpectrumWavelengthsP &sw)
     {
         const size_t P = m_arena.pixels;
-        tbb::parallel_for(tbb::blocked_range<size_t>(0, P, 1u << 14),
+        tbb::parallel_for(tbb::blocked_range<size_t>(0, P, kGrainScan),
                           [&](const tbb::blocked_range<size_t> &r)
                           {
                               for (size_t i = r.begin(); i != r.end(); ++i)
@@ -478,7 +496,7 @@ namespace lux2
                 const uint32_t first = range.begin();
                 const uint32_t last = range.end();
 #ifdef LUX2_SPPM_DEBUG
-                // Worker-lambda cycles.
+                // Worker lambda cycles.
                 const unsigned long long chunkT0 = SppmRdtsc();
 #endif
 
@@ -575,7 +593,7 @@ namespace lux2
             (double(pass) + alpha) / double(pass + 1u);
 
         tbb::parallel_for(
-            tbb::blocked_range<size_t>(0, P, 1u << 12),
+            tbb::blocked_range<size_t>(0, P, kGrainUpdate),
             [&](const tbb::blocked_range<size_t> &r)
             {
                 for (size_t i = r.begin(); i != r.end(); ++i)
@@ -619,7 +637,7 @@ namespace lux2
         const double Ne = std::max(m_stats.photonsEmitted, 1.0);
         const size_t P = m_arena.pixels;
         tbb::parallel_for(
-            tbb::blocked_range<size_t>(0, P, 1u << 14),
+            tbb::blocked_range<size_t>(0, P, kGrainScan),
             [&](const tbb::blocked_range<size_t> &r)
             {
                 for (size_t i = r.begin(); i != r.end(); ++i)

@@ -33,8 +33,19 @@
 
 namespace lux2
 {
-    // Chunk size for the parallel histogram/scatter passes.
-    inline constexpr uint32_t kRadixSortChunk = 1u << 16;
+    // Chunk sizes shared across the hashgrid and SPPM.
+    //
+    // kGrainData: data parallel loops with a cheap O(1) combine. Fine grain is
+    //  free. Smaller -> scheduling dominates; larger -> tail imbalance.
+    //
+    // kGrainScan: elementwise reduce over independent elements with
+    //  an O(1) per-task combine. 1<<14 balances launch cost and cache.
+    //
+    // kGrainSort: radix sort and the point build. Cost grows linearly with
+    //  the chunk count. Finer grain costs more than it saves.
+    inline constexpr uint32_t kGrainData = 1u << 10;
+    inline constexpr uint32_t kGrainScan = 1u << 14;
+    inline constexpr uint32_t kGrainSort = 1u << 16;
 
     // LSD radix sort of `n` (key<<32 | index) pairs keyed by the high
     // 32 bits using 12-bit digits.
@@ -43,9 +54,8 @@ namespace lux2
     {
         if (n <= 1u)
             return a;
-        assert(slotBits <= 24u); // 12-bit digits, at most two passes
         const uint32_t numChunks =
-            (n + kRadixSortChunk - 1u) / kRadixSortChunk;
+            (n + kGrainSort - 1u) / kGrainSort;
         const uint32_t w = 12u;
         const uint32_t numPasses = (slotBits + w - 1u) / w;
 
@@ -67,8 +77,8 @@ namespace lux2
                     for (uint32_t c = chunks.begin(); c != chunks.end(); ++c)
                     {
                         uint32_t *row = &hist[std::size_t(c) << w];
-                        const uint32_t r0 = c * kRadixSortChunk;
-                        const uint32_t r1 = std::min(r0 + kRadixSortChunk, n);
+                        const uint32_t r0 = c * kGrainSort;
+                        const uint32_t r1 = std::min(r0 + kGrainSort, n);
                         for (uint32_t i = r0; i < r1; ++i)
                             row[(src[i] >> shift) & pmask]++;
                     }
@@ -94,8 +104,8 @@ namespace lux2
                     for (uint32_t c = chunks.begin(); c != chunks.end(); ++c)
                     {
                         uint32_t *row = &hist[std::size_t(c) << w];
-                        const uint32_t r0 = c * kRadixSortChunk;
-                        const uint32_t r1 = std::min(r0 + kRadixSortChunk, n);
+                        const uint32_t r0 = c * kGrainSort;
+                        const uint32_t r1 = std::min(r0 + kGrainSort, n);
                         for (uint32_t i = r0; i < r1; ++i)
                             dst[row[(src[i] >> shift) & pmask]++] = src[i];
                     }

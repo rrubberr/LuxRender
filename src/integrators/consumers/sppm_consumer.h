@@ -29,7 +29,6 @@
 #include "core/bsdfptr_table.h"
 #include "core/color/color.h"
 
-#include <atomic>
 #include <cstring>
 
 namespace lux2
@@ -309,6 +308,23 @@ namespace lux2
                 n += c;
             }
 
+            // All hits in a block belong to one photon, so wi/phi are
+            // broadcast scalars.
+            void PushRun(const MaskP &m, const UInt32P &ids, float wx,
+                         float wy, float wz, float phi)
+            {
+                uint32_t *pi = id_ + n;
+                const size_t c = enoki::compress(pi, ids, m);
+                for (size_t k = 0; k < c; ++k)
+                {
+                    wx_[n + k] = wx;
+                    wy_[n + k] = wy;
+                    wz_[n + k] = wz;
+                    phi_[n + k] = phi;
+                }
+                n += c;
+            }
+
             bool Full() const { return n >= W; }
             size_t Size() const { return n; }
 
@@ -572,29 +588,25 @@ namespace lux2
                 const SWCSpectrumP phiP = core.beta;
                 const float planeTol = m_h.prm->planeTol;
 
-                m_h.grid->QueryAt(
-                    pp, dep,
-                    [&](const HashGridFields &f, const MaskP &hit)
-                    {
-                        const FloatP R = f.F(GW_R);
-                        MaskP ok = hit;
-                        if (planeTol > 0.f)
-                        {
-                            const Normal3fP ngH(f.F(5), f.F(6), f.F(7));
-                            const Vector3fP d =
-                                pp - Point3fP(f.F(0), f.F(1), f.F(2));
-                            ok = ok &&
-                                 (abs(dot(Vector3fP(ngH.x(), ngH.y(),
-                                                    ngH.z()),
-                                          d)) <=
-                                  FloatP(planeTol) * R);
-                        }
-                        if (none(ok))
-                            return;
-                        m_q.Push(f.U(GW_ID), wiPhoton, phiP, ok);
-                        if (m_q.Full())
-                            Shade(m_q.Take(HitQueue::W));
-                    });
+                // Photon direction/flux.
+                alignas(64) float wx[SimdLanes], wy[SimdLanes],
+                    wz[SimdLanes], ph[SimdLanes];
+                enoki::store_unaligned(wx, wiPhoton.x());
+                enoki::store_unaligned(wy, wiPhoton.y());
+                enoki::store_unaligned(wz, wiPhoton.z());
+                enoki::store_unaligned(ph, phiP);
+
+                auto emit = [&](unsigned l, const MaskP &hit,
+                                const UInt32P &ids)
+                {
+                    m_q.PushRun(hit, ids, wx[l], wy[l], wz[l], ph[l]);
+                    if (m_q.Full())
+                        Shade(m_q.Take(HitQueue::W));
+                };
+                if (planeTol > 0.f)
+                    m_h.grid->template QueryAt<true>(pp, dep, planeTol, emit);
+                else
+                    m_h.grid->template QueryAt<false>(pp, dep, 0.f, emit);
             }
 
             // Full packet shading of a batch.
@@ -667,18 +679,7 @@ namespace lux2
                     if (!mA[i])
                         continue;
                     DepRec &d = dep[idA[i]];
-#ifdef LUX2_SPPM_CAS_DEPOSIT
                     AddDeposit(d, xa[i], ya[i], za[i]);
-#else
-                    std::atomic_ref<float>(d.x)
-                        .fetch_add(xa[i], std::memory_order_relaxed);
-                    std::atomic_ref<float>(d.y)
-                        .fetch_add(ya[i], std::memory_order_relaxed);
-                    std::atomic_ref<float>(d.z)
-                        .fetch_add(za[i], std::memory_order_relaxed);
-                    std::atomic_ref<uint32_t>(d.c)
-                        .fetch_add(1u, std::memory_order_relaxed);
-#endif
                 }
             }
 

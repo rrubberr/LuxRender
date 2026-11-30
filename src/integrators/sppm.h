@@ -88,7 +88,9 @@ namespace lux2
         sppm::Grid m_grid;
         sppm::Arena m_arena;
         sppm::PassStats m_stats;
-        uint32_t m_nValid = 0; // hitpoints this pass
+        uint32_t m_nValid = 0;          // hitpoints this pass
+        bool m_arenaStale = true;       // force a fresh arena on the first pass
+        bool m_radiusSeeded = false;    // R2 seeded by the first non-empty pass
 
         // Eye pass traversal order.
         std::shared_ptr<PixelSampler> m_eyePixelSampler;
