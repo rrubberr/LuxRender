@@ -104,6 +104,12 @@ namespace lux2
         h0.p = Point3fP(0.f);
         h0.ngeo = Normal3fP(0.f);
         h0.sh_n = Normal3fP(0.f);
+        // Zero these so a packet step with no surface hit gets a clean dg.
+        h0.uv = Point2fP(0.f);
+        h0.dp_du = Vector3fP(0.f);
+        h0.dp_dv = Vector3fP(0.f);
+        h0.dp_ds = Vector3fP(0.f);
+        h0.dp_dt = Vector3fP(0.f);
         ev.hit = h0;
 
         const Int32P bounce = cons.Bounce(lane);
@@ -210,9 +216,10 @@ namespace lux2
         // Escape: still tracing!
         ev.escape = alive && !ev.surface && !ev.scatter && !ev.absorbed;
 
+        // Always build dg!
+        ev.dg = MakeDG(ev.hit, ray.d, ev.surface);
         if (any(ev.surface))
         {
-            ev.dg = MakeDG(ev.hit, ray.d, ev.surface);
             ev.bsdf = c.table->Gather(ev.hit.matID, ev.surface);
 
             // Project the world beam diameter at the hit into UV space.

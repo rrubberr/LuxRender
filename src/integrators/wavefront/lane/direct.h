@@ -166,8 +166,8 @@ namespace lux2
         r.Tr = SWCSpectrumP(0.f);
 
         EvalVertex(vtx, sw, li.wi, &r.ev, &r.cosTerm, li.ok);
-        r.tryVis = li.ok && (li.pdfL > FloatP(0.f)) &&
-                   (r.ev.f > SWCSpectrumP(0.f));
+        r.tryVis = li.ok && (li.tmax > FloatP(EPS_RAY)) &&
+                   (li.pdfL > FloatP(0.f)) && (r.ev.f > SWCSpectrumP(0.f));
         if (none(r.tryVis))
             return r;
 
