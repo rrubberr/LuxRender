@@ -346,6 +346,13 @@ namespace lux2
                                select(hitMask, SwapMedium(ev.hit, m_sample.wi),
                                       core.medium));
 
+                // Cone handling.
+                const MaskP coneSpecular =
+                    !mediumEvent &&
+                    has_flag(m_sample.sampledType, BSDFType::Specular);
+                core.cone = Select(alive, NextCone(core.cone, coneSpecular),
+                                   core.cone);
+
                 // Advance registers to vertex.
                 mL.prevPdfR = select(writeV, pdfR, mL.prevPdfR);
                 mL.prevCosi = select(writeV, cN, mL.prevCosi);

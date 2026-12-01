@@ -86,6 +86,7 @@ namespace lux2
             s.core.seed = plan.seed;
             s.core.sampleIdx = plan.sampleIdx;
             s.core.alive = plan.fill;
+            s.core.cone = RayCone{plan.coneWidth, plan.coneSpread};
 
             s.L = SWCSpectrumP(0.f);
             s.alpha = FloatP(0.f);
@@ -394,6 +395,13 @@ namespace lux2
                               has_flag(m_sample.sampledType,
                                        BSDFType::Specular)),
                        mL.specularBounce);
+
+            // Branch the cone on the sampled lobe.
+            const MaskP coneSpecular =
+                !mediumEvent &&
+                has_flag(m_sample.sampledType, BSDFType::Specular);
+            core.cone = Select(valid, NextCone(core.cone, coneSpecular),
+                               core.cone);
 
             // Surface vertices offset along ng; medium vertices step epsilon.
             const Point3fP surfSpawn =

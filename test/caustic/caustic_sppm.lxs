@@ -20,7 +20,7 @@ SurfaceIntegrator "sppm"
 	"float alpha" [0.699999988079071]
 	"bool includeenvironment" ["false"]
 	"bool directlightsampling" ["true"]
-	"bool storeglossy" ["true"]
+	"bool storeglossy" ["false"]
 	"bool useproba" ["true"]
 	"integer wavelengthstratificationpasses" [32]
 	"string lookupaccel" ["parallelhashgrid"]

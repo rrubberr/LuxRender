@@ -89,6 +89,14 @@ namespace lux2
         // Worldspace origin when the camera sits at a point.
         virtual bool OriginPoint(Point3f * /*out*/) const { return false; }
 
+        // Ray cone seed for the primary ray, beam diameter (width) and angular
+        // divergence (spread, radians) at the ray origin.
+        virtual void PrimaryCone(FloatP *width, FloatP *spread) const
+        {
+            *width = FloatP(0.f);
+            *spread = FloatP(0.f);
+        }
+
         // Resolve focus distance from the scene after geometry is committed.
         virtual void AutoFocus(const EmbreeScene *) {}
     };

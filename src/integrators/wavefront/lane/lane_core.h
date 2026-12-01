@@ -36,6 +36,29 @@
 
 namespace lux2
 {
+    // Isotropic ray cone.
+    struct RayCone
+    {
+        FloatP width;
+        FloatP spread;
+    };
+
+    LUX2_BLEND(RayCone, width, spread)
+
+    // Select.
+    inline RayCone Select(const MaskP &m, const RayCone &a, const RayCone &b)
+    {
+        return RayCone{enoki::select(m, a.width, b.width),
+                       enoki::select(m, a.spread, b.spread)};
+    }
+
+    // Cone for the ray spawned from an arrived cone at a bounce.
+    inline RayCone NextCone(const RayCone &arrived, const MaskP &specular)
+    {
+        return RayCone{select(specular, arrived.width, FloatP(0.f)),
+                       select(specular, arrived.spread, FloatP(0.f))};
+    }
+
     // The segment being traced and the sample identity for random streams.
     struct LaneCore
     {
@@ -48,10 +71,11 @@ namespace lux2
         SWCSpectrumP beta; // accumulated throughput
         UInt32P seed, sampleIdx;
         MaskP alive;
+        RayCone cone; // texture filter footprint carrier
     };
 
     LUX2_BLEND(LaneCore, o, d, mint, maxt, time, medium, sw, beta, seed,
-               sampleIdx, alive)
+               sampleIdx, alive, cone)
 
     // Rebuild the Embree boundary ray.
     inline RayP MakeRay(const LaneCore &c)

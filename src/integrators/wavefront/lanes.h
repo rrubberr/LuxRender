@@ -66,6 +66,7 @@ namespace lux2
                 s.core.seed = plan.seed;
                 s.core.sampleIdx = plan.sampleIdx;
                 s.core.alive = plan.fill;
+                s.core.cone = RayCone{plan.coneWidth, plan.coneSpread};
                 s.path = UInt32P(0u);
                 s.slot = plan.sampleIdx;
                 s.v = Int32P(0);
@@ -100,6 +101,8 @@ namespace lux2
             {
                 LightLanes s;
                 s.core.alive = MaskP(false);
+                // Light subpaths filter at finest mip.
+                s.core.cone = RayCone{FloatP(0.f), FloatP(0.f)};
                 s.path = UInt32P(0u);
                 s.sample = UInt32P(0u);
                 s.lpSlot = UInt32P(0u);

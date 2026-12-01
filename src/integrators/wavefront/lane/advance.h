@@ -26,6 +26,7 @@
 
 #include "integrators/wavefront/lane/geom.h"
 #include "integrators/wavefront/lane/lane_core.h"
+#include "integrators/wavefront/lane/math.h"
 #include "integrators/wavefront/lane/tile_ctx.h"
 
 #include "core/bsdf.h"
@@ -213,7 +214,24 @@ namespace lux2
         {
             ev.dg = MakeDG(ev.hit, ray.d, ev.surface);
             ev.bsdf = c.table->Gather(ev.hit.matID, ev.surface);
+
+            // Project the world beam diameter at the hit into UV space.
+            const Vector3fP cr = enoki::cross(ev.dg.dp_du, ev.dg.dp_dv);
+            const FloatP area = enoki::sqrt(dot(cr, cr));
+            const FloatP worldPerUV = enoki::sqrt(area);
+            const FloatP wWorld =
+                lane.cone.width + lane.cone.spread * ev.tHit;
+            ev.dg.footprint =
+                select(area > FloatP(EPS_DENOM),
+                       divp(wWorld, max(worldPerUV, FloatP(EPS_DENOM))),
+                       FloatP(0.f)); // degenerate UVs! finest mip.
         }
+
+        // Advance the stored beam to the hit point for PostVertex.
+        const MaskP moved = ev.surface || ev.scatter;
+        lane.cone.width =
+            select(moved, lane.cone.width + lane.cone.spread * ev.tHit,
+                   lane.cone.width);
         return ev;
     }
 

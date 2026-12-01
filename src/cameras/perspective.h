@@ -25,6 +25,7 @@
 #include "core/camera.h"
 #include "core/math/transform.h"
 
+#include <cmath>
 #include <memory>
 
 namespace lux2
@@ -73,6 +74,13 @@ namespace lux2
         int PixelHeight() const override { return m_yRes; }
 
         bool OriginPoint(Point3f *out) const override;
+
+        // Pixel angular footprint at the z==1 film plane.
+        void PrimaryCone(FloatP *width, FloatP *spread) const override
+        {
+            *width = FloatP(0.f);
+            *spread = FloatP(std::sqrt(m_apixel));
+        }
 
         static std::shared_ptr<Camera> CreateCamera(const PluginContext &ctx);
 

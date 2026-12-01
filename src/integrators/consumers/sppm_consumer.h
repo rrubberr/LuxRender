@@ -479,6 +479,11 @@ namespace lux2
 
                 mL.core.o = select(fill, edg.p, mL.core.o);
                 mL.core.d = select(fill, wi, mL.core.d);
+                // Photon paths filter at finest mip.
+                mL.core.cone.width =
+                    select(fill, FloatP(0.f), mL.core.cone.width);
+                mL.core.cone.spread =
+                    select(fill, FloatP(0.f), mL.core.cone.spread);
                 mL.core.mint =
                     select(fill, FloatP(EPS_RAY), mL.core.mint);
                 mL.core.maxt =

@@ -116,6 +116,8 @@ namespace lux2
         SpectrumWavelengthsP sw; // sampled wavelengths
         RayP primary;            // camera ray
         FloatP camWeight = FloatP(1.f);
+        FloatP coneWidth = FloatP(0.f);  // primary ray cone seed
+        FloatP coneSpread = FloatP(0.f);
     };
 
     // Fill dead lanes from the job queue.
@@ -187,6 +189,7 @@ namespace lux2
             out.primary.wavelengths = out.sw.w;
             out.primary.mask = UInt32P(0xFFFFFFFFu);
             out.camWeight = w;
+            camera->PrimaryCone(&out.coneWidth, &out.coneSpread);
         }
         return true;
     }

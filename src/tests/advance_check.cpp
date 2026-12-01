@@ -139,6 +139,7 @@ LaneCore MakeLane(Point3f o, Vector3f d)
     c.seed = UInt32P(1u);
     c.sampleIdx = UInt32P(0u);
     c.alive = MaskP(true);
+    c.cone = RayCone{FloatP(0.f), FloatP(0.f)};
     return c;
 }
 
