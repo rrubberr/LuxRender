@@ -504,7 +504,7 @@ namespace lux2
 
                 const MaskP la = fill && MaskP(m_c.nLights > 0);
                 const LightOriginPick pick =
-                    PickLight(m_c, *m_c.lsP, 0u, src.Get1D(UInt32P(0u)), la);
+                    PickLightPathOrigin(m_c, *m_c.lsP, src.Get1D(UInt32P(0u)), la);
                 const Point2fP uPos = src.Get2D(UInt32P(1u));
                 const FloatP uComp = src.Get1D(UInt32P(3u));
                 const Point2fP uDir = src.Get2D(UInt32P(4u));

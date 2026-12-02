@@ -13,20 +13,23 @@ Accelerator "embree"
 
 SurfaceIntegrator "sppm"
 	"integer maxeyedepth" [16]
-	"integer maxphotondepth" [8]
+	"integer maxphotondepth" [16]
+	"integer maxphotonvolumedepth" [16]
 	"integer photonperpass" [10000000]
 	"integer hitpointperpass" [0]
 	"float startradius" [2.000000000000000]
 	"float alpha" [0.699999988079071]
 	"bool includeenvironment" ["false"]
-	"bool directlightsampling" ["true"]
+	"bool directlightsampling" ["false"]
 	"bool storeglossy" ["false"]
 	"bool useproba" ["true"]
-	"integer wavelengthstratificationpasses" [32]
+	"integer wavelengthstratificationpasses" [16]
 	"string lookupaccel" ["parallelhashgrid"]
 	"float parallelhashgridspare" [8.000000000000000]
 	"string pixelsampler" ["hilbert"]
 	"string photonsampler" ["halton"]
+	"string lightpathstrategy" ["all"]
+	"string lightstrategy" ["all"]
 
 VolumeIntegrator "multi"
 
@@ -71,7 +74,7 @@ Film "fleximage"
 	"integer displayinterval" [10]
 	"integer writeinterval" [180]
 	"integer flmwriteinterval" [900]
-	"integer haltspp" [64]
+	"integer haltspp" [4096]
 	"integer variancerejection_k" [10]
 	"integer variancerejectionwarmup" [0]
 	"integer tilecount" [0]

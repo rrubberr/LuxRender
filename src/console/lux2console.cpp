@@ -21,6 +21,7 @@
 
 #include "core/api.h"
 #include "core/context2.h"
+#include "core/error.h"
 #include "core/lux2.h"
 #include "core/plymesh.h"
 #include "core/scene.h"
@@ -321,6 +322,7 @@ namespace
 		std::cout << "usage: lux2console [options] <scene.lxs>\n"
 				  << "  --render            render after parsing (default: summary only)\n"
 				  << "  -t, --threads <n>   rendering thread count\n"
+				  << "  -v, --verbose       raise log filter to INFO\n"
 				  << "  -h, --help          show this help\n";
 	}
 
@@ -354,6 +356,8 @@ int main(int argc, char *argv[])
 			render = true;
 		else if ((a == "-t" || a == "--threads") && i + 1 < argc)
 			threadCount = static_cast<unsigned int>(std::atoi(argv[++i]));
+		else if (a == "-v" || a == "--verbose")
+			lux2::LuxLogFilter() = lux2::LUX_INFO;
 		else if (a == "-h" || a == "--help")
 		{
 			PrintUsage();

@@ -79,6 +79,39 @@ namespace lux2
         return r;
     }
 
+    // Single lightpath origin drawn as a probability, for consumers that
+    // trace one subpath per sample (e.g. SPPM photons).
+    inline LightOriginPick PickLightPathOrigin(const TileCtx &c,
+                                               const LightsSamplingStrategy &ls,
+                                               const FloatP &u,
+                                               const MaskP &gate)
+    {
+        LightOriginPick r;
+        if (ls.kind == LightsSamplingStrategy::StrategyKind::All)
+        {
+            const uint32_t nT = uint32_t(ls.task.size());
+            const UInt32P slot = enoki::min(
+                UInt32P(nT - 1u),
+                enoki::floor2int<UInt32P>(u * FloatP(float(nT))));
+            const UInt32P k =
+                enoki::gather<UInt32P>(ls.task.data(), slot, gate);
+            r.light = enoki::gather<LightPtr>(c.lightPtrs.data(), k, gate);
+            r.idx = k;
+            // pSel holds the multiplicity n_k; convert to a probability.
+            const FloatP mult = enoki::gather<FloatP>(ls.pSel.data(), k, gate);
+            r.pSel = mult / FloatP(float(nT));
+        }
+        else
+        {
+            const LightPick pick = SampleLight(ls, u, gate);
+            r.light =
+                enoki::gather<LightPtr>(c.lightPtrs.data(), pick.idx, gate);
+            r.idx = pick.idx;
+            r.pSel = pick.pSel;
+        }
+        return r;
+    }
+
 } // namespace lux2
 
 #endif // LUX2_INTEGRATORS_LANE_LIGHT_PICK_H
