@@ -11,15 +11,22 @@ Accelerator "embree"
 	"bool highquality" ["true"]
 	"bool robust" ["true"]
 
-SurfaceIntegrator "bidirectional"
-	"integer eyedepth" [4]
-	"integer lightdepth" [4]
-	"integer lightraycount" [1]
-	"float eyerrthreshold" [0.000000000000000]
-	"float lightrrthreshold" [0.000000000000000]
-	"string lightpathstrategy" ["one"]
-	"integer shadowraycount" [1]
-	"string lightstrategy" ["one"]
+SurfaceIntegrator "sppm"
+	"integer maxeyedepth" [4]
+	"integer maxphotondepth" [4]
+	"integer photonperpass" [1000000]
+	"integer hitpointperpass" [0]
+	"float startradius" [2.000000000000000]
+	"float alpha" [0.699999988079071]
+	"bool includeenvironment" ["false"]
+	"bool directlightsampling" ["true"]
+	"bool storeglossy" ["false"]
+	"bool useproba" ["true"]
+	"integer wavelengthstratificationpasses" [32]
+	"string lookupaccel" ["parallelhashgrid"]
+	"float parallelhashgridspare" [8.000000000000000]
+	"string pixelsampler" ["hilbert"]
+	"string photonsampler" ["halton"]
 
 VolumeIntegrator "multi"
 

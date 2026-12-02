@@ -106,8 +106,8 @@ namespace lux2
         r.pdfPos = FloatP(0.f);
         r.Le = SWCSpectrumP(0.f);
         r.ok = light->Sample_Li(sw, recvP, recvN, uPos.x(), uPos.y(), uComp,
-                                &r.p, &r.wi, &r.n, &r.pdfPos, &r.Le, gate,
-                                recvHasN);
+                                &r.p, &r.wi, &r.n, &r.pdfPos, &r.Le, recvHasN,
+                                gate);
         r.dist = enoki::norm(r.p - recvP);
         r.pdfL = r.pdfPos * pSel;
         // Stop short of a finite emitter to prevent double counting.
@@ -161,6 +161,9 @@ namespace lux2
                                   const StartMedFn &startMed)
     {
         DirectEval r;
+        // Enoki arrays are uninitialised on default construction.
+        r.tryVis = MaskP(false);
+        r.ok = MaskP(false);
         r.ev = ZeroEval();
         r.cosTerm = FloatP(0.f);
         r.Tr = SWCSpectrumP(0.f);

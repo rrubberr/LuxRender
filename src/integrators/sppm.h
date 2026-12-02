@@ -47,7 +47,7 @@ namespace lux2
         explicit SPPMIntegrator(const sppm::Params &p) : m_p(p) {}
 
         int PassCount() const override { return 1; }
-        bool SupportsMedia() const override { return false; }
+        bool SupportsMedia() const override { return true; }
         bool WholeFrame() const override { return true; }
 
         void Start(const Scene &scene) override;
@@ -86,11 +86,17 @@ namespace lux2
         TileCtx m_ctx; // immutable during a pass
 
         sppm::Grid m_grid;
+        sppm::Grid m_gridV;               // volume hitpoints
         sppm::Arena m_arena;
         sppm::PassStats m_stats;
-        uint32_t m_nValid = 0;          // hitpoints this pass
+        uint32_t m_nValid = 0;          // surface hitpoints this pass
+        uint32_t m_nValidV = 0;         // volume hitpoints this pass
         bool m_arenaStale = true;       // force a fresh arena on the first pass
         bool m_radiusSeeded = false;    // R2 seeded by the first non-empty pass
+        bool m_radiusSeededV = false;   // R2V seeded by the first volume pass
+
+        // Medium enclosing the camera origin.
+        UInt32P m_camMedium = UInt32P(LUX2_MEDIUM_CLEAR);
 
         // Eye pass traversal order.
         std::shared_ptr<PixelSampler> m_eyePixelSampler;

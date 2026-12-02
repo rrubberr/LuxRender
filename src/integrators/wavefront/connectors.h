@@ -284,8 +284,8 @@ namespace lux2
                 const FloatP pD =
                     enoki::gather<FloatP>(c.lsD->pSel.data(), selIdx, cont);
                 const FloatP pdfSolid =
-                    selLight->Pdf_L(E.p, E.dg.n, Lz.p, Lz.dg.n, cont && isOrigin,
-                                    E.recvHasN) *
+                    selLight->Pdf_L(E.p, E.dg.n, Lz.p, Lz.dg.n, E.recvHasN,
+                                    cont && isOrigin) *
                     pD;
                 const FloatP oPdfLD =
                     ConvertDensity(E.p, pdfSolid, Lz.p, Lz.dg.ng);
@@ -781,7 +781,7 @@ namespace lux2
                     enoki::gather<FloatP>(c.lsD->pSel.data(), selIdx, cont);
                 const FloatP pdfSolid =
                     selLight->Pdf_L(E0, Normal3fP(0.f), Lz.p, Lz.dg.n,
-                                    cont && isOrigin, MaskP(false)) *
+                                    MaskP(false), cont && isOrigin) *
                     pD;
                 const FloatP oPdfLD =
                     ConvertDensity(E0, pdfSolid, Lz.p, Lz.dg.ng);

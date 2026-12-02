@@ -1,7 +1,7 @@
 # Materials File
 
 Texture "Color_color" "color" "imagemap"
-	"string filename" ["/home/jbrenneman/Documents/GitHub/luxrender/test/textures/Color.tif"]
+	"string filename" ["/home/jbrenneman/Github/luxrender/test/textures/Color.tif"]
 	"integer discardmipmaps" [0]
 	"float gain" [1.000000000000000]
 	"float gamma" [2.200000047683716]
@@ -19,7 +19,7 @@ MakeNamedMaterial "Color"
 	"string type" ["matte"]
 
 Texture "Grid_color" "color" "imagemap"
-	"string filename" ["/home/jbrenneman/Documents/GitHub/luxrender/test/textures/Grid.tif"]
+	"string filename" ["/home/jbrenneman/Github/luxrender/test/textures/Grid.tif"]
 	"integer discardmipmaps" [0]
 	"float gain" [1.000000000000000]
 	"float gamma" [2.200000047683716]

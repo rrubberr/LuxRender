@@ -164,7 +164,8 @@ namespace lux2
                 const FloatP pD = enoki::gather<FloatP>(m_c.lsD->areaPSel.data(),
                                                         h.lightID, cont);
                 const FloatP pdfSolid =
-                    al->Pdf_L(mL.prevP, mL.prevN, h.p, dg.n, cont, mL.prevRecvHasN) *
+                    al->Pdf_L(mL.prevP, mL.prevN, h.p, dg.n, mL.prevRecvHasN,
+                              cont) *
                     pD;
                 tr.pdfLightDirect = ConvertDensity(mL.prevP, pdfSolid, h.p, h.ngeo);
                 tr.isLightDirect = false;
@@ -735,7 +736,8 @@ namespace lux2
                 // Vertex 1 may be a scatter so its normal is ev.dg.n
                 const MaskP recvHasN = RecvHasNormal(ev.surface, ev.bsdf);
                 const FloatP pdfSolid =
-                    selLight->Pdf_L(ev.hit.p, ev.dg.n, o.p, o.dg.n, v1, recvHasN) * pD;
+                    selLight->Pdf_L(ev.hit.p, ev.dg.n, o.p, o.dg.n, recvHasN,
+                                    v1) * pD;
                 const FloatP directPdf1 =
                     ConvertDensity(ev.hit.p, pdfSolid, o.p, o.dg.ng);
                 {

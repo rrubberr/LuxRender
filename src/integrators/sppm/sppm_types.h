@@ -59,6 +59,9 @@ namespace lux2
         constexpr uint32_t GW_NG = 5; // 5,6,7 geometric normal
         constexpr uint32_t INVALID_HP = 0xFFFFFFFFu;
 
+        // Bit 31 of the GW_ID word marks a VOLUME hitpoint.
+        constexpr uint32_t HP_VOLUME_BIT = 0x80000000u;
+
         // Photon accumulator.
         struct DepRec
         {
@@ -110,6 +113,13 @@ namespace lux2
             std::string lightPathStrategy = "one";
             // Orders the eye-pass job queue (hilbert/linear/lowdiscrepancy).
             std::string pixelSampler = "hilbert";
+
+            // Participating media.
+            bool storeVolume = true;
+            // 0 = derive the initial volume radius from the hitpoint spread.
+            float startRadiusVolume = 0.f;
+            // -1 = share maxPhotonDepth for volume photon vertices.
+            int maxPhotonVolumeDepth = -1;
         };
 
         struct PassStats

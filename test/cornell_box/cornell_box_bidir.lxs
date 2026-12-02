@@ -9,8 +9,8 @@ Sampler "lowdiscrepancy"
 Accelerator "embree"
 
 SurfaceIntegrator "bidirectional"
-	"integer eyedepth" [32]
-	"integer lightdepth" [16]
+	"integer eyedepth" [8]
+	"integer lightdepth" [8	]
 	"integer lightraycount" [1]
 	"float eyerrthreshold" [0.000000000000000]
 	"float lightrrthreshold" [0.000000000000000]
@@ -61,7 +61,7 @@ Film "fleximage"
 	"integer displayinterval" [10]
 	"integer writeinterval" [90]
 	"integer flmwriteinterval" [900]
-	"integer haltspp" [512]
+	"integer haltspp" [8192]
 	"integer tilecount" [0]
 	"string tonemapkernel" ["autolinear"]
 

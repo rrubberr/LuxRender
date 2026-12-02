@@ -77,6 +77,9 @@ namespace lux2
                                 MaskP active = MaskP(true)) const = 0;
 
         // receiverHasNormal is per lane.
+        //
+        // WARNING MASSIVE WARNING: `active` MUST be the final parameter.
+        // ENOKI_CALL_SUPPORT_METHOD treats the final arguemnt as the lane activity mask!
 
         // NEE / photon-emission position sampler.
         virtual MaskP Sample_Li(const SpectrumWavelengthsP &sw,
@@ -86,15 +89,15 @@ namespace lux2
                                 Point3fP *lightP, Vector3fP *wi,
                                 Normal3fP *lightN,
                                 FloatP *pdf, SWCSpectrumP *Le,
-                                MaskP active = MaskP(true),
-                                MaskP receiverHasNormal = MaskP(true)) const = 0;
+                                MaskP receiverHasNormal = MaskP(true),
+                                MaskP active = MaskP(true)) const = 0;
 
         // PDF of sampling the point lightP on this light, seen
         // from p with shading normal n. Used for MIS.
         virtual FloatP Pdf_L(const Point3fP &p, const Normal3fP &n,
                              const Point3fP &lightP, const Normal3fP &lightN,
-                             MaskP active = MaskP(true),
-                             MaskP receiverHasNormal = MaskP(true)) const = 0;
+                             MaskP receiverHasNormal = MaskP(true),
+                             MaskP active = MaskP(true)) const = 0;
 
         // A representative world-space emission point.
         virtual bool OriginPoint(Point3f * /*out*/) const { return false; }

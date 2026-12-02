@@ -50,12 +50,18 @@ namespace lux2
             HugeVector<float> tauX, tauY, tauZ;
             HugeVector<uint8_t> seen;
 
-            // Per-pass photon accumulators, filled by atomic deposit in the
-            // photon pass and drained by UpdatePhase.
+            // Photon accumulators
             HugeVector<DepRec> dep;
 
-            // Resolve staging: 3 floats per pixel, handed to
-            // Film::SetIndirectXYZ.
+            // Volume branch.
+            HugeVector<uint32_t> gridRecsV; // <= pixels * 8
+            HugeVector<float> R2V;
+            HugeVector<double> NV;
+            HugeVector<float> tauVX, tauVY, tauVZ;
+            HugeVector<uint8_t> seenV;
+            HugeVector<DepRec> depV;
+
+            // Resolve staging.
             HugeVector<float> indirect;
 
             void Init(uint32_t W, uint32_t H)
@@ -74,6 +80,14 @@ namespace lux2
                 tauZ.assign(n, 0.f);
                 seen.assign(n, 0);
                 dep.assign(n, DepRec{0.f, 0.f, 0.f, 0u});
+                gridRecsV.assign(n * 8, 0u);
+                R2V.assign(n, 0.f);
+                NV.assign(n, 0.0);
+                tauVX.assign(n, 0.f);
+                tauVY.assign(n, 0.f);
+                tauVZ.assign(n, 0.f);
+                seenV.assign(n, 0);
+                depV.assign(n, DepRec{0.f, 0.f, 0.f, 0u});
                 indirect.assign(n * 3, 0.f);
             }
         };

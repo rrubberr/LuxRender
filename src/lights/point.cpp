@@ -55,8 +55,8 @@ namespace lux2
                                 const FloatP &, const FloatP &, const FloatP &,
                                 Point3fP *lightP, Vector3fP *wi,
                                 Normal3fP *lightN, FloatP *pdf,
-                                SWCSpectrumP *LeOut, MaskP active,
-                                MaskP) const
+                                SWCSpectrumP *LeOut, MaskP,
+                                MaskP active) const
     {
         // Broadcast the world position to every lane.
         const Point3fP lp(FloatP(m_pos.x()), FloatP(m_pos.y()),

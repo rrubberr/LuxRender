@@ -206,8 +206,8 @@ namespace lux2
                         {
                             const FloatP pdfLdir =
                                 light->Pdf_L(mL.prevP, mL.prevN, Point3fP(0.f),
-                                             Normal3fP(0.f), la,
-                                             mL.prevRecvHasN) *
+                                             Normal3fP(0.f), mL.prevRecvHasN,
+                                             la) *
                                 FloatP(m_c.lsD->pSel[k]);
                             envW = select(mL.specularBounce || eq(depth, Int32P(0)),
                                           FloatP(1.f),
@@ -247,8 +247,8 @@ namespace lux2
                         const FloatP pSel = enoki::gather<FloatP>(
                             m_c.lsD->areaPSel.data(), hit.lightID, la);
                         const FloatP pdfLEmitter =
-                            al->Pdf_L(mL.prevP, mL.prevN, dg.p, dg.n, la,
-                                      mL.prevRecvHasN) *
+                            al->Pdf_L(mL.prevP, mL.prevN, dg.p, dg.n,
+                                      mL.prevRecvHasN, la) *
                             pSel;
                         emW = select(mL.specularBounce, FloatP(1.f),
                                      misWeight(mL.prevPdf, pdfLEmitter));

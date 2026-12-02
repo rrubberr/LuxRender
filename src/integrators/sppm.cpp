@@ -95,8 +95,12 @@ namespace lux2
         BuildTileCtx(scene, opts, m_ctx);
         m_stats = {};
         m_nValid = 0;
+        m_nValidV = 0;
         m_arenaStale = true;
         m_radiusSeeded = false;
+        m_radiusSeededV = false;
+        // Medium enclosing the camera origin.
+        m_camMedium = UInt32P(scene.CameraMediumID());
 
         // Resolve the eye pass traversal order from the pixelsampler.
         {
@@ -304,8 +308,16 @@ namespace lux2
         // One sample per pixel per pass.
         auto walk = [&](auto &jobs)
         {
-            RefillLanes(st, &camera, sampler, jobs, basis, 1);
-            st.core.sw = sw; // pass wide wavelength overrides the per lane one
+            // Refill dead lanes.
+            auto refill = [&](int k)
+            {
+                const MaskP deadBefore = !st.core.alive;
+                RefillLanes(st, &camera, sampler, jobs, basis, k);
+                st.core.sw = sw;
+                st.core.medium = select(deadBefore && st.core.alive,
+                                        m_camMedium, st.core.medium);
+            };
+            refill(1);
             while (any(st.core.alive))
             {
                 const MaskP before = st.core.alive;
@@ -326,8 +338,7 @@ namespace lux2
                                 finished);
                     retire.Flush(dest, false);
                 }
-                RefillLanes(st, &camera, sampler, jobs, basis);
-                st.core.sw = sw;
+                refill(2);
             }
         };
 
@@ -352,42 +363,56 @@ namespace lux2
         const size_t P = m_arena.pixels;
         const uint32_t nChunks =
             uint32_t((P + kGrainData - 1) / kGrainData);
-        std::vector<uint32_t> chunkCount(nChunks + 1u, 0u);
+        // Counts split by hitpoint kind.
+        std::vector<uint32_t> chunkS(nChunks + 1u, 0u),
+            chunkV(nChunks + 1u, 0u);
         const uint32_t *g = m_arena.gridByPx.data();
 
         tbb::parallel_for(0u, nChunks, [&](uint32_t c)
                           {
             const size_t a = size_t(c) * kGrainData;
             const size_t b = std::min(P, a + kGrainData);
-            uint32_t n = 0;
+            uint32_t ns = 0, nv = 0;
             for (size_t i = a; i < b; ++i)
-                n += (g[i * 8u + sppm::GW_ID] != sppm::INVALID_HP);
-            chunkCount[c] = n; });
-        // Exclusive scan over chunk counts.
-        uint32_t run = 0;
+            {
+                const uint32_t id = g[i * 8u + sppm::GW_ID];
+                if (id == sppm::INVALID_HP)
+                    continue;
+                (id & sppm::HP_VOLUME_BIT ? nv : ns)++;
+            }
+            chunkS[c] = ns;
+            chunkV[c] = nv; });
+
+        // Exclusive scans over the chunk counts.
+        uint32_t runS = 0, runV = 0;
         for (uint32_t c = 0; c < nChunks; ++c)
         {
-            const uint32_t n = chunkCount[c];
-            chunkCount[c] = run;
-            run += n;
+            const uint32_t ns = chunkS[c], nv = chunkV[c];
+            chunkS[c] = runS;
+            chunkV[c] = runV;
+            runS += ns;
+            runV += nv;
         }
-        m_nValid = run;
+        m_nValid = runS;
+        m_nValidV = runV;
 
-        // Initial radius.
-        if (!m_radiusSeeded && run > 0)
+        // Bounding box of hitpoints.
+        auto bbox = [&](bool volume)
         {
             struct BB
             {
                 float lo[3], hi[3];
             };
             const BB id{{1e30f, 1e30f, 1e30f}, {-1e30f, -1e30f, -1e30f}};
-            const BB bb = tbb::parallel_reduce(
+            return tbb::parallel_reduce(
                 tbb::blocked_range<size_t>(0, P, kGrainScan), id,
                 [&](const tbb::blocked_range<size_t> &r, BB acc)
                 {
                     for (size_t i = r.begin(); i != r.end(); ++i)
                     {
-                        if (g[i * 8u + sppm::GW_ID] == sppm::INVALID_HP)
+                        const uint32_t id = g[i * 8u + sppm::GW_ID];
+                        if (id == sppm::INVALID_HP ||
+                            bool(id & sppm::HP_VOLUME_BIT) != volume)
                             continue;
                         for (int k = 0; k < 3; ++k)
                         {
@@ -408,62 +433,119 @@ namespace lux2
                     }
                     return a;
                 });
+        };
+
+        // Initial surface radius (2D disk spacing ~ ext / sqrt(N)).
+        if (!m_radiusSeeded && runS > 0)
+        {
+            const auto bb = bbox(false);
             const float ext = ((bb.hi[0] - bb.lo[0]) + (bb.hi[1] - bb.lo[1]) +
                                (bb.hi[2] - bb.lo[2])) /
                               3.f;
-            float R0 = m_p.startRadiusScale * ext /
-                       std::sqrt(float(run)) * 2.f;
-            // Floor at EPS_RAY so R0*R2 stays finite.
+            float R0 = m_p.startRadiusScale * ext / std::sqrt(float(runS)) * 2.f;
             if (!(R0 > EPS_RAY) || !std::isfinite(R0))
                 R0 = EPS_RAY;
             std::fill(m_arena.R2.begin(), m_arena.R2.end(), R0 * R0);
             m_radiusSeeded = true;
         }
 
-        // Copy valid records, patching in the search radius.
+        // Initial volume radius (3D ball spacing ~ ext / cbrt(N)).
+        if (!m_radiusSeededV && runV > 0)
+        {
+            const auto bb = bbox(true);
+            const float ext = ((bb.hi[0] - bb.lo[0]) + (bb.hi[1] - bb.lo[1]) +
+                               (bb.hi[2] - bb.lo[2])) /
+                              3.f;
+            float R0v = m_p.startRadiusVolume > 0.f
+                            ? m_p.startRadiusVolume
+                            : m_p.startRadiusScale * ext /
+                                      std::cbrt(float(runV)) * 2.f;
+            if (!(R0v > EPS_RAY) || !std::isfinite(R0v))
+                R0v = EPS_RAY;
+            std::fill(m_arena.R2V.begin(), m_arena.R2V.end(), R0v * R0v);
+            m_radiusSeededV = true;
+        }
+
+        // Copy valid records.
         const float *R2 = m_arena.R2.data();
-        uint32_t *out = m_arena.gridRecs.data();
+        const float *R2V = m_arena.R2V.data();
+        uint32_t *outS = m_arena.gridRecs.data();
+        uint32_t *outV = m_arena.gridRecsV.data();
         tbb::parallel_for(0u, nChunks, [&](uint32_t c)
                           {
             const size_t a = size_t(c) * kGrainData;
             const size_t b = std::min(P, a + kGrainData);
-            size_t o = chunkCount[c];
+            size_t oS = chunkS[c], oV = chunkV[c];
             for (size_t i = a; i < b; ++i)
             {
-                if (g[i * 8u + sppm::GW_ID] == sppm::INVALID_HP)
+                const uint32_t id = g[i * 8u + sppm::GW_ID];
+                if (id == sppm::INVALID_HP)
                     continue;
-                std::memcpy(out + o * 8u, g + i * 8u, 8u * sizeof(uint32_t));
-                const float r = std::sqrt(R2[i]);
-                out[o * 8u + sppm::GW_R] = std::bit_cast<uint32_t>(r);
-                m_arena.seen[i] = 1;
-                ++o;
+                if (id & sppm::HP_VOLUME_BIT)
+                {
+                    std::memcpy(outV + oV * 8u, g + i * 8u,
+                                8u * sizeof(uint32_t));
+                    outV[oV * 8u + sppm::GW_R] =
+                        std::bit_cast<uint32_t>(std::sqrt(R2V[i]));
+                    outV[oV * 8u + sppm::GW_ID] = id & ~sppm::HP_VOLUME_BIT;
+                    m_arena.seenV[i] = 1;
+                    ++oV;
+                }
+                else
+                {
+                    std::memcpy(outS + oS * 8u, g + i * 8u,
+                                8u * sizeof(uint32_t));
+                    outS[oS * 8u + sppm::GW_R] =
+                        std::bit_cast<uint32_t>(std::sqrt(R2[i]));
+                    m_arena.seen[i] = 1;
+                    ++oS;
+                }
             } });
     }
 
     void SPPMIntegrator::BuildGrid()
     {
-        const uint32_t n = m_nValid;
-        if (n == 0)
+        // Max radius over a compacted record array (radius in GW_R).
+        auto maxRadius = [](const uint32_t *recs, uint32_t n)
         {
-            m_grid.BuildSpheres(nullptr, 0, 1.f, sppm::GW_R, sppm::GW_ID, false);
-            return;
+            return tbb::parallel_reduce(
+                tbb::blocked_range<uint32_t>(0, n, kGrainScan), 0.f,
+                [&](const tbb::blocked_range<uint32_t> &r, float acc)
+                {
+                    for (uint32_t i = r.begin(); i != r.end(); ++i)
+                        acc = std::max(
+                            acc,
+                            std::bit_cast<float>(recs[i * 8u + sppm::GW_R]));
+                    return acc;
+                },
+                [](float a, float b)
+                { return std::max(a, b); });
+        };
+
+        // Surface grid. Cell = 2 * current max radius every sphere spans
+        // <= 2 cells/axis.
+        if (m_nValid == 0)
+            m_grid.BuildSpheres(nullptr, 0, 1.f, sppm::GW_R, sppm::GW_ID,
+                                false);
+        else
+        {
+            const uint32_t *recs = m_arena.gridRecs.data();
+            const float maxR = maxRadius(recs, m_nValid);
+            m_grid.BuildSpheres(recs, m_nValid, 2.f * maxR, sppm::GW_R,
+                                sppm::GW_ID, m_p.planeTol > 0.f, sppm::GW_NG);
         }
-        // Cell = 2 * current max radius: every sphere spans <= 2 cells/axis.
-        const uint32_t *recs = m_arena.gridRecs.data();
-        const float maxR = tbb::parallel_reduce(
-            tbb::blocked_range<uint32_t>(0, n, kGrainScan), 0.f,
-            [&](const tbb::blocked_range<uint32_t> &r, float acc)
-            {
-                for (uint32_t i = r.begin(); i != r.end(); ++i)
-                    acc = std::max(
-                        acc,
-                        std::bit_cast<float>(recs[i * 8u + sppm::GW_R]));
-                return acc;
-            },
-            [](float a, float b)
-            { return std::max(a, b); });
-        m_grid.BuildSpheres(recs, n, 2.f * maxR, sppm::GW_R, sppm::GW_ID,
-                            m_p.planeTol > 0.f, sppm::GW_NG);
+
+        // Volume grid: plain ball records, no plane test.
+        if (m_nValidV == 0)
+            m_gridV.BuildSpheres(nullptr, 0, 1.f, sppm::GW_R, sppm::GW_ID,
+                                 false);
+        else
+        {
+            const uint32_t *recsV = m_arena.gridRecsV.data();
+            const float maxRv = maxRadius(recsV, m_nValidV);
+            m_gridV.BuildSpheres(recsV, m_nValidV, 2.f * maxRv, sppm::GW_R,
+                                 sppm::GW_ID, /*plane*/ false);
+        }
     }
 
     // Photons
@@ -476,9 +558,12 @@ namespace lux2
                           [&](const tbb::blocked_range<size_t> &r)
                           {
                               for (size_t i = r.begin(); i != r.end(); ++i)
+                              {
                                   m_arena.dep[i] = sppm::DepRec{};
+                                  m_arena.depV[i] = sppm::DepRec{};
+                              }
                           });
-        if (m_grid.Empty() || !m_ctx.nLights)
+        if ((m_grid.Empty() && m_gridV.Empty()) || !m_ctx.nLights)
             return;
 
         const uint32_t total = m_p.photonsPerPass;
@@ -505,6 +590,8 @@ namespace lux2
                 hooks.grid = &m_grid;
                 hooks.aux = m_arena.aux.data();
                 hooks.dep = m_arena.dep.data();
+                hooks.gridV = m_gridV.Empty() ? nullptr : &m_gridV;
+                hooks.depV = m_arena.depV.data();
                 hooks.passSeed = passSeed;
                 hooks.table = m_ctx.table;
 
@@ -627,6 +714,28 @@ namespace lux2
                                             gz);
                     // Lux photonCount += accumPhotonCount (raw, not g*M).
                     m_arena.N[i] = Np + M;
+
+                    // R^3 *= g R^2 *= g^(2/3); tau *= g unchanged.
+                    const double Mv = double(m_arena.depV[i].c);
+                    const double Npv = m_arena.NV[i];
+                    double gv = 1.0;
+                    if (proba)
+                        gv = gProba;
+                    else if (Mv > 0.0)
+                        gv = alpha * (Npv + Mv) / (alpha * Npv + Mv);
+                    if (gv <= 0.0 || !std::isfinite(gv))
+                        gv = 1.0;
+                    m_arena.R2V[i] *= float(std::pow(gv, 2.0 / 3.0));
+                    m_arena.tauVX[i] = float((double(m_arena.tauVX[i]) +
+                                              double(m_arena.depV[i].x)) *
+                                             gv);
+                    m_arena.tauVY[i] = float((double(m_arena.tauVY[i]) +
+                                              double(m_arena.depV[i].y)) *
+                                             gv);
+                    m_arena.tauVZ[i] = float((double(m_arena.tauVZ[i]) +
+                                              double(m_arena.depV[i].z)) *
+                                             gv);
+                    m_arena.NV[i] = Npv + Mv;
                 }
             });
     }
@@ -642,23 +751,36 @@ namespace lux2
             {
                 for (size_t i = r.begin(); i != r.end(); ++i)
                 {
-                    if (!m_arena.seen[i])
+                    // Surface: tau / (pi R^2 Ne). Volume:
+                    // tauV / ((4/3) pi R^3 Ne), with R^3 = (R^2)^1.5.
+                    double x = 0.0, y = 0.0, z = 0.0;
+                    if (m_arena.seen[i])
                     {
-                        m_arena.indirect[i * 3 + 0] = 0.f;
-                        m_arena.indirect[i * 3 + 1] = 0.f;
-                        m_arena.indirect[i * 3 + 2] = 0.f;
-                        continue;
+                        const double R2 = m_arena.R2[i];
+                        if (R2 > 0.0)
+                        {
+                            const double inv = 1.0 / (double(PI) * R2 * Ne);
+                            x += m_arena.tauX[i] * inv;
+                            y += m_arena.tauY[i] * inv;
+                            z += m_arena.tauZ[i] * inv;
+                        }
                     }
-                    const double R2 = m_arena.R2[i];
-                    if (!(R2 > 0.0))
-                        continue;
-                    const double inv = 1.0 / (double(PI) * R2 * Ne);
-                    m_arena.indirect[i * 3 + 0] =
-                        float(m_arena.tauX[i] * inv);
-                    m_arena.indirect[i * 3 + 1] =
-                        float(m_arena.tauY[i] * inv);
-                    m_arena.indirect[i * 3 + 2] =
-                        float(m_arena.tauZ[i] * inv);
+                    if (m_arena.seenV[i])
+                    {
+                        const double R2V = m_arena.R2V[i];
+                        if (R2V > 0.0)
+                        {
+                            const double R3 = std::pow(R2V, 1.5);
+                            const double inv =
+                                1.0 / ((4.0 / 3.0) * double(PI) * R3 * Ne);
+                            x += m_arena.tauVX[i] * inv;
+                            y += m_arena.tauVY[i] * inv;
+                            z += m_arena.tauVZ[i] * inv;
+                        }
+                    }
+                    m_arena.indirect[i * 3 + 0] = float(x);
+                    m_arena.indirect[i * 3 + 1] = float(y);
+                    m_arena.indirect[i * 3 + 2] = float(z);
                 }
             });
         dest.SetIndirectXYZ(m_arena.indirect.data());
@@ -688,6 +810,12 @@ namespace lux2
         p.lightStrategy = ps.FindOneString("lightstrategy", "one");
         p.lightPathStrategy = ps.FindOneString("lightpathstrategy", "one");
         p.pixelSampler = ps.FindOneString("pixelsampler", "hilbert");
+
+        // Participating media.
+        p.storeVolume = ps.FindOneBool("storevolume", true);
+        p.startRadiusVolume = ps.FindOneFloat("startradiusvolume", 0.f);
+        p.maxPhotonVolumeDepth =
+            std::min(ps.FindOneInt("maxphotonvolumedepth", -1), int(MAX_DEPTH));
 
         // These parameters are ignored, but accepted for compatibility.
         const std::string acc =

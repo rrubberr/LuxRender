@@ -231,7 +231,7 @@ namespace lux2
                                const FloatP &u0, const FloatP &u1, const FloatP &u2,
                                Point3fP *lightP, Vector3fP *wi, Normal3fP *lightN,
                                FloatP *pdf, SWCSpectrumP *LeOut,
-                               MaskP active, MaskP receiverHasNormal) const
+                               MaskP receiverHasNormal, MaskP active) const
     {
         if (m_triCount == 0)
         {
@@ -339,7 +339,7 @@ namespace lux2
 
     FloatP AreaLight::Pdf_L(const Point3fP &p, const Normal3fP &n,
                             const Point3fP &lightP, const Normal3fP &lightN,
-                            MaskP active, MaskP receiverHasNormal) const
+                            MaskP receiverHasNormal, MaskP active) const
     {
         if (m_triCount == 0)
             return FloatP(0.f);

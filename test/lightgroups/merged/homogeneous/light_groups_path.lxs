@@ -11,16 +11,12 @@ Accelerator "embree"
 	"bool highquality" ["true"]
 	"bool robust" ["true"]
 
-SurfaceIntegrator "bidirectional"
-	"integer eyedepth" [8]
-	"integer lightdepth" [8]
-	"integer lightraycount" [1]
-	"float eyerrthreshold" [0.000000000000000]
-	"float lightrrthreshold" [0.000000000000000]
-	"string lightpathstrategy" ["auto"]
-	"integer shadowraycount" [1]
-	"bool nomis" ["false"]
-	"bool uset1" ["false"]
+SurfaceIntegrator "path"
+	"integer maxdepth" [16]
+	"float rrcontinueprob" [0.649999976158142]
+	"string rrstrategy" ["efficiency"]
+	"bool includeenvironment" ["false"]
+	"bool directlightsampling" ["true"]
 	"string lightstrategy" ["all"]
 
 VolumeIntegrator "multi"
@@ -66,7 +62,7 @@ Film "fleximage"
 	"integer displayinterval" [10]
 	"integer writeinterval" [180]
 	"integer flmwriteinterval" [900]
-	"integer haltspp" [128]
+	"integer haltspp" [1024]
 	"integer variancerejection_k" [10]
 	"integer variancerejectionwarmup" [0]
 	"integer tilecount" [0]

@@ -71,10 +71,7 @@ namespace lux2
             {
             }
 
-            // TODO: surface vertices only (no media support)!
-            // TODO: lanes with a stored lobe record a hitpoint and continue
-            //       through specular lobes only!
-            // TODO: glossy-only lanes continue with all lobes unless storeGlossy!
+            // Surface and medium vertices.
             void OnVertex(const SamplerSource &src, LaneCore &core,
                           const Event &ev)
             {
@@ -85,36 +82,41 @@ namespace lux2
                 const Int32P &bounce = mL.bounce;
                 const SpectrumWavelengthsP &sw = core.sw;
 
+                const MaskP mediumEvent = m_mediumEvent;
                 const MaskP hitMask = ev.surface;
-                if (!any(hitMask))
+                const MaskP valid = hitMask || mediumEvent;
+                if (!any(valid))
                     return;
-                const HitP &hit = ev.hit;
                 const Vector3fP wo = -core.d;
 
                 VertexP vtx;
-                vtx.valid = hitMask;
-                vtx.isMedium = MaskP(false);
-                vtx.p = hit.p;
-                vtx.dg = ev.dg;
+                vtx.valid = valid;
+                vtx.isMedium = mediumEvent;
+                vtx.p = ev.hit.p; // Advance sets hit.p for both kinds
+                vtx.dg = ev.dg;   // zeroed on medium lanes
                 vtx.wo = wo;
                 vtx.k = ev.k;
-                vtx.bsdf = ev.bsdf;
+                vtx.bsdf = ev.bsdf; // null on medium lanes
                 vtx.med = ev.med;
 
-                alive &= !(hitMask && depth >= Int32P(m_cfg.maxDepth));
-                const MaskP vtxAlive = hitMask && alive;
+                alive &= !(valid && depth >= Int32P(m_cfg.maxDepth));
+                const MaskP vtxAlive = valid && alive;
                 if (!any(vtxAlive))
                     return;
 
-                // Classify lobes.
-                const UInt32P bflags = ev.bsdf->flags();
-                const MaskP hasDiffuse =
-                    vtxAlive &&
-                    has_flag(bflags, BSDFType::Diffuse);
-                const MaskP hasGlossy =
-                    vtxAlive && has_flag(bflags, BSDFType::Glossy);
-                const MaskP store =
-                    hasDiffuse || (hasGlossy && MaskP(m_h.prm->storeGlossy));
+                // Classify.
+                MaskP storeSurf(false);
+                if (any(hitMask))
+                {
+                    const UInt32P bflags = ev.bsdf->flags(hitMask);
+                    const MaskP hasDiffuse =
+                        hitMask && has_flag(bflags, BSDFType::Diffuse);
+                    const MaskP hasGlossy =
+                        hitMask && has_flag(bflags, BSDFType::Glossy);
+                    storeSurf = hasDiffuse ||
+                                (hasGlossy && MaskP(m_h.prm->storeGlossy));
+                }
+                const MaskP storeVol = mediumEvent && MaskP(m_h.prm->storeVolume);
 
                 // NEE.
                 if (m_cfg.NEE && m_c.nLights > 0)
@@ -140,13 +142,17 @@ namespace lux2
                                 sw, light, infF, vtx.p, vtx.dg.n,
                                 RecvHasNormal(hitMask, ev.bsdf), pSel, u2, uc,
                                 la);
+
                             const ShadowRng rng{core.seed, core.sampleIdx,
                                                 bounce, depth, shadowKey,
                                                 SHADOW_SALT};
                             const DirectEval de = ShadeDirect(
                                 m_c.shadow, vtx, sw, li, rng,
                                 [&](const Vector3fP &wiL)
-                                { return SwapMedium(hit, wiL); });
+                                {
+                                    return select(mediumEvent, core.medium,
+                                                  SwapMedium(ev.hit, wiL));
+                                });
                             if (!any(de.ok))
                                 return;
                             L = L + select(de.ok,
@@ -158,20 +164,33 @@ namespace lux2
                         });
                 }
 
-                // Record hitpoints.
-                const MaskP rec = store && alive;
-                if (any(rec))
-                    WriteHitpoint(core, ev, rec);
+                // Hitpoints.
+                const MaskP surfRec = storeSurf && alive;
+                if (any(surfRec))
+                    WriteHitpoint(core, ev, surfRec);
+                if (any(storeVol))
+                    WriteVolumeHitpoint(core, ev, storeVol);
+                // A phase function has no specular lobe.
+                alive &= !storeVol;
 
                 // Continuation.
+                const MaskP contAlive = vtxAlive && alive;
                 const DimsT dims = Dims();
-                const Point2fP u2 = src.Get2D(dims.base);
+                const Point2fP u2s = src.Get2D(dims.base);
+                Point2fP u2 = u2s;
+                if (m_c.hasMedia && any(mediumEvent && contAlive))
+                {
+                    // Medium lanes draw from the +1 stream.
+                    const Point2fP u2m = src.Get2D(dims.base + UInt32P(1u));
+                    u2 = Point2fP(select(mediumEvent, u2m.x(), u2s.x()),
+                                  select(mediumEvent, u2m.y(), u2s.y()));
+                }
                 const FloatP ucomp = src.Get1D(dims.base + UInt32P(1u));
                 m_urr = src.Get1D(dims.base + UInt32P(2u));
 
                 BSDFSampleP sSpec, sAll;
-                const MaskP mSpec = vtxAlive && store;
-                const MaskP mAll = vtxAlive && !store;
+                const MaskP mSpec = contAlive && storeSurf;
+                const MaskP mAll = contAlive && !storeSurf;
                 // Each call gets its own sample and the results are merged.
                 sSpec.wi = sAll.wi = Vector3fP(0.f);
                 sSpec.f = sAll.f = SWCSpectrumP(0.f);
@@ -186,32 +205,84 @@ namespace lux2
                 if (any(mAll))
                     SampleVertex(vtx, sw, u2.x(), u2.y(), ucomp, &sAll, mAll);
                 m_sample = MergeSample(mSpec, sSpec, sAll);
-                alive &= !(vtxAlive && (m_sample.pdf <= FloatP(0.f)));
+                alive &= !(contAlive && (m_sample.pdf <= FloatP(0.f)));
             }
 
         private:
-            void WriteHitpoint(const LaneCore &core, const Event &ev,
-                               const MaskP &active)
+            // Crop pixel index.
+            MaskP ClaimPixel(const MaskP &active, UInt32P *pix)
             {
                 using namespace wf;
                 const Int32P ix = enoki::floor2int<Int32P>(mL.x);
                 const Int32P iy = enoki::floor2int<Int32P>(mL.y);
-                // Film coords -> crop pixel index; outside lanes drop.
                 const MaskP inCrop =
                     active && (ix >= Int32P(m_h.xStart)) &&
                     (iy >= Int32P(m_h.yStart)) &&
                     (ix < Int32P(int32_t(m_h.xStart + m_h.xCount))) &&
                     (iy < Int32P(int32_t(m_h.yStart + m_h.hCount)));
-                const MaskP pre = active && inCrop;
-                if (!any(pre))
+                *pix = UInt32P(iy - Int32P(m_h.yStart)) * UInt32P(m_h.xCount) +
+                       UInt32P(ix - Int32P(m_h.xStart));
+                if (!any(inCrop))
+                    return MaskP(false);
+                const UInt32P cur =
+                    LoadWord(m_h.gridByPx, RecWord<8>(*pix, GW_ID), inCrop);
+                return inCrop && eq(cur, UInt32P(INVALID_HP));
+            }
+
+            void WriteVolumeHitpoint(const LaneCore &core, const Event &ev,
+                                     const MaskP &active)
+            {
+                using namespace wf;
+                UInt32P pix;
+                const MaskP m = ClaimPixel(active, &pix);
+                if (!any(m))
                     return;
-                const UInt32P pix =
-                    UInt32P(iy - Int32P(m_h.yStart)) * UInt32P(m_h.xCount) +
-                    UInt32P(ix - Int32P(m_h.xStart));
-                // Store once!
-                const UInt32P curId =
-                    LoadWord(m_h.gridByPx, RecWord<8>(pix, GW_ID), pre);
-                const MaskP m = pre && eq(curId, UInt32P(INVALID_HP));
+
+                // sigma_s at the scatter point.
+                const SWCSpectrumP ssS =
+                    ev.med->SigmaS(core.sw, ev.hit.p, m);
+                const FloatP ss = ssS;
+                const MaskP okS = m && (ss > FloatP(EPS_DENOM));
+                if (!any(okS))
+                    return; // can't normalise: leave the pixel empty
+
+                StoreField<HpTag::p>(m_h.aux, ev.hit.p, pix, okS);
+                StoreField<HpTag::wo>(
+                    m_h.aux,
+                    Point3fP(-core.d.x(), -core.d.y(), -core.d.z()), pix, okS);
+                // beta already includes exp(-sigma_a d) from Advance flight.
+                StoreField<HpTag::beta>(m_h.aux, FloatP(core.beta) / ss, pix,
+                                        okS);
+                StoreField<HpTag::spare>(m_h.aux, FloatP(0.f), pix, okS);
+                // The medium id travels in the matID low half-word (ids are
+                // clamped to 16 bits at scene build). hi16 bit0 unused.
+                StoreField<HpTag::matID>(m_h.aux,
+                                         core.medium & UInt32P(0xFFFFu), pix,
+                                         okS);
+
+                auto putW = [&](uint32_t w, const FloatP &v)
+                {
+                    StoreWord(m_h.gridByPx,
+                              enoki::reinterpret_array<UInt32P>(v),
+                              RecWord<8>(pix, w), okS);
+                };
+                putW(0, ev.hit.p.x());
+                putW(1, ev.hit.p.y());
+                putW(2, ev.hit.p.z());
+                putW(5, FloatP(0.f)); // no plane test for volume records
+                putW(6, FloatP(0.f));
+                putW(7, FloatP(0.f));
+                // id last marks the record valid; bit 31 tags it as volume.
+                StoreWord(m_h.gridByPx, pix | UInt32P(HP_VOLUME_BIT),
+                          RecWord<8>(pix, GW_ID), okS);
+            }
+
+            void WriteHitpoint(const LaneCore &core, const Event &ev,
+                               const MaskP &active)
+            {
+                using namespace wf;
+                UInt32P pix;
+                const MaskP m = ClaimPixel(active, &pix);
                 if (!any(m))
                     return;
 
@@ -283,6 +354,9 @@ namespace lux2
             const uint32_t *aux = nullptr;
             // Hitpoint accumulators: one packed record per pixel.
             DepRec *dep = nullptr;
+            // Volume hitpoints (null/empty => skip volume deposit).
+            const Grid *gridV = nullptr;
+            DepRec *depV = nullptr;
             uint32_t passSeed = 0;
             const BsdfPtrTable *table = nullptr;
         };
@@ -403,6 +477,8 @@ namespace lux2
             {
                 if (m_q.Size())
                     Shade(m_q.Take(m_q.Size()));
+                if (m_qV.Size())
+                    ShadeVolume(m_qV.Take(m_qV.Size()));
             }
 
             Int32P Bounce(const LaneCore &) const { return mL.bounce; }
@@ -410,6 +486,7 @@ namespace lux2
             void OnPassThrough(LaneCore &, const HitP &, const MaskP &) {}
             void OnEvent(LaneCore &core, const Event &ev)
             {
+                m_mediumEvent = ev.scatter;
                 core.alive &= !(core.alive && (ev.escape || ev.absorbed));
             }
 
@@ -492,54 +569,71 @@ namespace lux2
                 mL.core.alive = select(fill, ok, mL.core.alive);
                 mL.depth = select(fill, Int32P(0), mL.depth);
                 mL.bounce = select(fill, Int32P(0), mL.bounce);
-                // TODO: (SupportsMedia() == false).
+                // The photon starts in the medium enclosing its light's
+                // emission point.
+                const UInt32P lmed = enoki::gather<UInt32P>(
+                    m_c.lightMedium.data(), pick.idx, fill);
+                mL.core.medium = select(fill, lmed, mL.core.medium);
             }
 
             void OnVertex(const SamplerSource &src, LaneCore &core,
                           const Event &ev)
             {
+                const MaskP mediumEvent = m_mediumEvent;
                 const MaskP hitMask = ev.surface;
-                if (!any(hitMask))
+                const MaskP valid = hitMask || mediumEvent;
+                if (!any(valid))
                     return;
                 MaskP &alive = core.alive;
-                alive &=
-                    !(hitMask && mL.depth >= Int32P(m_h.prm->maxPhotonDepth));
-                const MaskP vtxAlive = hitMask && alive;
+                const int maxD = (m_h.prm->maxPhotonVolumeDepth >= 0)
+                                     ? m_h.prm->maxPhotonVolumeDepth
+                                     : m_h.prm->maxPhotonDepth;
+                alive &= !(hitMask && mL.depth >= Int32P(m_h.prm->maxPhotonDepth));
+                alive &= !(mediumEvent && mL.depth >= Int32P(maxD));
+                const MaskP vtxAlive = valid && alive;
                 if (!any(vtxAlive))
                     return;
 
                 const SpectrumWavelengthsP &sw = core.sw;
                 const Vector3fP wo = -core.d; // toward previous vertex
+                const MaskP surfAlive = vtxAlive && hitMask;
+                const MaskP medAlive = vtxAlive && mediumEvent;
 
-                // Deposit energy.
-                const UInt32P bflags = ev.bsdf->flags();
-                const MaskP stores =
-                    vtxAlive && (has_flag(bflags, BSDFType::Diffuse) ||
-                                 has_flag(bflags,
-                                          BSDFType::Glossy));
-                const MaskP allowDirect =
-                    MaskP(!m_h.prm->directLightSampling);
-                const MaskP dep =
-                    stores && ((mL.depth > Int32P(0)) || allowDirect);
-                if (any(dep))
+                // depth counts ALL scatterings (surface, specular, and medium).
+                const MaskP indirectOk =
+                    (mL.depth > Int32P(0)) || MaskP(!m_h.prm->directLightSampling);
+
+                if (any(surfAlive))
                 {
-                    SppmPhotonTimer tt(&PhotonStats::deposit);
-                    Deposit(core, ev, dep);
+                    const UInt32P bf = ev.bsdf->flags(surfAlive);
+                    const MaskP dep =
+                        surfAlive &&
+                        (has_flag(bf, BSDFType::Diffuse) ||
+                         has_flag(bf, BSDFType::Glossy)) &&
+                        indirectOk;
+                    if (any(dep))
+                    {
+                        SppmPhotonTimer tt(&PhotonStats::deposit);
+                        Deposit(core, ev, dep);
+                    }
                 }
+                if (m_h.gridV && any(medAlive && indirectOk))
+                    DepositVolume(core, ev, medAlive && indirectOk);
 
                 // Importance transport.
                 VertexP vtx;
-                vtx.valid = hitMask;
-                vtx.isMedium = MaskP(false);
+                vtx.valid = valid;
+                vtx.isMedium = mediumEvent;
                 vtx.p = ev.hit.p;
                 vtx.dg = ev.dg;
                 vtx.wo = wo;
-                vtx.k = FloatP(0.f);
+                vtx.k = ev.k;
                 vtx.bsdf = ev.bsdf;
                 vtx.med = ev.med;
 
                 const UInt32P base =
                     UInt32P(8u) + UInt32P(mL.bounce) * UInt32P(4u);
+                // Medium lanes reuse the surface dims.
                 const Point2fP u2 = src.Get2D(base);
                 const FloatP uc = src.Get1D(base + UInt32P(1u));
                 m_urr = src.Get1D(base + UInt32P(2u));
@@ -565,21 +659,31 @@ namespace lux2
 
             void PostVertex(LaneCore &core, const Event &ev)
             {
+                const MaskP mediumEvent = m_mediumEvent;
                 const MaskP hitMask = ev.surface;
+                const MaskP valid = hitMask || mediumEvent;
                 core.beta = select(core.alive, core.beta * m_sample.f,
                                    core.beta);
-                const Point3fP spawn = OffsetRay(
+                const Point3fP surfSpawn = OffsetRay(
                     ev.hit.p, ev.hit.ngeo, m_sample.wi, FloatP(EPS_RAY));
-                core.o = select(hitMask, spawn, core.o);
-                core.d = select(hitMask, m_sample.wi, core.d);
-                core.mint =
-                    select(hitMask, FloatP(EPS_RAY), core.mint);
-                core.maxt =
-                    select(hitMask, FloatP(INF_F), core.maxt);
-                mL.depth =
-                    select(hitMask, mL.depth + Int32P(1), mL.depth);
+                const Point3fP medSpawn =
+                    ev.hit.p + m_sample.wi * FloatP(EPS_RAY);
+                core.o = select(valid,
+                                select(mediumEvent, medSpawn, surfSpawn),
+                                core.o);
+                core.d = select(valid, m_sample.wi, core.d);
+                core.mint = select(valid, FloatP(EPS_RAY), core.mint);
+                core.maxt = select(valid, FloatP(INF_F), core.maxt);
+                if (m_c.hasMedia)
+                    // Required after glass/boundary hits.
+                    core.medium =
+                        select(mediumEvent, core.medium,
+                               select(hitMask, SwapMedium(ev.hit, m_sample.wi),
+                                      core.medium));
+                // valid?.
+                mL.depth = select(valid, mL.depth + Int32P(1), mL.depth);
                 mL.bounce =
-                    select(hitMask, mL.bounce + Int32P(1), mL.bounce);
+                    select(valid, mL.bounce + Int32P(1), mL.bounce);
             }
 
         private:
@@ -688,16 +792,89 @@ namespace lux2
                 }
             }
 
+            // Volume deposit.
+            void DepositVolume(const LaneCore &core, const Event &ev,
+                               const MaskP &dep)
+            {
+                const Point3fP pp = ev.hit.p;
+                const Vector3fP wiPhoton = -core.d; // toward where it came from
+                alignas(64) float wx[SimdLanes], wy[SimdLanes], wz[SimdLanes],
+                    ph[SimdLanes];
+                enoki::store_unaligned(wx, wiPhoton.x());
+                enoki::store_unaligned(wy, wiPhoton.y());
+                enoki::store_unaligned(wz, wiPhoton.z());
+                enoki::store_unaligned(ph, SWCSpectrumP(core.beta));
+                auto emit = [&](unsigned l, const MaskP &hit,
+                                const UInt32P &ids)
+                {
+                    m_qV.PushRun(hit, ids, wx[l], wy[l], wz[l], ph[l]);
+                    if (m_qV.Full())
+                        ShadeVolume(m_qV.Take(HitQueue::W));
+                };
+                m_h.gridV->template QueryAt<false>(pp, dep, 0.f, emit);
+            }
+
+            // Ball kernel shading of a volume batch.
+            void ShadeVolume(const HitQueue::Batch &b)
+            {
+                using namespace wf;
+                const MaskP ok = b.ok;
+                alignas(64) recx::VecT hf[HP_WORDS];
+                recx::LoadFields<HP_WORDS>(hf, m_h.aux, b.id, ok);
+
+                VertexP hv;
+                hv.valid = ok;
+                hv.isMedium = ok;
+                hv.p = recx::V3(hf, HpTag::p::Word);
+                hv.wo = recx::V3(hf, HpTag::wo::Word);
+                hv.k = FloatP(0.f);
+                hv.bsdf = BSDFPtr(nullptr);
+                // The medium id rode in the matID low half-word.
+                hv.med = m_c.mediumTable->Gather(
+                    recx::U(hf, HpTag::matID::Word) & UInt32P(0xFFFFu), ok);
+                const FloatP betaOverSigmaS =
+                    recx::F(hf, HpTag::beta::Word);
+
+                BSDFEvalP e2;
+                FloatP cosT;
+                EvalVertex(hv, m_sw, b.wi, &e2, &cosT, ok,
+                           TransportMode::Radiance);
+                // TRAP: for medium lanes EvalVertex returns f == phase AND
+                // cosT == phase. The surface formula f / cosT would be a
+                // constant 1. Use f directly.
+                const MaskP good = ok && (e2.f > SWCSpectrumP(0.f));
+                const SWCSpectrumP s =
+                    select(good, b.phi * e2.f * betaOverSigmaS,
+                           SWCSpectrumP(0.f));
+
+                alignas(64) float xa[SimdLanes], ya[SimdLanes], za[SimdLanes];
+                alignas(64) uint32_t idA[SimdLanes], mA[SimdLanes];
+                enoki::store_unaligned(xa, m_cieX * s);
+                enoki::store_unaligned(ya, m_cieY * s);
+                enoki::store_unaligned(za, m_cieZ * s);
+                enoki::store_unaligned(idA, b.id);
+                enoki::store_unaligned(
+                    mA, select(good, UInt32P(1u), UInt32P(0u)));
+                for (size_t i = 0; i < SimdLanes; ++i)
+                {
+                    if (!mA[i])
+                        continue;
+                    AddDeposit(m_h.depV[idA[i]], xa[i], ya[i], za[i]);
+                }
+            }
+
             const TileCtx &m_c;
             PhotonHooks m_h;
             PhotonLanes mL;
             BSDFSampleP m_sample;
+            MaskP m_mediumEvent = MaskP(false);
             FloatP m_urr = FloatP(0.f);
             // CIE weight.
             FloatP m_cieX, m_cieY, m_cieZ;
-            // Pass wavelength (constant) + pending deposit batch.
+            // Pass wavelength (constant) + pending deposit batches.
             SpectrumWavelengthsP m_sw;
             HitQueue m_q;
+            HitQueue m_qV;
         };
 
     } // namespace sppm
