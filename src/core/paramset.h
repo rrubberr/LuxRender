@@ -138,6 +138,9 @@ namespace lux2
         // Texture getter.
         std::string FindTexture(const std::string &name) const;
 
+        // All texture reference values.
+        std::vector<std::string> TextureRefs() const;
+
         // Housekeeping.
         void MarkAllUsed() const;
         void ReportUnused() const;

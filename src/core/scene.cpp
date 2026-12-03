@@ -34,6 +34,7 @@
 #include "media/regionset.h"
 
 #include <map>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -60,24 +61,71 @@ namespace lux2
             return id;
         }
 
-        // Resolve a named texture from desc.textures.
-        template <typename TexPtr, typename Registry>
-        TexPtr ResolveNamedTexture(const std::string &name,
-                                   const std::map<std::string, TextureDesc> &texDescs,
-                                   Registry &registry)
+        // Resolve named textures into three type tables. Composite plugins
+        // (e.g. "scale") name other textures in their parameters.
+        struct TextureResolver
         {
-            if (name.empty())
-                return nullptr;
-            auto dit = texDescs.find(name);
-            if (dit == texDescs.end())
-                return nullptr;
-            auto rit = registry.find(dit->second.pluginName);
-            if (rit == registry.end())
-                return nullptr;
-            PluginContext pctx;
-            pctx.params = const_cast<ParamSet *>(&dit->second.params);
-            return rit->second(pctx);
-        }
+            const std::map<std::string, TextureDesc> &descs;
+            std::map<std::string, std::shared_ptr<ColorTexture>> &colorTexTable;
+            std::map<std::string, std::shared_ptr<FloatTexture>> &floatTexTable;
+            std::map<std::string, std::shared_ptr<FresnelTexture>> &fresnelTexTable;
+            std::set<std::string> done;
+            std::set<std::string> resolving;
+
+            void resolve(const std::string &name)
+            {
+                if (name.empty() || done.count(name) != 0u)
+                    return;
+                if (resolving.count(name) != 0u)
+                {
+                    LOG(LUX_ERROR, LUX_SYNTAX)
+                        << "Recursive texture reference '" << name << "'";
+                    return;
+                }
+                auto dit = descs.find(name);
+                if (dit == descs.end())
+                    return; // dangling ref, the consumer plugin falls back.
+
+                resolving.insert(name);
+                const TextureDesc &td = dit->second;
+
+                // Build subtextures first so the factory finds them.
+                for (const std::string &ref : td.params.TextureRefs())
+                    resolve(ref);
+
+                // Wire all three tables.
+                PluginContext pctx;
+                pctx.params = const_cast<ParamSet *>(&td.params);
+                pctx.colorTextures = &colorTexTable;
+                pctx.floatTextures = &floatTexTable;
+                pctx.fresnelTextures = &fresnelTexTable;
+
+                auto build = [&](auto &reg, auto &table)
+                {
+                    auto rit = reg.find(td.pluginName);
+                    if (rit != reg.end())
+                        table[name] = rit->second(pctx);
+                    else
+                        LOG(LUX_ERROR, LUX_BADHANDLE)
+                            << "No '" << td.textureType
+                            << "' texture plugin '" << td.pluginName << "'";
+                };
+
+                if (td.textureType == "color")
+                    build(DynamicLoader::registeredColorTextures(), colorTexTable);
+                else if (td.textureType == "float")
+                    build(DynamicLoader::registeredFloatTextures(), floatTexTable);
+                else if (td.textureType == "fresnel")
+                    build(DynamicLoader::registeredFresnelTextures(),
+                          fresnelTexTable);
+                else
+                    LOG(LUX_ERROR, LUX_SYNTAX)
+                        << "Unknown texture type '" << td.textureType << "'";
+
+                resolving.erase(name);
+                done.insert(name);
+            }
+        };
 
     } // namespace
 
@@ -93,36 +141,12 @@ namespace lux2
         std::map<std::string, std::shared_ptr<FloatTexture>> floatTexTable;
         std::map<std::string, std::shared_ptr<FresnelTexture>> fresnelTexTable;
 
-        auto &colorReg = DynamicLoader::registeredColorTextures();
-        auto &floatReg = DynamicLoader::registeredFloatTextures();
-        auto &fresnelReg = DynamicLoader::registeredFresnelTextures();
-
+        // Resolve every declared texture (and, recursively, the subtextures
+        // each one references) into the type tables.
+        TextureResolver resolver{desc.textures, colorTexTable, floatTexTable,
+                                 fresnelTexTable};
         for (const auto &kv : desc.textures)
-        {
-            const std::string &name = kv.first;
-            const TextureDesc &td = kv.second;
-            if (td.textureType == "color")
-            {
-                auto tex = ResolveNamedTexture<std::shared_ptr<ColorTexture>>(
-                    name, desc.textures, colorReg);
-                if (tex)
-                    colorTexTable[name] = std::move(tex);
-            }
-            else if (td.textureType == "float")
-            {
-                auto tex = ResolveNamedTexture<std::shared_ptr<FloatTexture>>(
-                    name, desc.textures, floatReg);
-                if (tex)
-                    floatTexTable[name] = std::move(tex);
-            }
-            else if (td.textureType == "fresnel")
-            {
-                auto tex = ResolveNamedTexture<std::shared_ptr<FresnelTexture>>(
-                    name, desc.textures, fresnelReg);
-                if (tex)
-                    fresnelTexTable[name] = std::move(tex);
-            }
-        }
+            resolver.resolve(kv.first);
 
         // Material instantiation.
         auto &matReg = DynamicLoader::registeredMaterials();

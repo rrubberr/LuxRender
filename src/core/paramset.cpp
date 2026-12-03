@@ -1408,6 +1408,17 @@ namespace lux2
         return "";
     }
 
+    // Every referenced texture name, in declaration order.
+    std::vector<std::string> ParamSet::TextureRefs() const
+    {
+        std::vector<std::string> refs;
+        refs.reserve(textures.size());
+        for (const auto *item : textures)
+            for (std::uint32_t i = 0; i < item->nItems; ++i)
+                refs.push_back(item->data[i]);
+        return refs;
+    }
+
     // Housekeeping.
     void ParamSet::MarkAllUsed() const
     {
