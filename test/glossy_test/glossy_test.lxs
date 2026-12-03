@@ -11,7 +11,7 @@ Accelerator "embree"
 SurfaceIntegrator "sppm"
 	"integer maxeyedepth" [32]
 	"integer maxphotondepth" [32]
-	"integer photonperpass" [10000000]
+	"integer photonperpass" [2000000]
 	"integer hitpointperpass" [0]
 	"float startradius" [2.000000000000000]
 	"float alpha" [0.699999988079071]
@@ -27,6 +27,8 @@ SurfaceIntegrator "sppm"
 	"float photonemissionclamp" [0.000000000000000]
 	"string pixelsampler" ["hilbert"]
 	"string photonsampler" ["halton"]
+	"bool diag" ["true"]
+	"float diagthreshold" [2.000000000000000]
 
 VolumeIntegrator "multi"
 
@@ -38,7 +40,7 @@ PixelFilter "gaussian"
 LookAt 0.000000 -4.000000 1.000000 0.000000 -3.000000 1.000000 0.000000 -0.000000 1.000000
 
 Camera "perspective"
-	"float fov" [27.657302298572336]
+	"float fov" [21.320696748930555]
 	"float screenwindow" [-1.000000000000000 1.000000000000000 -1.000000000000000 1.000000000000000]
 	"bool autofocus" ["false"]
 	"float shutteropen" [0.000000000000000]
@@ -72,7 +74,7 @@ Film "fleximage"
 	"integer displayinterval" [10]
 	"integer writeinterval" [180]
 	"integer flmwriteinterval" [900]
-	"integer haltspp" [32]
+	"integer haltspp" [1024]
 	"integer variancerejection_k" [10]
 	"integer variancerejectionwarmup" [0]
 	"integer tilecount" [0]
