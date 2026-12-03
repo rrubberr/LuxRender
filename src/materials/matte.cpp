@@ -25,6 +25,7 @@
 #include "core/dynload.h"
 #include "core/material_util.h"
 #include "core/math/math.h"
+#include "core/orennayar_util.h"
 #include "core/register.h"
 #include "core/sampling.h"
 
@@ -44,13 +45,10 @@ namespace lux2
                  FloatP(1.f));
 
         // Lux OrenNayar ctor with sigma clamped to [0,90] degrees.
-        const FloatP sig = min(max(m_sigma->Evaluate(dg, sw, active),
-                                   FloatP(0.f)),
-                               FloatP(90.f));
-        const FloatP s = sig * (PI / FloatP(180.f));
-        const FloatP sigma2 = s * s;
-        *A = FloatP(1.f) - sigma2 / (FloatP(2.f) * (sigma2 + FloatP(0.33f)));
-        *B = FloatP(0.45f) * sigma2 / (sigma2 + FloatP(0.09f));
+        const OrenNayarCoeffs c =
+            orenNayarCoeffs(m_sigma->Evaluate(dg, sw, active));
+        *A = c.A;
+        *B = c.B;
     }
 
     void MatteMaterial::SampleF(const SpectrumWavelengthsP &sw,
@@ -77,29 +75,7 @@ namespace lux2
         const FloatP cosI = dot(wi, dg.n);
 
         // Oren-Nayar term that reduces to Lambertian at sigma == 0.
-        const FloatP sinI2 = max(FloatP(1.f) - cosI * cosI, FloatP(0.f));
-        const FloatP sinO2 = max(FloatP(1.f) - cosO * cosO, FloatP(0.f));
-        const FloatP sinI = sqrt(sinI2);
-        const FloatP sinO = sqrt(sinO2);
-
-        // maxcos = cos(phi_i - phi_o), cosine of the angle between the
-        // tangent plane projections. Lux uses sintheta > 1e-4 for
-        // both directions.
-        const Vector3fP n(dg.n.x(), dg.n.y(), dg.n.z());
-        const Vector3fP wiT = wi - n * cosI;
-        const Vector3fP woT = wo - n * cosO;
-        const FloatP dcos =
-            dot(wiT, woT) /
-            max(sqrt(max(dot(wiT, wiT), FloatP(0.f))) *
-                    sqrt(max(dot(woT, woT), FloatP(0.f))),
-                EPS_DENOM);
-        const MaskP phOk = (sinI > FloatP(1e-4f)) && (sinO > FloatP(1e-4f));
-        const FloatP maxcos = select(phOk, max(dcos, FloatP(0.f)),
-                                     FloatP(0.f));
-
-        const FloatP on =
-            A + B * maxcos * sinO * sinI /
-                    max(max(abs(cosI), abs(cosO)), EPS_DENOM);
+        const FloatP on = orenNayarTerm({A, B}, wo, wi, dg.n);
 
         // Eye path (Radiance is Lux reverse=true): f = ON * R, the
         // cosine/pdf factors cancel. Importance folds |cos_o / cos_i|
@@ -143,27 +119,11 @@ namespace lux2
         coefficients(dg, sw, active, &R, &A, &B);
 
         const FloatP cosL = abs(dot(wi, dg.n));
-        const FloatP cosE = abs(dot(wo, dg.n));
-        const FloatP sinL = sqrt(max(FloatP(1.f) - cosL * cosL, FloatP(0.f)));
-        const FloatP sinE = sqrt(max(FloatP(1.f) - cosE * cosE, FloatP(0.f)));
-
-        const Vector3fP n(dg.n.x(), dg.n.y(), dg.n.z());
-        const Vector3fP wiT = wi - n * dot(wi, dg.n);
-        const Vector3fP woT = wo - n * dot(wo, dg.n);
-        const FloatP dcos =
-            dot(wiT, woT) /
-            max(sqrt(max(dot(wiT, wiT), FloatP(0.f))) *
-                    sqrt(max(dot(woT, woT), FloatP(0.f))),
-                EPS_DENOM);
-        const MaskP phOk = (sinL > FloatP(1e-4f)) && (sinE > FloatP(1e-4f));
-        const FloatP maxcos =
-            select(phOk, max(dcos, FloatP(0.f)), FloatP(0.f));
 
         // Lux F(wo=light, wi=eye): INVPI * |cos(light)| *
-        // (A + B * maxcos * sinL * sinE / max(|cos|,|cos|)) * R.
-        const FloatP on =
-            A + B * maxcos * sinL * sinE /
-                    max(max(cosL, cosE), EPS_DENOM);
+        // (A + B * maxcos * sinL * sinE / max(|cos|,|cos|)) * R. The ON term
+        // is symmetric in the two directions and depends only on |cos|.
+        const FloatP on = orenNayarTerm({A, B}, wi, wo, dg.n);
         SWCSpectrumP f = INVPI * cosL * on * R;
 
         // Lux side test in F: Dot(wo_eye, ng) / Dot(wi_light, ng);

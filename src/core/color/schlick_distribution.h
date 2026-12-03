@@ -64,7 +64,8 @@ namespace lux2
             const FloatP cosNH2 = cosNH * cosNH;
             const FloatP d = fmadd(cosNH2, m_roughness, FloatP(1.f) - cosNH2);
             // (r/d)/d avoids overflow in d*d.
-            return (m_roughness / d) / d;
+            return select(eq(m_roughness, FloatP(0.f)), FloatP(INF_F),
+                          (m_roughness / d) / d);
         }
 
         FloatP SchlickA(const Vector3fP &H) const

@@ -1,0 +1,174 @@
+# Materials File
+
+MakeNamedVolume "Fog" "homogeneous"
+	"float fresnel" [1.000450015068054]
+	"color g" [0.00000000 0.00000000 0.00000000]
+	"color sigma_a" [0.00000000 0.00000000 0.00000000]
+	"color sigma_s" [1.00000000 1.00000000 1.00000000]
+
+MakeNamedVolume "Air" "clear"
+	"float fresnel" [1.000292658805847]
+	"color absorption" [0.00000000 0.00000000 0.00000000]
+
+MakeNamedMaterial "Null"
+	"string type" ["null"]
+
+Texture "Stripe_float" "float" "imagemap"
+	"string filename" ["/home/jbrenneman/Github/luxrender/test/glossy_test/Stripe.tif"]
+	"integer discardmipmaps" [0]
+	"float gain" [1.000000000000000]
+	"float gamma" [1.000000000000000]
+	"float maxanisotropy" [8.000000000000000]
+	"string wrap" ["repeat"]
+	"string mapping" ["uv"]
+	"float uscale" [1.000000000000000]
+	"float vscale" [-1.000000000000000]
+	"float udelta" [0.000000000000000]
+	"float vdelta" [1.000000000000000]
+
+MakeNamedMaterial "Glossy Blue"
+	"bool multibounce" ["true"]
+	"bool separable" ["true"]
+	"color Kd" [0.04666509 0.31854680 0.31854680]
+	"color Ks" [0.04000000 0.04000000 0.04000000]
+	"float index" [0.000000000000000]
+	"texture uroughness" ["Stripe_float"]
+	"texture vroughness" ["Stripe_float"]
+	"float sigma" [0.050000000745058]
+	"string type" ["glossy"]
+
+Texture "Grid_color" "color" "imagemap"
+	"string filename" ["/home/jbrenneman/Github/luxrender/test/glossy_test/Grid.tif"]
+	"integer discardmipmaps" [0]
+	"float gain" [1.000000000000000]
+	"float gamma" [2.200000047683716]
+	"float maxanisotropy" [8.000000000000000]
+	"string wrap" ["repeat"]
+	"string mapping" ["uv"]
+	"float uscale" [1.000000000000000]
+	"float vscale" [-1.000000000000000]
+	"float udelta" [0.000000000000000]
+	"float vdelta" [1.000000000000000]
+
+MakeNamedMaterial "Glossy Textured"
+	"bool multibounce" ["false"]
+	"bool separable" ["true"]
+	"texture Kd" ["Grid_color"]
+	"color Ks" [0.04000000 0.04000000 0.04000000]
+	"float index" [0.000000000000000]
+	"float uroughness" [0.135000005364418]
+	"float vroughness" [0.135000005364418]
+	"float sigma" [0.100000001490116]
+	"string type" ["glossy"]
+
+MakeNamedMaterial "Glossy Green"
+	"bool multibounce" ["true"]
+	"bool separable" ["true"]
+	"color Kd" [0.03954624 0.44520122 0.03688946]
+	"color Ks" [0.04000000 0.04000000 0.04000000]
+	"float index" [0.000000000000000]
+	"float uroughness" [0.284999996423721]
+	"float vroughness" [0.284999996423721]
+	"float sigma" [0.100000001490116]
+	"string type" ["glossy"]
+
+MakeNamedMaterial "Glossy Red"
+	"bool multibounce" ["false"]
+	"bool separable" ["true"]
+	"color Kd" [0.44798833 0.03630545 0.03630545]
+	"color Ks" [0.04000000 0.04000000 0.04000000]
+	"float index" [0.000000000000000]
+	"float uroughness" [0.135000005364418]
+	"float vroughness" [0.135000005364418]
+	"float sigma" [0.100000001490116]
+	"string type" ["glossy"]
+
+MakeNamedMaterial "White"
+	"color Kd" [0.44798833 0.44798833 0.44798833]
+	"float sigma" [0.000000000000000]
+	"string type" ["matte"]
+
+MakeNamedMaterial "Red"
+	"color Kd" [0.44798833 0.03630545 0.03630545]
+	"float sigma" [0.000000000000000]
+	"string type" ["matte"]
+
+MakeNamedMaterial "Green"
+	"color Kd" [0.07726244 0.44798833 0.03630617]
+	"float sigma" [0.000000000000000]
+	"string type" ["matte"]
+
+MakeNamedMaterial "Area.024"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.023"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.022"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.021"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.020"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.019"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.018"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.017"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.016"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.015"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.014"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.013"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.012"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.011"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.010"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.009"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.008"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.007"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.006"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.005"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.004"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.003"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.002"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.001"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area"
+	"string type" ["null"]
