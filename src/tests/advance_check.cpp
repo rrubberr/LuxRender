@@ -68,7 +68,7 @@ class StubBSDF : public BSDF
     }
     void Eval(const SpectrumWavelengthsP &, const Vector3fP &,
               const Vector3fP &, const DifferentialGeometryP &, TransportMode,
-              BSDFEvalP *, MaskP) const override {}
+              BSDFEvalP *, uint32_t, MaskP) const override {}
 
   private:
     uint32_t m_flags;

@@ -56,14 +56,37 @@ add_lux2_check(
 	LINKS lux2
 )
 
-# HashGrid: needs TBB.
+# The default mode is a fast correctness suite, the
+# benchmarks behind --bench/--all are manual.
 add_lux2_check(
-	NAME lux2hashgridcheck
-	SOURCES hash_grid_check.cpp
+	NAME lux2hugeallocprobe
+	SOURCES huge_alloc_probe.cpp
+	LINKS lux2
+)
+
+set_tests_properties(lux2hugeallocprobe PROPERTIES TIMEOUT 180)
+
+# SPPM gather kernels: point grid, hitpoint gather, job cursors. Need TBB.
+add_lux2_check(
+	NAME lux2sppmgridcheck
+	SOURCES sppm_grid_check.cpp
 	LINKS lux2 TBB::tbb Threads::Threads
 )
-target_compile_definitions(lux2hashgridcheck PRIVATE LUX2_HASHGRID_TESTING)
-set_tests_properties(lux2hashgridcheck PROPERTIES TIMEOUT 300)
+set_tests_properties(lux2sppmgridcheck PROPERTIES TIMEOUT 300)
+
+add_lux2_check(
+	NAME lux2sppmgathercheck
+	SOURCES sppm_gather_check.cpp
+	LINKS lux2 TBB::tbb Threads::Threads
+)
+set_tests_properties(lux2sppmgathercheck PROPERTIES TIMEOUT 300)
+
+add_lux2_check(
+	NAME lux2sppmjobscheck
+	SOURCES sppm_jobs_check.cpp
+	LINKS lux2 TBB::tbb Threads::Threads
+)
+set_tests_properties(lux2sppmjobscheck PROPERTIES TIMEOUT 300)
 
 # Cornell Box scene data.
 set(LUX2_CORNELL_DATA ${CMAKE_CURRENT_SOURCE_DIR}/../../test/cornell_box/cornell_box/Scene/00001)

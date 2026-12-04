@@ -19,76 +19,123 @@
  *   This project is based on PBRT; see <http://www.pbrt.org>              *
  ***************************************************************************/
 
-// All persistent, huge-page backed SPPM storage. Allocated once to the
-// film's crop pixel count (and a fixed photon-log capacity) in Start(),
-// then reused every pass: no per-pass allocation or page-fault storm.
+// Persistent storage for the SPPM integrator.
 
 #ifndef LUX2_INTEGRATORS_SPPM_ARENA_H
 #define LUX2_INTEGRATORS_SPPM_ARENA_H
 
-#include "core/memory/huge_alloc.h"
+#include "integrators/sppm/sppm_basic.h"
+#include "integrators/sppm/sppm_hitset.h"
+#include "integrators/sppm/sppm_logs.h"
 #include "integrators/sppm/sppm_types.h"
 
+#include "core/memory/par_buffer.h"
+#include "core/memory/record_pool.h"
+#include "core/parallel/parallel_util.h"
+#include "core/spatial/point_grid.h"
+
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <memory>
 
 namespace lux2
 {
     namespace sppm
     {
+        // What one worker keeps between regions of a pass.
+        struct WorkerState
+        {
+            // Append cursors of eye hitpoints, photon vertices.
+            RecordLog eyeS, eyeV, phS, phV;
+            // Running bboxes of what was appended (in registers).
+            VBox eyeBoxS, eyeBoxV, phBoxS, phBoxV;
+            // Reduced at the end of a region.
+            Box rEyeS, rEyeV, rPhS, rPhV;
+            // Max of the radius^2 in the update sweep.
+            float maxR2S = 0.f, maxR2V = 0.f;
+            uint64_t deposited = 0;
+        };
+
         struct Arena
         {
-            uint32_t w = 0, h = 0, pixels = 0;
+            uint32_t w = 0, h = 0;
+            size_t pixels = 0;
 
-            // Eye-pass, pixel-indexed.
-            HugeVector<uint32_t> aux;      // pixels * HP_WORDS
-            HugeVector<uint32_t> gridByPx; // pixels * 8, GW_ID=INVALID if none
+            ParBuffer<PixelState> px;
+            ParBuffer<float> indirect; // 3 floats per pixel
+            ParBuffer<uint32_t> slotS; // pixel -> slot, INVALID_HP if none
+            ParBuffer<uint32_t> slotV;
 
-            // Compacted grid records + progressive statistics.
-            HugeVector<uint32_t> gridRecs; // <= pixels * 8
-            HugeVector<float> R2;          // current radius^2 (legacy r^2)
-            HugeVector<double> N;          // cumulative photon count
-            HugeVector<float> tauX, tauY, tauZ;
-            HugeVector<uint8_t> seen;
+            HitSet hitS, hitV;
+            PointGrid gridS, gridV;
+            RecordPool eyeS, eyeV; // hitpoints; side word = pixel
+            RecordPool phS, phV;   // photon vertices
 
-            // Photon accumulators
-            HugeVector<DepRec> dep;
+            uint32_t nWorkers = 0;
+            std::unique_ptr<Padded<WorkerState>[]> workers;
 
-            // Volume branch.
-            HugeVector<uint32_t> gridRecsV; // <= pixels * 8
-            HugeVector<float> R2V;
-            HugeVector<double> NV;
-            HugeVector<float> tauVX, tauVY, tauVZ;
-            HugeVector<uint8_t> seenV;
-            HugeVector<DepRec> depV;
+            // Radius^2 upper bound over all pixels sets the photon grid cell size.
+            float boundR2S = 0.f, boundR2V = 0.f;
 
-            // Resolve staging.
-            HugeVector<float> indirect;
-
-            void Init(uint32_t W, uint32_t H)
+            // (Re)allocate for a w x h crop and a photon round of `roundPhotons`.
+            void Init(uint32_t W, uint32_t H, const Params &p,
+                      uint32_t roundPhotons, bool hasMedia)
             {
                 w = W;
                 h = H;
-                pixels = W * H;
-                const size_t n = pixels;
-                aux.assign(n * 32, 0u);
-                gridByPx.assign(n * 8, 0u);
-                gridRecs.assign(n * 8, 0u);
-                R2.assign(n, 0.f);
-                N.assign(n, 0.0);
-                tauX.assign(n, 0.f);
-                tauY.assign(n, 0.f);
-                tauZ.assign(n, 0.f);
-                seen.assign(n, 0);
-                dep.assign(n, DepRec{0.f, 0.f, 0.f, 0u});
-                gridRecsV.assign(n * 8, 0u);
-                R2V.assign(n, 0.f);
-                NV.assign(n, 0.0);
-                tauVX.assign(n, 0.f);
-                tauVY.assign(n, 0.f);
-                tauVZ.assign(n, 0.f);
-                seenV.assign(n, 0);
-                depV.assign(n, DepRec{0.f, 0.f, 0.f, 0u});
-                indirect.assign(n * 3, 0.f);
+                pixels = size_t(W) * size_t(H);
+                px.ReserveExact(pixels);
+                indirect.ReserveExact(pixels * 3u);
+                slotS.ReserveExact(pixels);
+                slotV.ReserveExact(pixels);
+                PixelState *pp = px.data();
+                float *ind = indirect.data();
+                uint32_t *sS = slotS.data(), *sV = slotV.data();
+                ParallelChunks(pixels, 1u << 14,
+                               [&](uint32_t, uint64_t b, uint64_t e)
+                               {
+                                   for (uint64_t i = b; i != e; ++i)
+                                   {
+                                       pp[i] = PixelState{};
+                                       ind[i * 3 + 0] = ind[i * 3 + 1] =
+                                           ind[i * 3 + 2] = 0.f;
+                                       sS[i] = INVALID_HP;
+                                       sV[i] = INVALID_HP;
+                                   }
+                               });
+
+                nWorkers = WorkerCount();
+                workers.reset(new Padded<WorkerState>[nWorkers]);
+
+                // One open segment per worker is partly wasted.
+                const uint32_t slack = 2u * nWorkers + 4u;
+                eyeS.Init(wf::HP_WORDS, pixels, slack, 1);
+                eyeV.Init(wf::HV_WORDS, pixels, slack, 1);
+
+                const uint64_t dS = uint64_t(std::max(0, p.maxPhotonDepth)) + 1u;
+                phS.Init(wf::PHV_WORDS, uint64_t(roundPhotons) * dS, slack);
+                if (p.storeVolume && hasMedia)
+                {
+                    const uint64_t dV =
+                        uint64_t(std::max(0, p.maxPhotonVolumeDepth >= 0
+                                                 ? p.maxPhotonVolumeDepth
+                                                 : p.maxPhotonDepth)) +
+                        1u;
+                    phV.Init(wf::PHV_WORDS, uint64_t(roundPhotons) * dV, slack);
+                }
+                boundR2S = boundR2V = 0.f;
+            }
+
+            void ResetEyePools()
+            {
+                eyeS.Reset();
+                eyeV.Reset();
+            }
+            void ResetPhotonPools()
+            {
+                phS.Reset();
+                phV.Reset();
             }
         };
 

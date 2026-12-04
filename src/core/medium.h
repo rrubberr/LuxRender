@@ -53,8 +53,14 @@ namespace lux2
     // MediumSampleP
     // ---------------------------------------------------------------------------
 
-    struct MediumSampleP
+    template <typename Value>
+    struct MediumSample
     {
+        using FloatP = Value;
+        using MaskP = mask_t<Value>;
+        using Point3fP = Point<Value, 3>;
+        using SWCSpectrumP = Value;
+
         FloatP d;              // Event distance from t0
         Point3fP p;            // World space scatter position
         MaskP scattered;       // True where a scattering event occurred
@@ -64,7 +70,12 @@ namespace lux2
         SWCSpectrumP sigma_s;  // Scattering coefficient at the event
         SWCSpectrumP sigma_t;  // Total coefficient at the event
         FloatP k;              // Schlick k at the event
+
+        ENOKI_STRUCT(MediumSample, d, p, scattered, absorbed, weight, emission,
+                     sigma_s, sigma_t, k)
     };
+
+    using MediumSampleP = MediumSample<FloatP>;
 
     // Reset a MediumSampleP to the "escape, no event" state.
     inline void ClearMediumSample(MediumSampleP *s, const FloatP &t1)
@@ -84,18 +95,33 @@ namespace lux2
     // Coefficient bundle and walk state
     // ---------------------------------------------------------------------------
 
-    struct MediumCoeffs
+    template <typename Value>
+    struct MediumCoeffsT
     {
+        using SWCSpectrumP = Value;
+
         SWCSpectrumP sa, ss, Le;
+
+        ENOKI_STRUCT(MediumCoeffsT, sa, ss, Le)
     };
 
-    struct MajorantState
+    using MediumCoeffs = MediumCoeffsT<FloatP>;
+
+    template <typename Value>
+    struct MajorantStateT
     {
+        using FloatP = Value;
+        using MajorantDDA = MajorantDDAT<Value>;
+
         MajorantDDA dda;
         FloatP tStart; // first param inside the majorant support
         FloatP tEnd;   // end of the current segment
         FloatP sigBar; // sigmacbar for the current cell (0 => no segments)
+
+        ENOKI_STRUCT(MajorantStateT, dda, tStart, tEnd, sigBar)
     };
+    \
+    using MajorantState = MajorantStateT<FloatP>;
 
     // ---------------------------------------------------------------------------
     // Medium abstract interface
@@ -246,5 +272,13 @@ namespace lux2
     using MediumPtr = enoki::replace_scalar_t<FloatP, const Medium *>;
 
 } // namespace lux2
+
+// ---------------------------------------------------------------------------
+// Enoki struct support.
+// ---------------------------------------------------------------------------
+ENOKI_STRUCT_SUPPORT(lux2::MediumSample, d, p, scattered, absorbed, weight,
+                     emission, sigma_s, sigma_t, k)
+ENOKI_STRUCT_SUPPORT(lux2::MediumCoeffsT, sa, ss, Le)
+ENOKI_STRUCT_SUPPORT(lux2::MajorantStateT, dda, tStart, tEnd, sigBar)
 
 #endif // LUX2_MEDIUM_H

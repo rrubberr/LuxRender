@@ -169,10 +169,12 @@ namespace lux2
                               const Vector3fP &wi, const Vector3fP &wo,
                               const DifferentialGeometryP &dg,
                               TransportMode mode, BSDFEvalP *out,
-                              MaskP active) const
+                              uint32_t typeMask, MaskP active) const
     {
         if (none(active))
             return;
+        // Metal is a single glossy/specular lobe; nothing to restrict.
+        (void)typeMask;
 
         // Lux NEE SingleBSDF::F(sw, woW=light, wiW=eye, reverse=true) ->
         // MicrofacetReflection::F(wo=light, wi=eye). For Lux2 the light

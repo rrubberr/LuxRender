@@ -63,6 +63,8 @@ namespace lux2
         integrator.Start(scene);
 
         // One pass == one sample per pixel.
+        const double pixelCount =
+            double(film.XCount()) * double(film.YCount());
         std::unique_ptr<Sampler> sampler = protoSampler.Clone();
         pool.RunInArena([&]
                         {
@@ -80,7 +82,7 @@ namespace lux2
                 }
                 integrator.RenderPass(scene, film, *sampler, wpass,
                                       uint64_t(wpass));
-                film.AddSampleCount(1.0);
+                film.AddSampleCount(pixelCount);
                 ++wpass;
                 while (m_state.load() == SppmRenderState::Pause)
                     std::this_thread::sleep_for(std::chrono::milliseconds(20));

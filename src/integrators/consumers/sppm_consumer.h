@@ -23,12 +23,15 @@
 #define LUX2_INTEGRATORS_CONSUMERS_SPPM_CONSUMER_H
 
 #include "integrators/consumers/path_consumer.h"
+#include "integrators/debug/integrator_debug.h"
+#include "integrators/sppm/sppm_logs.h"
 #include "integrators/sppm/sppm_types.h"
 #include "integrators/wavefront/lane/light_pick.h"
 
 #include "core/bsdfptr_table.h"
 #include "core/color/color.h"
 
+#include <algorithm>
 #include <cstring>
 
 namespace lux2
@@ -58,8 +61,33 @@ namespace lux2
             // Crop window: film coords -> crop pixel index.
             int32_t xStart = 0, yStart = 0;
             uint32_t xCount = 0, hCount = 0;
-            uint32_t *aux = nullptr;      // Arena::aux
-            uint32_t *gridByPx = nullptr; // Arena::gridByPx
+            // This worker's append targets.
+            RecordPool *poolS = nullptr, *poolV = nullptr;
+            RecordLog *logS = nullptr, *logV = nullptr;
+            VBox *boxS = nullptr, *boxV = nullptr;
+#ifdef LUX2_SPPM_DEBUG
+            SppmDiagLocal *diag = nullptr;
+            float diagThreshold = 0.f;
+            uint32_t pass = 0;
+#endif
+        };
+
+        // A/B switch for equiangular (light importance) sampling of the
+        // scatter distance in participating media.
+        constexpr bool kEquiangular = true;
+
+        // Lets ForEachNeeLight draw from a private RNG stream.
+        struct RngSource
+        {
+            RNGP *rng;
+            MaskP m;
+            FloatP Get1D(const UInt32P &) const { return rng->NextFloat(m); }
+            Point2fP Get2D(const UInt32P &) const
+            {
+                const FloatP a = rng->NextFloat(m);
+                const FloatP b = rng->NextFloat(m);
+                return Point2fP(a, b);
+            }
         };
 
         class SppmEyeConsumer : public PathConsumer
@@ -69,6 +97,133 @@ namespace lux2
                             const EyeHooks &h)
                 : PathConsumer(c, cfg), m_h(h)
             {
+            }
+
+            // Equiangular direct light at a medium segment.
+            void OnMediumSegment(const LaneCore &core, const Point3fP &o,
+                                 const Vector3fP &d, const FloatP &tMin,
+                                 const FloatP &tEnd, const UInt32P &medID,
+                                 const MediumPtr &med, const Int32P &bounce,
+                                 const Int32P &depth, const MaskP &inMed)
+            {
+                if (!kEquiangular || !m_cfg.NEE || !m_c.hasMedia)
+                    return;
+                const MaskP gate = inMed && (mL.depth < Int32P(m_cfg.maxDepth));
+                if (!any(gate))
+                    return;
+
+                const SpectrumWavelengthsP &sw = core.sw;
+                RNGP rng = KeyedRNG(core.seed, core.sampleIdx, bounce, depth,
+                                    UInt32P(0u), UInt64P(0xE9A1u));
+                const RngSource src{&rng, gate};
+                const UInt32P z(0u);
+
+                ForEachNeeLight(
+                    m_c, src, gate, [&](uint32_t)
+                    { return z; },
+                    NeeOneDims{z, z, z},
+                    [&](const auto &light, const UInt32P &, const UInt32P &key,
+                        const FloatP &infF, const FloatP &pSel,
+                        const Point2fP &u2, const FloatP &uc, const MaskP &la)
+                    {
+                        // Finite lights only! Point/line keep their existing
+                        // Sample_Li volume NEE in OnVertex.
+                        MaskP m = la && (infF < FloatP(0.5f));
+                        if (!any(m))
+                            return;
+
+                        BSDFPtr unused(nullptr);
+                        DifferentialGeometryP ldg;
+                        ldg.p = Point3fP(0.f);
+                        ldg.n = Normal3fP(0.f, 0.f, 1.f);
+                        FloatP pdfArea(0.f);
+                        SWCSpectrumP Le(0.f);
+                        m = m && light->Sample_Le(sw, u2.x(), u2.y(), uc,
+                                                  &unused, &ldg, &pdfArea, &Le,
+                                                  m);
+                        // pdfArea > 0 distinguishes an area emitter.
+                        m = m && (pdfArea > FloatP(0.f));
+                        if (!any(m))
+                            return;
+
+                        // Equiangular distance along the segment.
+                        const Vector3fP toL(ldg.p - o);
+                        const FloatP delta = dot(toL, d);
+                        const Vector3fP perp = toL - d * delta;
+                        const FloatP D =
+                            max(sqrt(dot(perp, perp)), FloatP(1e-4f));
+                        const FloatP thA = atan((tMin - delta) / D);
+                        const FloatP thB = atan((tEnd - delta) / D);
+                        const FloatP xi = rng.NextFloat(m);
+                        const FloatP th = thA + (thB - thA) * xi;
+                        const FloatP t =
+                            min(max(delta + D * tan(th), tMin), tEnd);
+                        const FloatP pdfT =
+                            D / max((thB - thA) *
+                                        (D * D + enoki::sqr(t - delta)),
+                                    FloatP(1e-20f));
+                        const Point3fP x = o + d * t;
+
+                        const Vector3fP seg(ldg.p - x);
+                        const FloatP r2 = dot(seg, seg);
+                        const FloatP dist = sqrt(r2);
+                        const Vector3fP wi = seg / max(dist, FloatP(1e-8f));
+                        const FloatP cosL = -dot(ldg.n, wi);
+
+                        LiSample li;
+                        li.ok = m && (thB > thA) && (cosL > FloatP(0.f));
+                        li.p = ldg.p;
+                        li.wi = wi;
+                        li.n = ldg.n;
+                        li.dist = dist;
+                        li.tmax = dist - max(FloatP(EPS_SHADOW_GAP),
+                                             FloatP(EPS_SHADOW_GAP) * dist);
+                        li.pdfPos = pdfArea;
+                        li.pdfL = pdfArea * pSel;
+                        li.Le = Le;
+                        if (!any(li.ok))
+                            return;
+
+                        VertexP v;
+                        v.valid = li.ok;
+                        v.isMedium = li.ok;
+                        v.p = x;
+                        v.dg.p = x;
+                        v.dg.n = Normal3fP(0.f);
+                        v.dg.ng = Normal3fP(0.f);
+                        v.wo = -d;
+                        v.k = FloatP(0.f); // isotropic
+                        v.bsdf = BSDFPtr(nullptr);
+                        v.med = med;
+
+                        const ShadowRng sr{core.seed, core.sampleIdx, bounce,
+                                           depth, key | UInt32P(0x40000000u),
+                                           SHADOW_SALT};
+                        const DirectEval de = ShadeDirect(
+                            m_c.shadow, v, sw, li, sr,
+                            [&](const Vector3fP &)
+                            { return medID; });
+                        if (!any(de.ok))
+                            return;
+
+                        // Transmittance along the eye segment, o -> x.
+                        const ShadowRng er{core.seed, core.sampleIdx, bounce,
+                                           depth, key | UInt32P(0x20000000u),
+                                           SHADOW_SALT};
+                        const Occlusion eye = Occlude(
+                            m_c.shadow, o, d, medID, t, sw, er, de.ok);
+
+                        // Sample_Le gives area density only, so the geometric
+                        // term (cosL / r^2) is applied explicitly.
+                        const SWCSpectrumP ss = med->SigmaS(sw, x, eye.ok);
+                        mL.L = mL.L +
+                               select(eye.ok,
+                                      core.beta * eye.Tr * ss * de.ev.f *
+                                          li.Le * de.Tr * cosL /
+                                          max(r2 * pdfT * li.pdfL,
+                                              FloatP(1e-20f)),
+                                      SWCSpectrumP(0.f));
+                    });
             }
 
             // Surface and medium vertices.
@@ -133,15 +288,25 @@ namespace lux2
                                        UInt32P(2u);
                         },
                         NeeOneDims{dims.sel, dims.pos, dims.comp},
-                        [&](const auto &light, const UInt32P &,
+                        [&](const auto &light, const UInt32P &lightIdx,
                             const UInt32P &shadowKey, const FloatP &infF,
                             const FloatP &pSel, const Point2fP &u2,
                             const FloatP &uc, const MaskP &la)
                         {
+                            // Equiangular handles finite area lights at the
+                            // medium vertex so disable their surface NEE.
+                            const MaskP isArea =
+                                enoki::gather<FloatP>(m_c.areaByIdx.data(),
+                                                      lightIdx, la) >
+                                FloatP(0.f);
+                            const MaskP lb =
+                                la && !(MaskP(kEquiangular) && mediumEvent &&
+                                        (infF < FloatP(0.5f)) && isArea);
+
                             const LiSample li = SampleLi(
                                 sw, light, infF, vtx.p, vtx.dg.n,
                                 RecvHasNormal(hitMask, ev.bsdf), pSel, u2, uc,
-                                la);
+                                lb);
 
                             const ShadowRng rng{core.seed, core.sampleIdx,
                                                 bounce, depth, shadowKey,
@@ -155,12 +320,20 @@ namespace lux2
                                 });
                             if (!any(de.ok))
                                 return;
-                            L = L + select(de.ok,
-                                           throughput * li.Le * de.ev.f *
-                                               de.Tr /
-                                               max(li.pdfL,
-                                                   FloatP(EPS_DENOM)),
-                                           SWCSpectrumP(0.f));
+                            const SWCSpectrumP contrib =
+                                select(de.ok,
+                                       throughput * li.Le * de.ev.f * de.Tr /
+                                           max(li.pdfL,
+                                               FloatP(EPS_DENOM)),
+                                       SWCSpectrumP(0.f));
+                            L = L + contrib;
+#ifdef LUX2_SPPM_DEBUG
+                            SppmRecordNee(m_h.diag, m_h.diagThreshold,
+                                          m_h.pass, mL.x, mL.y, de.ok,
+                                          contrib, FloatP(throughput),
+                                          FloatP(li.Le), de.Tr, li.pdfL,
+                                          depth);
+#endif
                         });
                 }
 
@@ -208,11 +381,13 @@ namespace lux2
                 alive &= !(contAlive && (m_sample.pdf <= FloatP(0.f)));
             }
 
+            // A lane's pixel is unique within a pass.
+            void ResetClaims(const MaskP &fresh) { m_claimed &= !fresh; }
+
         private:
-            // Crop pixel index.
+            // Crop pixel index, and the lanes allowed to write a hitpoint.
             MaskP ClaimPixel(const MaskP &active, UInt32P *pix)
             {
-                using namespace wf;
                 const Int32P ix = enoki::floor2int<Int32P>(mL.x);
                 const Int32P iy = enoki::floor2int<Int32P>(mL.y);
                 const MaskP inCrop =
@@ -222,11 +397,7 @@ namespace lux2
                     (iy < Int32P(int32_t(m_h.yStart + m_h.hCount)));
                 *pix = UInt32P(iy - Int32P(m_h.yStart)) * UInt32P(m_h.xCount) +
                        UInt32P(ix - Int32P(m_h.xStart));
-                if (!any(inCrop))
-                    return MaskP(false);
-                const UInt32P cur =
-                    LoadWord(m_h.gridByPx, RecWord<8>(*pix, GW_ID), inCrop);
-                return inCrop && eq(cur, UInt32P(INVALID_HP));
+                return inCrop && !m_claimed;
             }
 
             void WriteVolumeHitpoint(const LaneCore &core, const Event &ev,
@@ -244,37 +415,23 @@ namespace lux2
                 const FloatP ss = ssS;
                 const MaskP okS = m && (ss > FloatP(EPS_DENOM));
                 if (!any(okS))
-                    return; // can't normalise: leave the pixel empty
+                    return; // Can't normalise! Leave the pixel empty.
 
-                StoreField<HpTag::p>(m_h.aux, ev.hit.p, pix, okS);
-                StoreField<HpTag::wo>(
-                    m_h.aux,
-                    Point3fP(-core.d.x(), -core.d.y(), -core.d.z()), pix, okS);
+                VertexHvP r;
+                r.p = ev.hit.p;
+                r.wo = Point3fP(-core.d.x(), -core.d.y(), -core.d.z());
                 // beta already includes exp(-sigma_a d) from Advance flight.
-                StoreField<HpTag::beta>(m_h.aux, FloatP(core.beta) / ss, pix,
-                                        okS);
-                StoreField<HpTag::spare>(m_h.aux, FloatP(0.f), pix, okS);
-                // The medium id travels in the matID low half-word (ids are
-                // clamped to 16 bits at scene build). hi16 bit0 unused.
-                StoreField<HpTag::matID>(m_h.aux,
-                                         core.medium & UInt32P(0xFFFFu), pix,
-                                         okS);
-
-                auto putW = [&](uint32_t w, const FloatP &v)
+                r.betaOverSigmaS = FloatP(core.beta) / ss;
+                // Medium ids are clamped to 16 bits at scene build.
+                r.med = core.medium & UInt32P(0xFFFFu);
+                alignas(64) recx::VecT f[HV_WORDS];
+                ForEachTag(HvTag::All{}, [&](auto t)
+                           { GetReg(r, f, t); });
+                if (AppendRecords<HV_WORDS>(*m_h.logV, *m_h.poolV, f, okS, &pix))
                 {
-                    StoreWord(m_h.gridByPx,
-                              enoki::reinterpret_array<UInt32P>(v),
-                              RecWord<8>(pix, w), okS);
-                };
-                putW(0, ev.hit.p.x());
-                putW(1, ev.hit.p.y());
-                putW(2, ev.hit.p.z());
-                putW(5, FloatP(0.f)); // no plane test for volume records
-                putW(6, FloatP(0.f));
-                putW(7, FloatP(0.f));
-                // id last marks the record valid; bit 31 tags it as volume.
-                StoreWord(m_h.gridByPx, pix | UInt32P(HP_VOLUME_BIT),
-                          RecWord<8>(pix, GW_ID), okS);
+                    m_h.boxV->Add(okS, ev.hit.p.x(), ev.hit.p.y(), ev.hit.p.z());
+                    m_claimed |= okS;
+                }
             }
 
             void WriteHitpoint(const LaneCore &core, const Event &ev,
@@ -287,156 +444,70 @@ namespace lux2
                     return;
 
                 const Vector3fP wo = -core.d;
-
-                // aux record
                 const HitP &h = ev.hit;
                 const DifferentialGeometryP &dg = ev.dg;
-                auto putV3 = [&](auto tag, const auto &v)
-                {
-                    StoreField<decltype(tag)>(
-                        m_h.aux, Point3fP(v.x(), v.y(), v.z()), pix, m);
-                };
-                StoreField<HpTag::p>(m_h.aux, h.p, pix, m);
-                putV3(HpTag::n{}, dg.n);
-                putV3(HpTag::ng{}, dg.ng);
-                putV3(HpTag::wo{}, wo);
-                putV3(HpTag::dp_du{}, dg.dp_du);
-                putV3(HpTag::dp_dv{}, dg.dp_dv);
-                putV3(HpTag::dp_ds{}, dg.dp_ds);
-                putV3(HpTag::dp_dt{}, dg.dp_dt);
-                StoreField<HpTag::uv>(m_h.aux, Point2fP(dg.uv_u, dg.uv_v), pix,
-                                      m);
-                StoreField<HpTag::beta>(m_h.aux, FloatP(core.beta), pix, m);
-                StoreField<HpTag::spare>(m_h.aux, FloatP(0.f), pix, m);
-                // Pair field containing matID in the low half, entering in the high half.
-                const UInt32P mp =
-                    (h.matID & UInt32P(0xFFFFu)) |
-                    (select(dg.entering, UInt32P(1u), UInt32P(0u)) << 16u);
-                StoreField<HpTag::matID>(m_h.aux, mp, pix, m);
+                auto v3 = [](const auto &v)
+                { return Point3fP(v.x(), v.y(), v.z()); };
 
-                // grid record containing p, id, ng. The radius word GW_R is patched
-                // by CompactAndInitRadius from the tracked R^2.
-                auto putW = [&](uint32_t w, const FloatP &v)
+                VertexHpP r;
+                r.p = h.p;
+                r.n = v3(dg.n);
+                r.ng = v3(dg.ng);
+                r.wo = v3(wo);
+                r.dp_du = v3(dg.dp_du);
+                r.dp_dv = v3(dg.dp_dv);
+                r.dp_ds = v3(dg.dp_ds);
+                r.dp_dt = v3(dg.dp_dt);
+                r.uv = Point2fP(dg.uv_u, dg.uv_v);
+                r.beta = FloatP(core.beta);
+                r.spare = FloatP(0.f);
+                // Pair with matID low half, entering in the high half.
+                r.matID = h.matID & UInt32P(0xFFFFu);
+                r.flags = select(dg.entering, UInt32P(1u), UInt32P(0u));
+                // Words past the last field are padding but define them.
+                alignas(64) recx::VecT f[HP_WORDS] = {};
+                ForEachTag(HpTag::All{}, [&](auto t)
+                           { GetReg(r, f, t); });
+                if (AppendRecords<HP_WORDS>(*m_h.logS, *m_h.poolS, f, m, &pix))
                 {
-                    StoreWord(m_h.gridByPx,
-                              enoki::reinterpret_array<UInt32P>(v),
-                              RecWord<8>(pix, w), m);
-                };
-                putW(0, h.p.x());
-                putW(1, h.p.y());
-                putW(2, h.p.z());
-                putW(5, dg.ng.x());
-                putW(6, dg.ng.y());
-                putW(7, dg.ng.z());
-                StoreWord(m_h.gridByPx, pix, RecWord<8>(pix, GW_ID),
-                          m); // id last marks the record valid
+                    m_h.boxS->Add(m, h.p.x(), h.p.y(), h.p.z());
+                    m_claimed |= m;
+                }
             }
 
+            MaskP m_claimed = MaskP(false);
             EyeHooks m_h;
         };
 
         // ------------------------------------------------------------------
         // Photon walker
         // ------------------------------------------------------------------
-        struct PhotonLanes
+        template <typename Value>
+        struct PhotonLanesT
         {
+            using LaneCore = LaneCoreT<Value>;
+            using UInt32P = enoki::uint32_array_t<Value>;
+            using Int32P = enoki::int32_array_t<Value>;
+
             LaneCore core;
             UInt32P photon; // global photon index
             Int32P depth;   // surface scatterings so far
             Int32P bounce;  // RNG counter
+
+            ENOKI_STRUCT(PhotonLanesT, core, photon, depth, bounce)
         };
-        LUX2_BLEND(PhotonLanes, core, photon, depth, bounce)
+
+        using PhotonLanes = PhotonLanesT<FloatP>;
+        LUX2_BLEND_T(PhotonLanesT, core, photon, depth, bounce)
 
         struct PhotonHooks
         {
             const Params *prm = nullptr;
-            const Grid *grid = nullptr;
-            const uint32_t *aux = nullptr;
-            // Hitpoint accumulators: one packed record per pixel.
-            DepRec *dep = nullptr;
-            // Volume hitpoints (null/empty => skip volume deposit).
-            const Grid *gridV = nullptr;
-            DepRec *depV = nullptr;
+            // This worker's photon vertex logs.
+            RecordPool *poolS = nullptr, *poolV = nullptr;
+            RecordLog *logS = nullptr, *logV = nullptr;
+            VBox *boxS = nullptr, *boxV = nullptr;
             uint32_t passSeed = 0;
-            const BsdfPtrTable *table = nullptr;
-        };
-
-        // Batch (hitpoint id, photon direction, flux) so the aux load and
-        // BSDF eval run on a full packet).
-        struct HitQueue
-        {
-            static constexpr size_t W = PACKET_WIDTH;
-            static constexpr size_t CAP = 3 * PACKET_WIDTH;
-
-            void Push(const UInt32P &id, const Vector3fP &wi,
-                      const SWCSpectrumP &phi, const MaskP &m)
-            {
-                uint32_t *pi = id_ + n;
-                float *pwx = wx_ + n, *pwy = wy_ + n, *pwz = wz_ + n,
-                      *pp = phi_ + n;
-                const size_t c = enoki::compress(pi, id, m);
-                enoki::compress(pwx, wi.x(), m);
-                enoki::compress(pwy, wi.y(), m);
-                enoki::compress(pwz, wi.z(), m);
-                enoki::compress(pp, phi, m);
-                n += c;
-            }
-
-            // All hits in a block belong to one photon, so wi/phi are
-            // broadcast scalars.
-            void PushRun(const MaskP &m, const UInt32P &ids, float wx,
-                         float wy, float wz, float phi)
-            {
-                uint32_t *pi = id_ + n;
-                const size_t c = enoki::compress(pi, ids, m);
-                for (size_t k = 0; k < c; ++k)
-                {
-                    wx_[n + k] = wx;
-                    wy_[n + k] = wy;
-                    wz_[n + k] = wz;
-                    phi_[n + k] = phi;
-                }
-                n += c;
-            }
-
-            bool Full() const { return n >= W; }
-            size_t Size() const { return n; }
-
-            struct Batch
-            {
-                UInt32P id;
-                Vector3fP wi;
-                SWCSpectrumP phi;
-                MaskP ok;
-            };
-
-            // Load the first `take` entries into packet registers and compact
-            // the remainder to the front.
-            Batch Take(size_t take)
-            {
-                const MaskP real =
-                    enoki::arange<UInt32P>() < UInt32P(uint32_t(take));
-                Batch b;
-                b.id = enoki::load_unaligned<UInt32P>(id_);
-                b.wi = Vector3fP(enoki::load_unaligned<FloatP>(wx_),
-                                 enoki::load_unaligned<FloatP>(wy_),
-                                 enoki::load_unaligned<FloatP>(wz_));
-                b.phi = SWCSpectrumP(enoki::load_unaligned<FloatP>(phi_));
-                b.ok = real;
-                const size_t rem = n - take;
-                std::memmove(id_, id_ + take, rem * sizeof(uint32_t));
-                std::memmove(wx_, wx_ + take, rem * sizeof(float));
-                std::memmove(wy_, wy_ + take, rem * sizeof(float));
-                std::memmove(wz_, wz_ + take, rem * sizeof(float));
-                std::memmove(phi_, phi_ + take, rem * sizeof(float));
-                n = rem;
-                return b;
-            }
-
-        private:
-            alignas(64) uint32_t id_[CAP];
-            alignas(64) float wx_[CAP], wy_[CAP], wz_[CAP], phi_[CAP];
-            size_t n = 0;
         };
 
         class PhotonConsumer
@@ -471,15 +542,6 @@ namespace lux2
             }
 
             PhotonLanes &Tail() { return mL; }
-
-            // Shade the last partial packet of a photon chunk.
-            void FlushDeposits()
-            {
-                if (m_q.Size())
-                    Shade(m_q.Take(m_q.Size()));
-                if (m_qV.Size())
-                    ShadeVolume(m_qV.Take(m_qV.Size()));
-            }
 
             Int32P Bounce(const LaneCore &) const { return mL.bounce; }
             Int32P DepthBase(const LaneCore &) const { return mL.depth; }
@@ -612,13 +674,12 @@ namespace lux2
                          has_flag(bf, BSDFType::Glossy)) &&
                         indirectOk;
                     if (any(dep))
-                    {
-                        SppmPhotonTimer tt(&PhotonStats::deposit);
-                        Deposit(core, ev, dep);
-                    }
+                        LogVertex(*m_h.logS, *m_h.poolS, *m_h.boxS, core, ev,
+                                  dep);
                 }
-                if (m_h.gridV && any(medAlive && indirectOk))
-                    DepositVolume(core, ev, medAlive && indirectOk);
+                if (m_h.poolV && any(medAlive && indirectOk))
+                    LogVertex(*m_h.logV, *m_h.poolV, *m_h.boxV, core, ev,
+                              medAlive && indirectOk);
 
                 // Importance transport.
                 VertexP vtx;
@@ -687,180 +748,24 @@ namespace lux2
             }
 
         private:
-            // Grid query for this vertex then filter candidates and enqueue them
-            // as (id, wiPhoton, phi) tuples.
-            void Deposit(const LaneCore &core, const Event &ev,
-                         const MaskP &dep)
-            {
-                const Point3fP pp = ev.hit.p;
-                const Vector3fP wiPhoton = -core.d; // toward origin
-                const SWCSpectrumP phiP = core.beta;
-                const float planeTol = m_h.prm->planeTol;
-
-                // Photon direction/flux.
-                alignas(64) float wx[SimdLanes], wy[SimdLanes],
-                    wz[SimdLanes], ph[SimdLanes];
-                enoki::store_unaligned(wx, wiPhoton.x());
-                enoki::store_unaligned(wy, wiPhoton.y());
-                enoki::store_unaligned(wz, wiPhoton.z());
-                enoki::store_unaligned(ph, phiP);
-
-                auto emit = [&](unsigned l, const MaskP &hit,
-                                const UInt32P &ids)
-                {
-                    m_q.PushRun(hit, ids, wx[l], wy[l], wz[l], ph[l]);
-                    if (m_q.Full())
-                        Shade(m_q.Take(HitQueue::W));
-                };
-                if (planeTol > 0.f)
-                    m_h.grid->template QueryAt<true>(pp, dep, planeTol, emit);
-                else
-                    m_h.grid->template QueryAt<false>(pp, dep, 0.f, emit);
-            }
-
-            // Full packet shading of a batch.
-            void Shade(const HitQueue::Batch &b)
+            // Append one photon vertex per set lane containing position, direction
+            // toward the previous vertex, flux, photon index.
+            void LogVertex(RecordLog &log, RecordPool &pool, VBox &box,
+                           const LaneCore &core, const Event &ev,
+                           const MaskP &m)
             {
                 using namespace wf;
-                const UInt32P id = b.id;
-                const Vector3fP wiPhoton = b.wi;
-                const SWCSpectrumP phiP = b.phi;
-                const MaskP ok = b.ok;
-
-                // visit covers aux load + BSDF eval + atomics.
-                SppmPhotonVisit(__builtin_popcount(LaneBits(ok)));
-                SppmPhotonTimer vt(&PhotonStats::visit);
-
-                // One transposed load of the aux.
-                alignas(64) wf::recx::VecT hf[wf::HP_WORDS];
-                wf::recx::LoadFields<wf::HP_WORDS>(hf, m_h.aux, id, ok);
-                VertexP hv;
-                hv.valid = ok;
-                hv.isMedium = MaskP(false);
-                hv.p = wf::recx::V3(hf, HpTag::p::Word);
-                const Vector3fP n = wf::recx::V3(hf, HpTag::n::Word);
-                const Vector3fP ng = wf::recx::V3(hf, HpTag::ng::Word);
-                hv.wo = wf::recx::V3(hf, HpTag::wo::Word);
-                hv.dg.p = hv.p;
-                hv.dg.n = Normal3fP(n.x(), n.y(), n.z());
-                hv.dg.ng = Normal3fP(ng.x(), ng.y(), ng.z());
-                // Pair word.
-                const UInt32P mw = wf::recx::U(hf, HpTag::matID::Word);
-                hv.dg.entering = neq(mw & UInt32P(0x10000u), UInt32P(0u));
-                const Point2fP uv = wf::recx::V2(hf, HpTag::uv::Word);
-                hv.dg.uv_u = uv.x();
-                hv.dg.uv_v = uv.y();
-                hv.dg.dp_du = wf::recx::V3(hf, HpTag::dp_du::Word);
-                hv.dg.dp_dv = wf::recx::V3(hf, HpTag::dp_dv::Word);
-                hv.dg.dp_ds = wf::recx::V3(hf, HpTag::dp_ds::Word);
-                hv.dg.dp_dt = wf::recx::V3(hf, HpTag::dp_dt::Word);
-                hv.k = FloatP(0.f);
-                hv.bsdf = m_h.table->Gather(mw & UInt32P(0xFFFFu), ok);
-                hv.med = MediumPtr(nullptr);
-
-                const FloatP betaH = wf::recx::F(hf, HpTag::beta::Word);
-
-                BSDFEvalP ev2;
-                FloatP cosT;
-                // Eval.f includes |cos(theta_i)| for the photon direction.
-                EvalVertex(hv, m_sw, wiPhoton, &ev2, &cosT, ok,
-                           TransportMode::Radiance);
-                const MaskP cosOk = ok && (cosT > FloatP(1e-6f));
-                // Scalar spectrum factor.
-                const SWCSpectrumP s =
-                    select(cosOk, phiP * (ev2.f / cosT) * betaH,
-                           SWCSpectrumP(0.f));
-
-                // Accumulate into one packed record/pixel.
-                DepRec *dep = m_h.dep;
-                alignas(64) float xa[SimdLanes], ya[SimdLanes],
-                    za[SimdLanes];
-                alignas(64) uint32_t idA[SimdLanes], mA[SimdLanes];
-                enoki::store_unaligned(xa, m_cieX * s);
-                enoki::store_unaligned(ya, m_cieY * s);
-                enoki::store_unaligned(za, m_cieZ * s);
-                enoki::store_unaligned(idA, id);
-                enoki::store_unaligned(
-                    mA, select(cosOk, UInt32P(1u), UInt32P(0u)));
-                SppmPhotonTimer at(&PhotonStats::atomics);
-                for (size_t i = 0; i < SimdLanes; ++i)
-                {
-                    if (!mA[i])
-                        continue;
-                    DepRec &d = dep[idA[i]];
-                    AddDeposit(d, xa[i], ya[i], za[i]);
-                }
-            }
-
-            // Volume deposit.
-            void DepositVolume(const LaneCore &core, const Event &ev,
-                               const MaskP &dep)
-            {
-                const Point3fP pp = ev.hit.p;
-                const Vector3fP wiPhoton = -core.d; // toward where it came from
-                alignas(64) float wx[SimdLanes], wy[SimdLanes], wz[SimdLanes],
-                    ph[SimdLanes];
-                enoki::store_unaligned(wx, wiPhoton.x());
-                enoki::store_unaligned(wy, wiPhoton.y());
-                enoki::store_unaligned(wz, wiPhoton.z());
-                enoki::store_unaligned(ph, SWCSpectrumP(core.beta));
-                auto emit = [&](unsigned l, const MaskP &hit,
-                                const UInt32P &ids)
-                {
-                    m_qV.PushRun(hit, ids, wx[l], wy[l], wz[l], ph[l]);
-                    if (m_qV.Full())
-                        ShadeVolume(m_qV.Take(HitQueue::W));
-                };
-                m_h.gridV->template QueryAt<false>(pp, dep, 0.f, emit);
-            }
-
-            // Ball kernel shading of a volume batch.
-            void ShadeVolume(const HitQueue::Batch &b)
-            {
-                using namespace wf;
-                const MaskP ok = b.ok;
-                alignas(64) recx::VecT hf[HP_WORDS];
-                recx::LoadFields<HP_WORDS>(hf, m_h.aux, b.id, ok);
-
-                VertexP hv;
-                hv.valid = ok;
-                hv.isMedium = ok;
-                hv.p = recx::V3(hf, HpTag::p::Word);
-                hv.wo = recx::V3(hf, HpTag::wo::Word);
-                hv.k = FloatP(0.f);
-                hv.bsdf = BSDFPtr(nullptr);
-                // The medium id rode in the matID low half-word.
-                hv.med = m_c.mediumTable->Gather(
-                    recx::U(hf, HpTag::matID::Word) & UInt32P(0xFFFFu), ok);
-                const FloatP betaOverSigmaS =
-                    recx::F(hf, HpTag::beta::Word);
-
-                BSDFEvalP e2;
-                FloatP cosT;
-                EvalVertex(hv, m_sw, b.wi, &e2, &cosT, ok,
-                           TransportMode::Radiance);
-                // TRAP: for medium lanes EvalVertex returns f == phase AND
-                // cosT == phase. The surface formula f / cosT would be a
-                // constant 1. Use f directly.
-                const MaskP good = ok && (e2.f > SWCSpectrumP(0.f));
-                const SWCSpectrumP s =
-                    select(good, b.phi * e2.f * betaOverSigmaS,
-                           SWCSpectrumP(0.f));
-
-                alignas(64) float xa[SimdLanes], ya[SimdLanes], za[SimdLanes];
-                alignas(64) uint32_t idA[SimdLanes], mA[SimdLanes];
-                enoki::store_unaligned(xa, m_cieX * s);
-                enoki::store_unaligned(ya, m_cieY * s);
-                enoki::store_unaligned(za, m_cieZ * s);
-                enoki::store_unaligned(idA, b.id);
-                enoki::store_unaligned(
-                    mA, select(good, UInt32P(1u), UInt32P(0u)));
-                for (size_t i = 0; i < SimdLanes; ++i)
-                {
-                    if (!mA[i])
-                        continue;
-                    AddDeposit(m_h.depV[idA[i]], xa[i], ya[i], za[i]);
-                }
+                const Vector3fP wi = -core.d;
+                VertexPhVtxP r;
+                r.p = ev.hit.p;
+                r.wi = Point3fP(wi.x(), wi.y(), wi.z());
+                r.phi = FloatP(core.beta);
+                r.pad = mL.photon;
+                alignas(64) recx::VecT f[PHV_WORDS];
+                ForEachTag(PhVtxTag::All{}, [&](auto t)
+                           { GetReg(r, f, t); });
+                if (AppendRecords<PHV_WORDS>(log, pool, f, m))
+                    box.Add(m, ev.hit.p.x(), ev.hit.p.y(), ev.hit.p.z());
             }
 
             const TileCtx &m_c;
@@ -871,13 +776,16 @@ namespace lux2
             FloatP m_urr = FloatP(0.f);
             // CIE weight.
             FloatP m_cieX, m_cieY, m_cieZ;
-            // Pass wavelength (constant) + pending deposit batches.
+            // Pass wavelength (constant).
             SpectrumWavelengthsP m_sw;
-            HitQueue m_q;
-            HitQueue m_qV;
         };
 
     } // namespace sppm
 } // namespace lux2
+
+// ---------------------------------------------------------------------------
+// Enoki struct support.
+// ---------------------------------------------------------------------------
+ENOKI_STRUCT_SUPPORT(lux2::sppm::PhotonLanesT, core, photon, depth, bounce)
 
 #endif // LUX2_INTEGRATORS_CONSUMERS_SPPM_CONSUMER_H

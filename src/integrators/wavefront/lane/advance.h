@@ -143,9 +143,20 @@ namespace lux2
                     ClearMediumSample(&ms, tEnd);
                     const MediumPtr med =
                         c.mediumTable->Gather(ray.medium, inMed);
+                    // Optional per-segment hook (e.g. equiangular medium NEE).
+                    if constexpr (requires {
+                                      cons.OnMediumSegment(
+                                          lane, ray.o, ray.d, ray.mint, tEnd,
+                                          ray.medium, med, bounce, depthBase,
+                                          inMed);
+                                  })
+                        cons.OnMediumSegment(lane, ray.o, ray.d, ray.mint, tEnd,
+                                             ray.medium, med, bounce,
+                                             depthBase + Int32P(k), inMed);
+
                     RNGP rng = KeyedRNG(lane.seed, lane.sampleIdx, bounce,
                                         depthBase + Int32P(k), UInt32P(0u),
-                                        FLIGHT_SALT);
+                                        UInt64P(FLIGHT_SALT));
                     const FloatP uFlight = rng.NextFloat(inMed);
                     med->SampleInteraction(sw, ray, ray.mint, tEnd, uFlight,
                                            rng, &ms, inMed);

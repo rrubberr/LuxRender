@@ -27,7 +27,9 @@
 #include "core/integrator.h"
 #include "core/renderinghints.h"
 #include "core/sampler.h"
+#include "integrators/debug/integrator_debug.h"
 #include "integrators/sppm/sppm_arena.h"
+#include "integrators/sppm/sppm_jobs.h"
 #include "integrators/sppm/sppm_types.h"
 #include "integrators/wavefront/lane/tile_ctx.h"
 
@@ -45,10 +47,15 @@ namespace lux2
     {
     public:
         explicit SPPMIntegrator(const sppm::Params &p) : m_p(p) {}
+        ~SPPMIntegrator() override;
 
         int PassCount() const override { return 1; }
         bool SupportsMedia() const override { return true; }
         bool WholeFrame() const override { return true; }
+        uint64_t PhotonsPerPass() const override
+        {
+            return m_p.photonsPerPass;
+        }
 
         void Start(const Scene &scene) override;
         void End(const Scene &scene) override;
@@ -66,18 +73,28 @@ namespace lux2
 
     private:
         SpectrumWavelengthsP PassWavelength(uint32_t pass) const;
-        void EyePhase(const Scene &, Film &, Sampler &, uint64_t basis,
-                      const SpectrumWavelengthsP &sw);
-        void EyeTile(const Scene &, const Tile &, Film &, Sampler &,
-                     uint64_t basis, const SpectrumWavelengthsP &sw,
-                     const PixelSampler *ps);
-        void CompactAndInitRadius(uint32_t pass);
-        void BuildGrid();
-        void PhotonPhase(Sampler &, uint32_t pass, uint64_t basis,
-                         const SpectrumWavelengthsP &sw);
-        // phi is already XYZ, so no wavelength needed.
-        void UpdatePhase(uint32_t pass);
-        void ResolveIndirect(Film &dest);
+
+        // Region A holds eye tiles and the first photon round on one set of
+        // persistent workers.
+        void EyeAndPhotons(const Scene &, Film &, Sampler &, uint64_t basis,
+                           const SpectrumWavelengthsP &sw, uint32_t pass,
+                           uint32_t photonEnd);
+        // Later photon rounds [begin, end).
+        void PhotonRound(uint32_t pass, uint64_t basis,
+                         const SpectrumWavelengthsP &sw, uint32_t begin,
+                         uint32_t end);
+        // Hitpoint gather of the current photon grids into the hit sets.
+        void Gather(const SpectrumWavelengthsP &sw, bool accumulate);
+        // Seeds radii on the first pass that has hitpoints.
+        void SeedRadii(const sppm::Box &boxS, const sppm::Box &boxV,
+                       uint64_t nS, uint64_t nV);
+        void BuildHitSet(bool vol, uint64_t n, const sppm::Box &box);
+        void BuildPhotonGrid(bool vol, uint64_t n, const sppm::Box &box);
+        // One worker's share of a photon range.
+        void TracePhotons(sppm::WorkerState &ws, const SpectrumWavelengthsP &sw,
+                          uint32_t passSeed, sppm::BlockCursor &cur);
+        // Fused progressive update + resolve in one sweep over the pixels.
+        void UpdateAndResolve(Film &dest, uint32_t pass);
 
         sppm::Params m_p;
         const Scene *m_scene = nullptr;
@@ -85,18 +102,22 @@ namespace lux2
         std::vector<LightsSamplingStrategy> m_lsD, m_lsP;
         TileCtx m_ctx; // immutable during a pass
 
-        sppm::Grid m_grid;
-        sppm::Grid m_gridV;               // volume hitpoints
         sppm::Arena m_arena;
         sppm::PassStats m_stats;
-        uint32_t m_nValid = 0;          // surface hitpoints this pass
-        uint32_t m_nValidV = 0;         // volume hitpoints this pass
-        bool m_arenaStale = true;       // force a fresh arena on the first pass
-        bool m_radiusSeeded = false;    // R2 seeded by the first non-empty pass
-        bool m_radiusSeededV = false;   // R2V seeded by the first volume pass
+        uint32_t m_nValid = 0;        // surface hitpoints this pass
+        uint32_t m_nValidV = 0;       // volume hitpoints this pass
+        sppm::Box m_boxS, m_boxV;     // hitpoint bboxes this pass
+        bool m_arenaStale = true;     // force a fresh arena on the first pass
+        bool m_radiusSeeded = false;  // R2 seeded by the first non-empty pass
+        bool m_radiusSeededV = false; // R2V seeded by the first volume pass
 
         // Medium enclosing the camera origin.
         UInt32P m_camMedium = UInt32P(LUX2_MEDIUM_CLEAR);
+
+#ifdef LUX2_SPPM_DEBUG
+        // Firefly diagnosis store.
+        std::unique_ptr<SppmDiagStore> m_diagStore;
+#endif
 
         // Eye pass traversal order.
         std::shared_ptr<PixelSampler> m_eyePixelSampler;

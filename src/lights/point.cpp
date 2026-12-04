@@ -121,7 +121,7 @@ namespace lux2
 
     float PointLight::Power() const
     {
-        // Lux Lbase->Y() * gain * 4pi.
+        // Legacy Lbase->Y() * gain * 4pi.
         const std::optional<float> Y = m_L->IntegratedLuminance();
         if (!Y.has_value())
             return m_gain;
@@ -150,7 +150,7 @@ namespace lux2
         }
 
         const float gain = params.FindOneFloat("gain", 1.f);
-        // Lux PointLight defaults.
+        // Legacy PointLight defaults.
         const float power = params.FindOneFloat("power", 0.f);
         const float efficacy = params.FindOneFloat("efficacy", 0.f);
 

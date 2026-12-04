@@ -93,7 +93,7 @@ Vector3fP MakeWoRefl() {
 
 void CheckFlags() {
     auto m = MakeMatte(0.f);
-    // Lux matte is two-sided: FrontSide | BackSide.
+    // Legacy matte is two-sided: FrontSide | BackSide.
     const uint32_t expected = uint32_t(BSDFType::DiffuseReflection) |
                               uint32_t(BSDFType::FrontSide) |
                               uint32_t(BSDFType::BackSide);
@@ -215,7 +215,7 @@ std::shared_ptr<Metal2Material> MakeMetal2(float rough) {
 
 void CheckMetal2Flags() {
     auto m = MakeMetal2(0.01f);
-    // Lux metal2 is two-sided: FrontSide | BackSide.
+    // Legacy metal2 is two-sided: FrontSide | BackSide.
     const uint32_t expected = uint32_t(BSDFType::GlossyReflection) |
                               uint32_t(BSDFType::FrontSide) |
                               uint32_t(BSDFType::BackSide);

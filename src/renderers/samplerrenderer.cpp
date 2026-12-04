@@ -105,6 +105,9 @@ namespace lux2
         if (integrator.WholeFrame())
         {
             WorkerState &ws0 = ets.local();
+            // One pass == one sample per pixel.
+            const double pixelCount =
+                double(film.XCount()) * double(film.YCount());
             RenderThreadPool::Get().RunInArena([&]
             {
                 uint32_t wpass = 0;
@@ -122,7 +125,7 @@ namespace lux2
                     }
                     integrator.RenderPass(scene, film, *ws0.sampler, wpass,
                                           uint64_t(wpass));
-                    film.AddSampleCount(1.0);
+                    film.AddSampleCount(pixelCount);
                     ++wpass;
                     while (m_state.load() == RenderState::Pause)
                         std::this_thread::sleep_for(

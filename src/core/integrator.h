@@ -58,6 +58,9 @@ namespace lux2
         // Number of rendering passes this integrator requires. Default 1.
         virtual int PassCount() const { return 1; }
 
+        // Photons emitted per pass for photon-based integrators (SPPM)..
+        virtual uint64_t PhotonsPerPass() const { return 0; }
+
         // Called once before the first pass.
         virtual void Start(const Scene &scene) { (void)scene; }
 

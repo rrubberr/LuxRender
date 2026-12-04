@@ -315,8 +315,11 @@ int main() {
     // ---- 3. direct emitter visible (maxdepth=0) -> mean == Le ---------
     {
         const double Le = 1.0;
+        // Radius large enough to fill the frame: every primary ray hits the
+        // emitter, so the probe mean is the authored Le with no background
+        // (L=0) lanes diluting it.
         auto scene = MakeScene(Point3f(0.f, 0.f, 4.f), Point3f(0.f, 0.f, 0.f),
-                               1.f, "",
+                               3.f, "",
                                true, Le, 64);
         auto integ = MakeIntegrator(0, true, true);
         const double mean = RunPass(*integ, *scene);
@@ -333,7 +336,7 @@ int main() {
     // Le == 1 level and this check fails, catching the silent fallback.
     {
         auto scene = MakeScene(Point3f(0.f, 0.f, 4.f), Point3f(0.f, 0.f, 0.f),
-                               1.f, "",
+                               3.f, "",
                                true, 2.0, 64);
         auto integ = MakeIntegrator(0, true, true);
         const double mean2 = RunPass(*integ, *scene);
@@ -368,28 +371,28 @@ int main() {
 
         auto integ = MakeIntegrator(0, true, true); // direct emitter only
 
-        // Each emitter covers roughly half the frame, so a group pass sees
-        // about half its own Le. The exact coverage fraction is not asserted;
-        // what matters is that each pass isolates its emitter and the passes
-        // sum to the combined render (the MIS restricted-pdf invariant).
-        const double expA = 0.5 * WhiteLeMeanLum(LeA);
-        const double expB = 0.5 * WhiteLeMeanLum(LeB);
+        // The two spheres are identical geometry, so each covers the same
+        // fraction of the frame; that fraction is not asserted (it depends on
+        // fov/placement, and background L=0 lanes would bias an absolute
+        // mean). What is coverage-independent: a group pass isolates its
+        // emitter, the passes sum to the combined render (the MIS
+        // restricted-pdf invariant), and because coverage cancels in the
+        // ratio, meanB/meanA must equal LeB/LeA.
 
         // Group A active -> only emitter A (Le=1) contributes.
         scene->SetActiveGroup(0);
         const double meanA = RunPass(*integ, *scene);
         Check(meanA > 1e-4, "group A pass: nonzero (emitter A visible)");
-        CheckNum("group A pass ~= half Le_A", meanA, expA,
-                 Close(meanA, expA, 0.2));
 
         // Group B active -> only emitter B (Le=2).
         scene->SetActiveGroup(1);
         const double meanB = RunPass(*integ, *scene);
-        CheckNum("group B pass ~= half Le_B", meanB, expB,
-                 Close(meanB, expB, 0.2));
+        Check(meanB > 1e-4, "group B pass: nonzero (emitter B visible)");
 
-        // Group B's emitter is twice as bright, so its pass must exceed A's.
-        Check(meanB > 1.5 * meanA, "group B pass exceeds group A (Le ratio)");
+        // Identical geometry => coverage cancels; the group-pass ratio must
+        // reproduce the authored radiance ratio LeB/LeA == 2.
+        CheckNum("group pass ratio meanB/meanA == LeB/LeA", meanB / meanA,
+                 LeB / LeA, Close(meanB / meanA, LeB / LeA, 0.1));
 
         // Combined reference: the same two emitters placed in a single group,
         // so one render sees both. The sequential design has no all-groups

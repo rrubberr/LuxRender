@@ -41,8 +41,15 @@ namespace lux2
     // RayP
     // ---------------------------------------------------------------------------
 
-    struct RayP
+    template <typename Value>
+    struct Ray
     {
+        using FloatP = Value;
+        using UInt32P = uint32_array_t<Value>;
+        using MaskP = mask_t<Value>;
+        using Point3fP = Point<Value, 3>;
+        using Vector3fP = Vector<Value, 3>;
+
         Point3fP o;         // ray origin (3*FloatP)
         Vector3fP d;        // ray direction (3*FloatP)
         FloatP mint;        // minimum distance on the ray segment
@@ -59,11 +66,12 @@ namespace lux2
         // Lane activity.
         MaskP alive = MaskP(true);
 
-        RayP() = default;
+        ENOKI_STRUCT(Ray, o, d, mint, maxt, time, wavelengths, medium, mask,
+                     alive)
 
         // Construct a ray packet from origin/direction.
-        RayP(const Point3fP &o, const Vector3fP &d,
-             const FloatP &mint, const FloatP &maxt, const FloatP &time)
+        Ray(const Point3fP &o, const Vector3fP &d,
+            const FloatP &mint, const FloatP &maxt, const FloatP &time)
             : o(o), d(d), mint(mint), maxt(maxt), time(time) {}
 
         // Position along the ray at parameter t: o + d * t.
@@ -77,10 +85,21 @@ namespace lux2
             medium = UInt32P(LUX2_MEDIUM_CLEAR);
         }
     };
+    
+    using RayP = Ray<FloatP>;
 
     // The result of tracing a RayP packet against the Embree scene.
-    struct HitP
+    template <typename Value>
+    struct Hit
     {
+        using UInt32P = uint32_array_t<Value>;
+        using FloatP = Value;
+        using MaskP = mask_t<Value>;
+        using Point3fP = Point<Value, 3>;
+        using Normal3fP = Normal<Value, 3>;
+        using Point2fP = Point<Value, 2>;
+        using Vector3fP = Vector<Value, 3>;
+
         UInt32P geomID; // mesh/geometry index
         UInt32P primID; // triangle index within the geometry
         FloatP t;       // hit distance along the ray
@@ -88,10 +107,10 @@ namespace lux2
         MaskP hit;      // active && tfar changed
 
         // Derived by ShadeHit().
-        Point3fP p;     // interpolated position
-        Normal3fP ngeo; // face forward geometric normal
-        Normal3fP sh_n; // normalized interpolated vertex normal
-        Point2fP uv;    // interpolated texture coords
+        Point3fP p;      // interpolated position
+        Normal3fP ngeo;  // face forward geometric normal
+        Normal3fP sh_n;  // normalized interpolated vertex normal
+        Point2fP uv;     // interpolated texture coords
         UInt32P matID;   // per-triangle material index
         UInt32P lightID; // per-triangle area-light index, or LUX_NO_LIGHT
 
@@ -99,13 +118,28 @@ namespace lux2
         UInt32P mediumFrontID = UInt32P(LUX2_MEDIUM_CLEAR);
         UInt32P mediumBackID = UInt32P(LUX2_MEDIUM_CLEAR);
 
-        // Shading frame from the UV gradient (Lux dpdu/dpdv and sn/tn).
+        // Shading frame from the UV gradient (Legacy dpdu/dpdv and sn/tn).
         Vector3fP dp_du;
         Vector3fP dp_dv;
         Vector3fP dp_ds;
         Vector3fP dp_dt;
+
+        ENOKI_STRUCT(Hit, geomID, primID, t, b1, b2, hit, p, ngeo, sh_n, uv,
+                     matID, lightID, mediumFrontID, mediumBackID, dp_du, dp_dv,
+                     dp_ds, dp_dt)
     };
 
+    using HitP = Hit<FloatP>;
+
 } // namespace lux2
+
+// ---------------------------------------------------------------------------
+// Enoki struct support.
+// ---------------------------------------------------------------------------
+ENOKI_STRUCT_SUPPORT(lux2::Ray, o, d, mint, maxt, time, wavelengths, medium,
+                     mask, alive)
+ENOKI_STRUCT_SUPPORT(lux2::Hit, geomID, primID, t, b1, b2, hit, p, ngeo, sh_n,
+                     uv, matID, lightID, mediumFrontID, mediumBackID, dp_du,
+                     dp_dv, dp_ds, dp_dt)
 
 #endif // LUX2_RAY_H

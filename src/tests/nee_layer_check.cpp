@@ -83,7 +83,7 @@ struct ReflOnly : public BSDF {
     }
     void Eval(const SpectrumWavelengthsP &, const Vector3fP &, const Vector3fP &,
               const DifferentialGeometryP &, TransportMode, BSDFEvalP *o,
-              MaskP a) const override {
+              uint32_t, MaskP a) const override {
         enoki::masked(o->f, a) = SWCSpectrumP(0.f);
         enoki::masked(o->pdf, a) = FloatP(0.f);
         enoki::masked(o->pdfRev, a) = FloatP(0.f);
@@ -107,7 +107,7 @@ struct Transmissive : public BSDF {
     }
     void Eval(const SpectrumWavelengthsP &, const Vector3fP &, const Vector3fP &,
               const DifferentialGeometryP &, TransportMode, BSDFEvalP *o,
-              MaskP a) const override {
+              uint32_t, MaskP a) const override {
         enoki::masked(o->f, a) = SWCSpectrumP(0.f);
         enoki::masked(o->pdf, a) = FloatP(0.f);
         enoki::masked(o->pdfRev, a) = FloatP(0.f);

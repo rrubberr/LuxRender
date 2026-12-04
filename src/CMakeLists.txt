@@ -69,8 +69,8 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/Dependencies.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/../cmake/HostISA.cmake)
 
 # GCC miscompiles Enoki raw_coeff_ without -fno-strict-aliasing.
-string(APPEND CMAKE_CXX_FLAGS_RELEASE " ${LUX_MARCH_FLAGS} -O3 -g -ftree-vectorize -funroll-loops -fno-strict-aliasing")
-string(APPEND CMAKE_CXX_FLAGS_DEBUG " ${LUX_MARCH_FLAGS} -Og -g -fno-omit-frame-pointer -fno-strict-aliasing")
+string(APPEND CMAKE_CXX_FLAGS_RELEASE " ${LUX_MARCH_FLAGS} -O3 -g -fno-omit-frame-pointer -ftree-vectorize -funroll-loops -fno-strict-aliasing")
+string(APPEND CMAKE_CXX_FLAGS_DEBUG " ${LUX_MARCH_FLAGS} -O2 -g -fno-omit-frame-pointer -fno-strict-aliasing")
 
 # Integrator debug instrumentation.
 option(LUX2_INTEGRATOR_DEBUG "Compile integrator debug instrumentation" OFF)

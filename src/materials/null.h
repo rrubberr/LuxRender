@@ -81,7 +81,7 @@ namespace lux2
 
         void Eval(const SpectrumWavelengthsP &, const Vector3fP &wo, const Vector3fP &wi,
                   const DifferentialGeometryP &, TransportMode, BSDFEvalP *out,
-                  MaskP active) const override
+                  uint32_t, MaskP active) const override
         {
             // Lux NullTransmission::F is 1 only for the straight through pair
             // but zero in NEE.

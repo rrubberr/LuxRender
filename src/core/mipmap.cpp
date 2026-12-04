@@ -70,7 +70,7 @@ namespace lux2
             float weight[4];
         };
 
-        // Lux MIPMapFastImpl::ResampleWeights.
+        // Legacy MIPMapFastImpl::ResampleWeights.
         std::vector<ResampleWeight> ResampleWeights(int oldres, int newres)
         {
             std::vector<ResampleWeight> wt(newres);

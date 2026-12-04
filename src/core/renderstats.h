@@ -41,7 +41,9 @@ namespace lux2
         // Rolling window length in seconds.
         static constexpr unsigned int statisticsWindowSize = 1;
 
-        RenderStatistics(const Film &film, unsigned int threadCount);
+        // wholeFrame = the integrator advances one full-frame pass per sample.
+        RenderStatistics(const Film &film, unsigned int threadCount,
+                         bool wholeFrame = false, double photonsPerPass = 0.0);
         ~RenderStatistics() override;
 
         void Reset();
@@ -61,12 +63,19 @@ namespace lux2
         double PercentHaltSppComplete() const;
         double PercentComplete() const; // max of the two above
         double RemainingTime() const;
-        double SampleCount() const;
+         double SampleCount() const;
         double PixelCount() const;
         double SamplesPerPixel() const;
         double SamplesPerSecond() const;
         double SamplesPerSecondWindow() const;
         unsigned int ThreadCount() const { return m_threadCount; }
+
+        // Whole-frame (SPPM) reporting.
+        bool WholeFrame() const { return m_wholeFrame; }
+        double PassCount() const;
+        double PassesPerSecondWindow() const;
+        double PhotonCount() const;
+        double PhotonsPerSecond() const;
 
         // TODO: sample contribution feedback.
         double Efficiency() const { return 0.0; }
@@ -104,6 +113,11 @@ namespace lux2
             std::string FmtPercentHaltSppComplete() const;
             std::string FmtSamplesPerSecondWindow() const;
             std::string FmtThreadCount() const;
+            std::string FmtPassCount() const;
+            std::string FmtPercentHaltPassesComplete() const;
+            std::string FmtPassesPerSecondWindow() const;
+            std::string FmtPhotonCount() const;
+            std::string FmtPhotonsPerSecond() const;
         };
 
         class FormattedShort : public Formatted
@@ -119,6 +133,11 @@ namespace lux2
             std::string FmtPercentHaltSppComplete() const;
             std::string FmtSamplesPerSecondWindow() const;
             std::string FmtThreadCount() const;
+            std::string FmtPassCount() const;
+            std::string FmtPercentHaltPassesComplete() const;
+            std::string FmtPassesPerSecondWindow() const;
+            std::string FmtPhotonCount() const;
+            std::string FmtPhotonsPerSecond() const;
         };
 
         std::unique_ptr<FormattedLong> formattedLong;
@@ -129,6 +148,8 @@ namespace lux2
 
         const Film &m_film;
         unsigned int m_threadCount;
+        bool m_wholeFrame = false;
+        double m_photonsPerPass = 0.0;
 
         mutable std::mutex m_mutex;
         // Accumulated holds completed run intervals.

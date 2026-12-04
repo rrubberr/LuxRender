@@ -569,7 +569,7 @@ struct VertexTestBSDF : public BSDF
     }
     void Eval(const SpectrumWavelengthsP &, const Vector3fP &, const Vector3fP &,
               const DifferentialGeometryP &, TransportMode, BSDFEvalP *out,
-              MaskP active) const override
+              uint32_t, MaskP active) const override
     {
         enoki::masked(out->f, active) = SWCSpectrumP(FloatP(0.5f));
         enoki::masked(out->pdf, active) = FloatP(0.25f);

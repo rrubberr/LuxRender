@@ -106,10 +106,12 @@ namespace lux2
                              const Vector3fP &wi, const Vector3fP &wo,
                              const DifferentialGeometryP &dg,
                              TransportMode mode, BSDFEvalP *out,
-                             MaskP active) const
+                             uint32_t typeMask, MaskP active) const
     {
         if (none(active))
             return;
+        // Matte is a single diffuse lobe; nothing to restrict.
+        (void)typeMask;
 
         // Lux NEE calls SingleBSDF::F(sw, wi_light, wo_eye, reverse=true) where
         // Lambertian/OrenNayar F() is non-empty so matte contributes to NEE.

@@ -23,6 +23,9 @@
 
 #include "integrators/consumers/sppm_consumer.h"
 #include "integrators/debug/integrator_debug.h"
+#include "integrators/sppm/sppm_gather_policy.h"
+#include "integrators/sppm/sppm_jobs.h"
+#include "core/parallel/parallel_util.h"
 #include "integrators/wavefront/lane/jobs.h"
 #include "integrators/wavefront/lane/keys.h"
 #include "integrators/wavefront/lane/lane_core.h"
@@ -43,28 +46,32 @@
 #include <tbb/blocked_range.h>
 #include <tbb/parallel_for.h>
 #include <tbb/task_arena.h>
-#include <tbb/parallel_reduce.h>
+#include <tbb/task_group.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 
 namespace lux2
 {
     namespace
     {
-    // =========================================================================
-    // Work Unit Sizes
-    // =========================================================================
+        // =========================================================================
+        // Work Unit Sizes
+        // =========================================================================
 
-        // Photons processed per parallel task: smaller doubles
-        // setup cost, larger loses TBB stealing.
-        constexpr uint32_t kPhotonBatch = 1u << 10;
+        // Photons claimed from the global counter at a time. Sets the
+        // tail at the end of the photon region (~100 us of work).
+        constexpr uint32_t kPhotonClaim = 256;
 
-        // Per pixel grain: reads dep + writes tau/N/R2.
+        // Photons per round bounds the vertex pools and photon grids.
+        constexpr uint32_t kPhotonsPerRound = 1u << 24;
+
+        // Pixels per claim of the fused update sweep.
         constexpr uint32_t kGrainUpdate = 1u << 12;
 
-        // Eye-pass tile edge (spatial, not a chunk grain).
+        // Eye pass tile edge (spatial size).
         constexpr int kTile = 32;
 
         // Scalar draw from the mixer.
@@ -125,9 +132,22 @@ namespace lux2
         // Photons get their own ld stream sized to the pass.
         m_photonSampler =
             std::make_unique<LDSampler>(m_p.photonsPerPass, 0);
+
+#ifdef LUX2_SPPM_DEBUG
+        if (m_p.diag && m_p.diagThreshold > 0.f && !m_diagStore)
+            m_diagStore = std::make_unique<SppmDiagStore>();
+#endif
     }
 
-    void SPPMIntegrator::End(const Scene &) {}
+    SPPMIntegrator::~SPPMIntegrator() = default;
+
+    void SPPMIntegrator::End(const Scene &)
+    {
+#ifdef LUX2_SPPM_DEBUG
+        if (m_diagStore)
+            SppmEndDump(*m_diagStore, m_p.diagThreshold);
+#endif
+    }
 
     void SPPMIntegrator::RenderTile(const Scene &, const Tile &, Film &, Sampler &,
                                     IntegratorWorkerState *, uint64_t, uint32_t)
@@ -162,132 +182,168 @@ namespace lux2
                                     uint64_t sampleBasis)
     {
         const uint32_t W = uint32_t(dest.XCount()), H = uint32_t(dest.YCount());
+        const uint32_t total = m_p.photonsPerPass;
+        const uint32_t round = std::min(total, kPhotonsPerRound);
         if (m_arena.pixels != size_t(W) * size_t(H) || m_arenaStale)
         {
-            m_arena.Init(W, H); // zeroes R2/N/tau/seen/dep/gridByPx
+            m_arena.Init(W, H, m_p, round, m_ctx.hasMedia);
             m_arenaStale = false;
+            m_radiusSeeded = m_radiusSeededV = false;
         }
 
         const uint64_t basis = SplitMix64(sampleBasis ^ (uint64_t(pass) << 32));
         const SpectrumWavelengthsP sw = PassWavelength(pass);
+        const bool photons = m_ctx.nLights > 0 && total > 0;
+        const uint32_t photonEnd = photons ? round : 0u;
 
         {
             SppmTimer passTimer(SPPM_PH_PASS);
+            m_arena.ResetEyePools();
+            m_arena.ResetPhotonPools();
 
-            // A pixel without a hitpoint this pass must not keep last pass's
-            // grid record!
-            {
-                SppmTimer t(SPPM_PH_INVALIDATE);
-                const size_t P = m_arena.pixels;
-                uint32_t *g = m_arena.gridByPx.data();
-                tbb::parallel_for(tbb::blocked_range<size_t>(0, P, kGrainScan),
-                                  [&](const tbb::blocked_range<size_t> &r)
-                                  {
-                                      for (size_t i = r.begin(); i != r.end(); ++i)
-                                          g[i * 8u + sppm::GW_ID] =
-                                              sppm::INVALID_HP;
-                                  });
-            }
-
+            // Eye tiles, then photons, on the same workers.
             {
                 SppmTimer t(SPPM_PH_EYE);
-                EyePhase(scene, dest, sampler, basis, sw); // parallel over tiles
+                EyeAndPhotons(scene, dest, sampler, basis, sw, pass,
+                              photonEnd);
             }
+
+            // Counts and bboxes O(workers + segments).
+            sppm::Box eyeBoxS, eyeBoxV, phBoxS, phBoxV;
+            for (uint32_t w = 0; w < m_arena.nWorkers; ++w)
+            {
+                const sppm::WorkerState &ws = m_arena.workers[w].v;
+                eyeBoxS.Merge(ws.rEyeS.lo, ws.rEyeS.hi);
+                eyeBoxV.Merge(ws.rEyeV.lo, ws.rEyeV.hi);
+                phBoxS.Merge(ws.rPhS.lo, ws.rPhS.hi);
+                phBoxV.Merge(ws.rPhV.lo, ws.rPhV.hi);
+            }
+            const uint64_t nS = m_arena.eyeS.TotalRecords();
+            const uint64_t nV = m_arena.eyeV.TotalRecords();
+            m_nValid = uint32_t(nS);
+            m_nValidV = uint32_t(nV);
+            m_boxS = eyeBoxS;
+            m_boxV = eyeBoxV;
+            if (m_arena.eyeS.Overflowed() || m_arena.eyeV.Overflowed())
+                LOG(LUX_WARNING, LUX_NOERROR)
+                    << "SPPM: hitpoint pool exhausted; some hitpoints dropped";
+
             {
                 SppmTimer t(SPPM_PH_COMPACT);
-                CompactAndInitRadius(pass); // parallel scan
+                SeedRadii(eyeBoxS, eyeBoxV, nS, nV);
             }
+
+            // Hit sets and photon grids are independent, but build together.
             {
                 SppmTimer t(SPPM_PH_GRID);
-                BuildGrid(); // parallel
+                const uint64_t pS = m_arena.phS.TotalRecords();
+                const uint64_t pV = m_ctx.hasMedia && m_p.storeVolume
+                                        ? m_arena.phV.TotalRecords()
+                                        : 0u;
+                tbb::task_group tg;
+                if (nS)
+                    tg.run([&]
+                           { BuildHitSet(false, nS, eyeBoxS); });
+                if (nV)
+                    tg.run([&]
+                           { BuildHitSet(true, nV, eyeBoxV); });
+                if (nS && pS)
+                    tg.run([&]
+                           { BuildPhotonGrid(false, pS, phBoxS); });
+                if (nV && pV)
+                    tg.run([&]
+                           { BuildPhotonGrid(true, pV, phBoxV); });
+                tg.wait();
+                // A grid that was not rebuilt must not keep last pass's data.
+                if (!(nS && pS))
+                    m_arena.gridS.Clear();
+                if (!(nV && pV))
+                    m_arena.gridV.Clear();
+                // The cell size came from a radius bound. If a hitpoint
+                // exceeds it, widen the grid.
+                if (nS && pS && m_arena.hitS.MaxR2() > m_arena.boundR2S)
+                {
+                    m_arena.boundR2S = m_arena.hitS.MaxR2();
+                    BuildPhotonGrid(false, pS, phBoxS);
+                }
+                if (nV && pV && m_arena.hitV.MaxR2() > m_arena.boundR2V)
+                {
+                    m_arena.boundR2V = m_arena.hitV.MaxR2();
+                    BuildPhotonGrid(true, pV, phBoxV);
+                }
             }
+
             {
-                SppmTimer t(SPPM_PH_PHOTON);
-                PhotonPhase(*m_photonSampler, pass, basis, sw); // parallel
-            }
-            m_stats.photonsEmitted += double(m_p.photonsPerPass);
-#ifdef LUX2_SPPM_DEBUG
-            {
-                const auto *dep = m_arena.dep.data();
-                const size_t P = m_arena.pixels;
-                const uint64_t deposited = tbb::parallel_reduce(
-                    tbb::blocked_range<size_t>(0, P, kGrainScan), uint64_t(0),
-                    [&](const tbb::blocked_range<size_t> &r, uint64_t acc)
+                SppmTimer t(SPPM_PH_VOLDEP);
+                Gather(sw, /*accumulate*/ false);
+                // Rounds beyond the first (only for very large photon counts).
+                uint32_t done = photonEnd;
+                while (photons && done < total)
+                {
+                    const uint32_t end = std::min(total, done + round);
+                    m_arena.ResetPhotonPools();
+                    PhotonRound(pass, basis, sw, done, end);
+                    sppm::Box rb, rbV;
+                    for (uint32_t w = 0; w < m_arena.nWorkers; ++w)
                     {
-                        for (size_t i = r.begin(); i != r.end(); ++i)
-                            acc += dep[i].c;
-                        return acc;
-                    },
-                    [](uint64_t a, uint64_t b)
-                    { return a + b; });
-                SppmCountPhotons(m_p.photonsPerPass, deposited);
+                        rb.Merge(m_arena.workers[w].v.rPhS.lo,
+                                 m_arena.workers[w].v.rPhS.hi);
+                        rbV.Merge(m_arena.workers[w].v.rPhV.lo,
+                                  m_arena.workers[w].v.rPhV.hi);
+                    }
+                    const uint64_t pS = m_arena.phS.TotalRecords();
+                    const uint64_t pV = m_ctx.hasMedia && m_p.storeVolume
+                                            ? m_arena.phV.TotalRecords()
+                                            : 0u;
+                    tbb::task_group tg;
+                    if (m_nValid && pS)
+                        tg.run([&]
+                               { BuildPhotonGrid(false, pS, rb); });
+                    if (m_nValidV && pV)
+                        tg.run([&]
+                               { BuildPhotonGrid(true, pV, rbV); });
+                    tg.wait();
+                    // Grids that were not rebuilt must read as empty.
+                    if (!(m_nValid && pS))
+                        m_arena.gridS.Clear();
+                    if (!(m_nValidV && pV))
+                        m_arena.gridV.Clear();
+                    Gather(sw, /*accumulate*/ true);
+                    done = end;
+                }
             }
-#endif
+            m_stats.photonsEmitted += double(total);
+
             {
                 SppmTimer t(SPPM_PH_UPDATE);
-                UpdatePhase(pass); // parallel over pixels
-            }
-            {
-                SppmTimer t(SPPM_PH_RESOLVE);
-                ResolveIndirect(dest); // parallel over pixels
+                UpdateAndResolve(dest, pass);
             }
             m_stats.pass = pass + 1;
-        } // passTimer records SPPM_PH_PASS before the summary
+        }
 
         SppmCountHitpoints(m_nValid);
         SppmPassEnd(pass);
     }
 
     // =========================================================================
-    // Eye
+    // Region A
     // =========================================================================
-    void SPPMIntegrator::EyePhase(const Scene &scene, Film &dest, Sampler &sampler,
-                                  uint64_t basis, const SpectrumWavelengthsP &sw)
-    {
-        const int xStart = dest.XStart(), yStart = dest.YStart();
-        const int nx = (int(m_arena.w) + kTile - 1) / kTile;
-        const int ny = (int(m_arena.h) + kTile - 1) / kTile;
-        tbb::parallel_for(
-            tbb::blocked_range<int>(0, nx * ny, 1),
-            [&](const tbb::blocked_range<int> &r)
-            {
-                for (int t = r.begin(); t != r.end(); ++t)
-                {
-                    // Tiles are in film coordinates: offset by the crop
-                    // origin and clamp to the crop extent.
-                    Tile tile;
-                    tile.x0 = xStart + (t % nx) * kTile;
-                    tile.y0 = yStart + (t / nx) * kTile;
-                    tile.x1 =
-                        std::min(tile.x0 + kTile, xStart + int(m_arena.w));
-                    tile.y1 =
-                        std::min(tile.y0 + kTile, yStart + int(m_arena.h));
-                    EyeTile(scene, tile, dest, sampler, basis, sw,
-                            m_eyePixelSampler.get());
-                }
-            });
-    }
-
-    void SPPMIntegrator::EyeTile(const Scene &scene, const Tile &tile, Film &dest,
-                                 Sampler &sampler, uint64_t basis,
-                                 const SpectrumWavelengthsP &sw,
-                                 const PixelSampler *psProto)
+    void SPPMIntegrator::EyeAndPhotons(const Scene &scene, Film &dest,
+                                       Sampler &sampler, uint64_t basis,
+                                       const SpectrumWavelengthsP &sw,
+                                       uint32_t pass, uint32_t photonEnd)
     {
         const Camera &camera = scene.GetCamera();
-
-        // Each tile runs on its own worker and a PixelSampler instance must not
-        // be shared, so clone.
-        std::unique_ptr<PixelSampler> ps =
-            psProto ? psProto->Clone() : nullptr;
-
-        sppm::EyeHooks hooks;
-        hooks.prm = &m_p;
-        hooks.xStart = dest.XStart();
-        hooks.yStart = dest.YStart();
-        hooks.xCount = m_arena.w;
-        hooks.hCount = m_arena.h;
-        hooks.aux = m_arena.aux.data();
-        hooks.gridByPx = m_arena.gridByPx.data();
+        sppm::TileGrid grid;
+        grid.xStart = dest.XStart();
+        grid.yStart = dest.YStart();
+        grid.w = int(m_arena.w);
+        grid.h = int(m_arena.h);
+        grid.tile = kTile;
+        ClaimCounter tileCtr, photonCtr;
+        const uint32_t passSeed =
+            uint32_t(SplitMix64(basis ^ 0xF07015ull) >> 32);
+        const bool vol = m_p.storeVolume && m_ctx.hasMedia;
 
         PathConfig cfg;
         cfg.FULL_MIS = false; // NEE only
@@ -297,427 +353,463 @@ namespace lux2
         cfg.rrEfficiency = true;
         cfg.rrProb = FloatP(0.65f);
 
-        sppm::SppmEyeConsumer cons(m_ctx, cfg, hooks);
-        PathLanes &st = cons.Tail();
-        st.core.alive = MaskP(false);
-        st.prevIsMedium = MaskP(false);
-        st.prevRecvHasN = MaskP(true);
-
-        RetireBuffer retire;
-
-        // One sample per pixel per pass.
-        auto walk = [&](auto &jobs)
-        {
-            // Refill dead lanes.
-            auto refill = [&](int k)
+        RunWorkers(
+            [&](uint32_t wi)
             {
-                const MaskP deadBefore = !st.core.alive;
-                RefillLanes(st, &camera, sampler, jobs, basis, k);
-                st.core.sw = sw;
-                st.core.medium = select(deadBefore && st.core.alive,
-                                        m_camMedium, st.core.medium);
-            };
-            refill(1);
-            while (any(st.core.alive))
-            {
-                const MaskP before = st.core.alive;
-                Event ev =
-                    Advance<Dir::Eye>(m_ctx, st.core, cons, st.core.alive);
-                cons.OnEvent(st.core, ev);
-                cons.OnVertex(
-                    SamplerSource{sampler, st.core.seed, st.core.sampleIdx},
-                    st.core, ev);
-                cons.Survival(st.core);
-                cons.PostVertex(st.core, ev);
+                sppm::WorkerState &ws = m_arena.workers[wi].v;
+                ws.eyeS.Bind(&m_arena.eyeS);
+                ws.eyeV.Bind(&m_arena.eyeV);
+                ws.phS.Bind(&m_arena.phS);
+                if (vol)
+                    ws.phV.Bind(&m_arena.phV);
+                ws.eyeBoxS.Clear();
+                ws.eyeBoxV.Clear();
+                ws.phBoxS.Clear();
+                ws.phBoxV.Clear();
 
-                const MaskP finished = before && !st.core.alive;
-                if (any(finished))
                 {
-                    retire.Push({st.x, st.y, st.alpha, st.camWeight, st.L,
-                                 st.core.sw.w},
-                                finished);
-                    retire.Flush(dest, false);
-                }
-                refill(2);
-            }
-        };
+                    // A PixelSampler clone.
+                    std::unique_ptr<PixelSampler> ps =
+                        m_eyePixelSampler ? m_eyePixelSampler->Clone()
+                                          : nullptr;
+                    sppm::EyeHooks hooks;
+                    hooks.prm = &m_p;
+                    hooks.xStart = dest.XStart();
+                    hooks.yStart = dest.YStart();
+                    hooks.xCount = m_arena.w;
+                    hooks.hCount = m_arena.h;
+                    hooks.poolS = &m_arena.eyeS;
+                    hooks.poolV = &m_arena.eyeV;
+                    hooks.logS = &ws.eyeS;
+                    hooks.logV = &ws.eyeV;
+                    hooks.boxS = &ws.eyeBoxS;
+                    hooks.boxV = &ws.eyeBoxV;
+#ifdef LUX2_SPPM_DEBUG
+                    SppmDiagLocal dl;
+                    hooks.diag = m_diagStore ? &dl : nullptr;
+                    hooks.diagThreshold = m_p.diagThreshold;
+                    hooks.pass = pass;
+#endif
+                    sppm::SppmEyeConsumer cons(m_ctx, cfg, hooks);
+                    PathLanes &st = cons.Tail();
+                    st.core.alive = MaskP(false);
+                    st.prevIsMedium = MaskP(false);
+                    st.prevRecvHasN = MaskP(true);
+                    RetireBuffer retire;
 
-        if (ps)
-        {
-            PixelSamplerCursor jobs(ps.get(), tile, 1u);
-            walk(jobs);
-        }
-        else
-        {
-            JobCursor jobs(tile, 1u);
-            walk(jobs);
-        }
-        retire.Flush(dest, true);
-    }
-
-    // =========================================================================
-    // Compaction and radius reduction
-    // =========================================================================
-    void SPPMIntegrator::CompactAndInitRadius(uint32_t /*pass*/)
-    {
-        const size_t P = m_arena.pixels;
-        const uint32_t nChunks =
-            uint32_t((P + kGrainData - 1) / kGrainData);
-        // Counts split by hitpoint kind.
-        std::vector<uint32_t> chunkS(nChunks + 1u, 0u),
-            chunkV(nChunks + 1u, 0u);
-        const uint32_t *g = m_arena.gridByPx.data();
-
-        tbb::parallel_for(0u, nChunks, [&](uint32_t c)
-                          {
-            const size_t a = size_t(c) * kGrainData;
-            const size_t b = std::min(P, a + kGrainData);
-            uint32_t ns = 0, nv = 0;
-            for (size_t i = a; i < b; ++i)
-            {
-                const uint32_t id = g[i * 8u + sppm::GW_ID];
-                if (id == sppm::INVALID_HP)
-                    continue;
-                (id & sppm::HP_VOLUME_BIT ? nv : ns)++;
-            }
-            chunkS[c] = ns;
-            chunkV[c] = nv; });
-
-        // Exclusive scans over the chunk counts.
-        uint32_t runS = 0, runV = 0;
-        for (uint32_t c = 0; c < nChunks; ++c)
-        {
-            const uint32_t ns = chunkS[c], nv = chunkV[c];
-            chunkS[c] = runS;
-            chunkV[c] = runV;
-            runS += ns;
-            runV += nv;
-        }
-        m_nValid = runS;
-        m_nValidV = runV;
-
-        // Bounding box of hitpoints.
-        auto bbox = [&](bool volume)
-        {
-            struct BB
-            {
-                float lo[3], hi[3];
-            };
-            const BB id{{1e30f, 1e30f, 1e30f}, {-1e30f, -1e30f, -1e30f}};
-            return tbb::parallel_reduce(
-                tbb::blocked_range<size_t>(0, P, kGrainScan), id,
-                [&](const tbb::blocked_range<size_t> &r, BB acc)
-                {
-                    for (size_t i = r.begin(); i != r.end(); ++i)
+                    // Lanes persist across tiles, so the cursor claims the next
+                    // tile from the global counter.
+                    sppm::TileJobCursorT<PixelSampler> jobs(grid, tileCtr,
+                                                            ps.get());
+                    auto refill = [&](int k)
                     {
-                        const uint32_t id = g[i * 8u + sppm::GW_ID];
-                        if (id == sppm::INVALID_HP ||
-                            bool(id & sppm::HP_VOLUME_BIT) != volume)
-                            continue;
-                        for (int k = 0; k < 3; ++k)
+                        const MaskP deadBefore = !st.core.alive;
+                        RefillLanes(st, &camera, sampler, jobs, basis, k);
+                        st.core.sw = sw;
+                        const MaskP fresh = deadBefore && st.core.alive;
+                        st.core.medium =
+                            select(fresh, m_camMedium, st.core.medium);
+                        cons.ResetClaims(fresh);
+                    };
+                    refill(1);
+                    while (any(st.core.alive))
+                    {
+                        const MaskP before = st.core.alive;
+                        Event ev = Advance<Dir::Eye>(m_ctx, st.core, cons,
+                                                     st.core.alive);
+                        cons.OnEvent(st.core, ev);
+                        cons.OnVertex(SamplerSource{sampler, st.core.seed,
+                                                    st.core.sampleIdx},
+                                      st.core, ev);
+                        cons.Survival(st.core);
+                        cons.PostVertex(st.core, ev);
+
+                        const MaskP finished = before && !st.core.alive;
+                        if (any(finished))
                         {
-                            const float v =
-                                std::bit_cast<float>(g[i * 8u + k]);
-                            acc.lo[k] = std::min(acc.lo[k], v);
-                            acc.hi[k] = std::max(acc.hi[k], v);
+                            retire.Push({st.x, st.y, st.alpha, st.camWeight,
+                                         st.L, st.core.sw.w},
+                                        finished);
+                            retire.Flush(dest, false);
                         }
+                        refill(2);
                     }
-                    return acc;
-                },
-                [](BB a, const BB &b)
-                {
-                    for (int k = 0; k < 3; ++k)
-                    {
-                        a.lo[k] = std::min(a.lo[k], b.lo[k]);
-                        a.hi[k] = std::max(a.hi[k], b.hi[k]);
-                    }
-                    return a;
-                });
-        };
-
-        // Initial surface radius (2D disk spacing ~ ext / sqrt(N)).
-        if (!m_radiusSeeded && runS > 0)
-        {
-            const auto bb = bbox(false);
-            const float ext = ((bb.hi[0] - bb.lo[0]) + (bb.hi[1] - bb.lo[1]) +
-                               (bb.hi[2] - bb.lo[2])) /
-                              3.f;
-            float R0 = m_p.startRadiusScale * ext / std::sqrt(float(runS)) * 2.f;
-            if (!(R0 > EPS_RAY) || !std::isfinite(R0))
-                R0 = EPS_RAY;
-            std::fill(m_arena.R2.begin(), m_arena.R2.end(), R0 * R0);
-            m_radiusSeeded = true;
-        }
-
-        // Initial volume radius (3D ball spacing ~ ext / cbrt(N)).
-        if (!m_radiusSeededV && runV > 0)
-        {
-            const auto bb = bbox(true);
-            const float ext = ((bb.hi[0] - bb.lo[0]) + (bb.hi[1] - bb.lo[1]) +
-                               (bb.hi[2] - bb.lo[2])) /
-                              3.f;
-            float R0v = m_p.startRadiusVolume > 0.f
-                            ? m_p.startRadiusVolume
-                            : m_p.startRadiusScale * ext /
-                                      std::cbrt(float(runV)) * 2.f;
-            if (!(R0v > EPS_RAY) || !std::isfinite(R0v))
-                R0v = EPS_RAY;
-            std::fill(m_arena.R2V.begin(), m_arena.R2V.end(), R0v * R0v);
-            m_radiusSeededV = true;
-        }
-
-        // Copy valid records.
-        const float *R2 = m_arena.R2.data();
-        const float *R2V = m_arena.R2V.data();
-        uint32_t *outS = m_arena.gridRecs.data();
-        uint32_t *outV = m_arena.gridRecsV.data();
-        tbb::parallel_for(0u, nChunks, [&](uint32_t c)
-                          {
-            const size_t a = size_t(c) * kGrainData;
-            const size_t b = std::min(P, a + kGrainData);
-            size_t oS = chunkS[c], oV = chunkV[c];
-            for (size_t i = a; i < b; ++i)
-            {
-                const uint32_t id = g[i * 8u + sppm::GW_ID];
-                if (id == sppm::INVALID_HP)
-                    continue;
-                if (id & sppm::HP_VOLUME_BIT)
-                {
-                    std::memcpy(outV + oV * 8u, g + i * 8u,
-                                8u * sizeof(uint32_t));
-                    outV[oV * 8u + sppm::GW_R] =
-                        std::bit_cast<uint32_t>(std::sqrt(R2V[i]));
-                    outV[oV * 8u + sppm::GW_ID] = id & ~sppm::HP_VOLUME_BIT;
-                    m_arena.seenV[i] = 1;
-                    ++oV;
+                    retire.Flush(dest, true);
+#ifdef LUX2_SPPM_DEBUG
+                    if (m_diagStore)
+                        SppmMergeTile(*m_diagStore, dl);
+#endif
                 }
-                else
+
+                if (photonEnd)
                 {
-                    std::memcpy(outS + oS * 8u, g + i * 8u,
-                                8u * sizeof(uint32_t));
-                    outS[oS * 8u + sppm::GW_R] =
-                        std::bit_cast<uint32_t>(std::sqrt(R2[i]));
-                    m_arena.seen[i] = 1;
-                    ++oS;
+                    sppm::BlockCursor cur(0u, photonEnd, kPhotonClaim,
+                                          photonCtr);
+                    TracePhotons(ws, sw, passSeed, cur);
                 }
-            } });
+
+                ws.eyeS.Close();
+                ws.eyeV.Close();
+                ws.phS.Close();
+                ws.phV.Close();
+                ws.eyeBoxS.Reduce(ws.rEyeS.lo, ws.rEyeS.hi);
+                ws.eyeBoxV.Reduce(ws.rEyeV.lo, ws.rEyeV.hi);
+                ws.phBoxS.Reduce(ws.rPhS.lo, ws.rPhS.hi);
+                ws.phBoxV.Reduce(ws.rPhV.lo, ws.rPhV.hi);
+            });
     }
 
-    void SPPMIntegrator::BuildGrid()
+    void SPPMIntegrator::PhotonRound(uint32_t /*pass*/, uint64_t basis,
+                                     const SpectrumWavelengthsP &sw,
+                                     uint32_t begin, uint32_t end)
     {
-        // Max radius over a compacted record array (radius in GW_R).
-        auto maxRadius = [](const uint32_t *recs, uint32_t n)
-        {
-            return tbb::parallel_reduce(
-                tbb::blocked_range<uint32_t>(0, n, kGrainScan), 0.f,
-                [&](const tbb::blocked_range<uint32_t> &r, float acc)
-                {
-                    for (uint32_t i = r.begin(); i != r.end(); ++i)
-                        acc = std::max(
-                            acc,
-                            std::bit_cast<float>(recs[i * 8u + sppm::GW_R]));
-                    return acc;
-                },
-                [](float a, float b)
-                { return std::max(a, b); });
-        };
-
-        // Surface grid. Cell = 2 * current max radius every sphere spans
-        // <= 2 cells/axis.
-        if (m_nValid == 0)
-            m_grid.BuildSpheres(nullptr, 0, 1.f, sppm::GW_R, sppm::GW_ID,
-                                false);
-        else
-        {
-            const uint32_t *recs = m_arena.gridRecs.data();
-            const float maxR = maxRadius(recs, m_nValid);
-            m_grid.BuildSpheres(recs, m_nValid, 2.f * maxR, sppm::GW_R,
-                                sppm::GW_ID, m_p.planeTol > 0.f, sppm::GW_NG);
-        }
-
-        // Volume grid: plain ball records, no plane test.
-        if (m_nValidV == 0)
-            m_gridV.BuildSpheres(nullptr, 0, 1.f, sppm::GW_R, sppm::GW_ID,
-                                 false);
-        else
-        {
-            const uint32_t *recsV = m_arena.gridRecsV.data();
-            const float maxRv = maxRadius(recsV, m_nValidV);
-            m_gridV.BuildSpheres(recsV, m_nValidV, 2.f * maxRv, sppm::GW_R,
-                                 sppm::GW_ID, /*plane*/ false);
-        }
-    }
-
-    // Photons
-    void SPPMIntegrator::PhotonPhase(Sampler &sampler, uint32_t pass,
-                                     uint64_t basis,
-                                     const SpectrumWavelengthsP &sw)
-    {
-        const size_t P = m_arena.pixels;
-        tbb::parallel_for(tbb::blocked_range<size_t>(0, P, kGrainScan),
-                          [&](const tbb::blocked_range<size_t> &r)
-                          {
-                              for (size_t i = r.begin(); i != r.end(); ++i)
-                              {
-                                  m_arena.dep[i] = sppm::DepRec{};
-                                  m_arena.depV[i] = sppm::DepRec{};
-                              }
-                          });
-        if ((m_grid.Empty() && m_gridV.Empty()) || !m_ctx.nLights)
-            return;
-
-        const uint32_t total = m_p.photonsPerPass;
-        // Photon index.
+        ClaimCounter ctr;
         const uint32_t passSeed =
             uint32_t(SplitMix64(basis ^ 0xF07015ull) >> 32);
-
-#ifdef LUX2_SPPM_DEBUG
-        const unsigned long long phaseWallT0 = SppmRdtsc();
-#endif
-        tbb::parallel_for(
-            tbb::blocked_range<uint32_t>(0u, total, kPhotonBatch),
-            [&](const tbb::blocked_range<uint32_t> &range)
+        const bool vol = m_p.storeVolume && m_ctx.hasMedia;
+        RunWorkers(
+            [&](uint32_t wi)
             {
-                const uint32_t first = range.begin();
-                const uint32_t last = range.end();
-#ifdef LUX2_SPPM_DEBUG
-                // Worker lambda cycles.
-                const unsigned long long chunkT0 = SppmRdtsc();
-#endif
-
-                sppm::PhotonHooks hooks;
-                hooks.prm = &m_p;
-                hooks.grid = &m_grid;
-                hooks.aux = m_arena.aux.data();
-                hooks.dep = m_arena.dep.data();
-                hooks.gridV = m_gridV.Empty() ? nullptr : &m_gridV;
-                hooks.depV = m_arena.depV.data();
-                hooks.passSeed = passSeed;
-                hooks.table = m_ctx.table;
-
-                sppm::PhotonConsumer cons(m_ctx, hooks, sw);
-                sppm::PhotonLanes &st = cons.Tail();
-                uint32_t next = first;
-
-                auto refill = [&]()
-                {
-                    alignas(64) uint32_t idx[PACKET_WIDTH],
-                        take[PACKET_WIDTH];
-                    const MaskP dead = !st.core.alive;
-                    alignas(64) float deadF[PACKET_WIDTH];
-                    enoki::store_unaligned(
-                        deadF, select(dead, FloatP(1.f), FloatP(0.f)));
-                    bool any_ = false;
-                    for (size_t i = 0; i < PACKET_WIDTH; ++i)
-                    {
-                        take[i] = 0;
-                        idx[i] = 0;
-                        if (deadF[i] > 0.f && next < last)
-                        {
-                            idx[i] = next++;
-                            take[i] = 1;
-                            any_ = true;
-                        }
-                    }
-                    if (!any_)
-                        return;
-                    const MaskP fill =
-                        neq(enoki::load_unaligned<UInt32P>(take), UInt32P(0u));
-                    cons.Spawn(fill, enoki::load_unaligned<UInt32P>(idx),
-                               sampler);
-                };
-
-                for (;;)
-                {
-                    if (enoki::count(!st.core.alive) >= 2 ||
-                        !any(st.core.alive))
-                        refill();
-                    if (!any(st.core.alive))
-                    {
-                        if (next >= last)
-                            break;
-                        continue;
-                    }
-                    Event ev;
-                    {
-                        SppmPhotonTimer tt(&PhotonStats::trace);
-                        ev = Advance<Dir::Light>(m_ctx, st.core, cons,
-                                                 st.core.alive);
-                    }
-                    cons.OnEvent(st.core, ev);
-                    cons.OnVertex(
-                        SamplerSource{sampler, st.core.seed, st.core.sampleIdx},
-                        st.core, ev);
-                    cons.Survival(st.core);
-                    cons.PostVertex(st.core, ev);
-                }
-                {
-                    // Shade the last partial packet of this chunk.
-                    SppmPhotonTimer dt(&PhotonStats::deposit);
-                    cons.FlushDeposits();
-                }
-#ifdef LUX2_SPPM_DEBUG
-                SppmPhotonStats().chunk +=
-                    uint64_t(SppmRdtsc() - chunkT0);
-                SppmPhotonFlush();
-#endif
-            },
-            tbb::simple_partitioner{});
-#ifdef LUX2_SPPM_DEBUG
-        SppmPhotonPhaseWall(SppmRdtsc() - phaseWallT0,
-                            uint32_t(tbb::this_task_arena::max_concurrency()));
-#endif
+                sppm::WorkerState &ws = m_arena.workers[wi].v;
+                ws.phS.Bind(&m_arena.phS);
+                if (vol)
+                    ws.phV.Bind(&m_arena.phV);
+                ws.phBoxS.Clear();
+                ws.phBoxV.Clear();
+                sppm::BlockCursor cur(begin, end, kPhotonClaim, ctr);
+                TracePhotons(ws, sw, passSeed, cur);
+                ws.phS.Close();
+                ws.phV.Close();
+                ws.phBoxS.Reduce(ws.rPhS.lo, ws.rPhS.hi);
+                ws.phBoxV.Reduce(ws.rPhV.lo, ws.rPhV.hi);
+            });
     }
 
-    // Update.
-    void SPPMIntegrator::UpdatePhase(uint32_t pass)
+    // One worker's photons. Partial packets are only the last ones.
+    void SPPMIntegrator::TracePhotons(sppm::WorkerState &ws,
+                                      const SpectrumWavelengthsP &sw,
+                                      uint32_t passSeed,
+                                      sppm::BlockCursor &cur)
     {
-        const size_t P = m_arena.pixels;
+        Sampler &sampler = *m_photonSampler;
+        sppm::PhotonHooks hooks;
+        hooks.prm = &m_p;
+        hooks.poolS = &m_arena.phS;
+        hooks.logS = &ws.phS;
+        hooks.boxS = &ws.phBoxS;
+        if (m_p.storeVolume && m_ctx.hasMedia)
+        {
+            hooks.poolV = &m_arena.phV;
+            hooks.logV = &ws.phV;
+            hooks.boxV = &ws.phBoxV;
+        }
+        hooks.passSeed = passSeed;
+
+        sppm::PhotonConsumer cons(m_ctx, hooks, sw);
+        sppm::PhotonLanes &st = cons.Tail();
+        bool exhausted = false;
+
+        auto refill = [&]()
+        {
+            if (exhausted)
+                return;
+            alignas(64) uint32_t idx[PACKET_WIDTH], take[PACKET_WIDTH];
+            const MaskP dead = !st.core.alive;
+            alignas(64) float deadF[PACKET_WIDTH];
+            enoki::store_unaligned(deadF,
+                                   select(dead, FloatP(1.f), FloatP(0.f)));
+            bool any_ = false;
+            for (size_t i = 0; i < PACKET_WIDTH; ++i)
+            {
+                take[i] = 0;
+                idx[i] = 0;
+                if (deadF[i] > 0.f && !exhausted)
+                {
+                    uint32_t n;
+                    if (cur.Next(&n))
+                    {
+                        idx[i] = n;
+                        take[i] = 1;
+                        any_ = true;
+                    }
+                    else
+                        exhausted = true;
+                }
+            }
+            if (!any_)
+                return;
+            const MaskP fill =
+                neq(enoki::load_unaligned<UInt32P>(take), UInt32P(0u));
+            cons.Spawn(fill, enoki::load_unaligned<UInt32P>(idx), sampler);
+        };
+
+        for (;;)
+        {
+            if (enoki::count(!st.core.alive) >= 2 || !any(st.core.alive))
+                refill();
+            if (!any(st.core.alive))
+            {
+                if (exhausted)
+                    break;
+                continue;
+            }
+            Event ev = Advance<Dir::Light>(m_ctx, st.core, cons, st.core.alive);
+            cons.OnEvent(st.core, ev);
+            cons.OnVertex(
+                SamplerSource{sampler, st.core.seed, st.core.sampleIdx},
+                st.core, ev);
+            cons.Survival(st.core);
+            cons.PostVertex(st.core, ev);
+        }
+    }
+
+    // =========================================================================
+    // Radii, hit sets, grids
+    // =========================================================================
+    void SPPMIntegrator::SeedRadii(const sppm::Box &boxS, const sppm::Box &boxV,
+                                   uint64_t nS, uint64_t nV)
+    {
+        auto ext3 = [](const sppm::Box &b)
+        {
+            return ((b.hi[0] - b.lo[0]) + (b.hi[1] - b.lo[1]) +
+                    (b.hi[2] - b.lo[2])) /
+                   3.f;
+        };
+        sppm::PixelState *px = m_arena.px.data();
+        // Initial surface radius (2D disk spacing ~ ext / sqrt(N)).
+        if (!m_radiusSeeded && nS > 0)
+        {
+            float R0 = m_p.startRadiusScale * ext3(boxS) /
+                       std::sqrt(float(nS)) * 2.f;
+            if (!(R0 > EPS_RAY) || !std::isfinite(R0))
+                R0 = EPS_RAY;
+            const float r2 = R0 * R0;
+            ParallelChunks(m_arena.pixels, 1u << 14,
+                           [&](uint32_t, uint64_t b, uint64_t e)
+                           {
+                               for (uint64_t i = b; i != e; ++i)
+                                   px[i].R2 = r2;
+                           });
+            m_arena.boundR2S = r2;
+            m_radiusSeeded = true;
+        }
+        // Initial volume radius (3D ball spacing ~ ext / cbrt(N)).
+        if (!m_radiusSeededV && nV > 0)
+        {
+            float R0v = m_p.startRadiusVolume > 0.f
+                            ? m_p.startRadiusVolume
+                            : m_p.startRadiusScale * ext3(boxV) /
+                                  std::cbrt(float(nV)) * 2.f;
+            if (!(R0v > EPS_RAY) || !std::isfinite(R0v))
+                R0v = EPS_RAY;
+            const float r2 = R0v * R0v;
+            ParallelChunks(m_arena.pixels, 1u << 14,
+                           [&](uint32_t, uint64_t b, uint64_t e)
+                           {
+                               for (uint64_t i = b; i != e; ++i)
+                                   px[i].R2V = r2;
+                           });
+            m_arena.boundR2V = r2;
+            m_radiusSeededV = true;
+        }
+    }
+
+    void SPPMIntegrator::BuildHitSet(bool vol, uint64_t n,
+                                     const sppm::Box &box)
+    {
+        const sppm::PixelState *px = m_arena.px.data();
+        sppm::HitSet::BuildArgs a;
+        a.pool = vol ? &m_arena.eyeV : &m_arena.eyeS;
+        a.count = n;
+        a.box = box;
+        if (!vol)
+        {
+            a.ngWord = int(wf::HpTag::ng::Word);
+            a.wantNormals = m_p.planeTol > 0.f;
+            m_arena.hitS.Build(a, m_arena.slotS.data(),
+                               [px](uint32_t p)
+                               { return px[p].R2; });
+        }
+        else
+            m_arena.hitV.Build(a, m_arena.slotV.data(),
+                               [px](uint32_t p)
+                               { return px[p].R2V; });
+    }
+
+    void SPPMIntegrator::BuildPhotonGrid(bool vol, uint64_t n,
+                                         const sppm::Box &box)
+    {
+        PointGrid::BuildInput in;
+        in.pool = vol ? &m_arena.phV : &m_arena.phS;
+        in.count = n;
+        for (int k = 0; k < 3; ++k)
+        {
+            in.lo[k] = box.lo[k];
+            in.hi[k] = box.hi[k];
+        }
+        const float b2 = vol ? m_arena.boundR2V : m_arena.boundR2S;
+        in.cellRadius = std::max(std::sqrt(b2), float(EPS_RAY));
+        in.pad = in.cellRadius;
+        (vol ? m_arena.gridV : m_arena.gridS).Build(in);
+    }
+
+    // =========================================================================
+    // Gather
+    // =========================================================================
+    void SPPMIntegrator::Gather(const SpectrumWavelengthsP &sw, bool accumulate)
+    {
+        sppm::SurfacePolicy sp;
+        sppm::VolumePolicy vp;
+        const XYZColorP cie = SWCToXYZ(SWCSpectrumP(1.f), sw);
+        for (sppm::PolicyBase *pb :
+             {static_cast<sppm::PolicyBase *>(&sp),
+              static_cast<sppm::PolicyBase *>(&vp)})
+        {
+            pb->sw = sw;
+            pb->cieX = cie[0];
+            pb->cieY = cie[1];
+            pb->cieZ = cie[2];
+            pb->bsdfTable = m_ctx.table;
+            pb->mediumTable = m_ctx.mediumTable;
+            pb->storeGlossy = m_p.storeGlossy;
+        }
+
+        sppm::HitSet &hS = m_arena.hitS, &hV = m_arena.hitV;
+        const bool haveS = m_nValid > 0 && hS.Size() > 0;
+        const bool haveV = m_nValidV > 0 && hV.Size() > 0;
+        const bool runS = haveS && !m_arena.gridS.Empty();
+        const bool runV = haveV && !m_arena.gridV.Empty();
+
+        // No photons for a kind, but its accumulators must still read zero.
+        auto zero = [&](sppm::HitSet &h)
+        {
+            sppm::DepRec *acc = h.Acc();
+            ParallelChunks(h.Size(), 1u << 14,
+                           [&](uint32_t, uint64_t b, uint64_t e)
+                           {
+                               for (uint64_t i = b; i != e; ++i)
+                                   acc[i] = sppm::DepRec{0.f, 0.f, 0.f, 0u};
+                           });
+        };
+        if (!accumulate)
+        {
+            if (haveS && !runS)
+                zero(hS);
+            if (haveV && !runV)
+                zero(hV);
+        }
+
+        typename sppm::GatherKernel<sppm::SurfacePolicy>::Config cS;
+        cS.grid = &m_arena.gridS;
+        cS.hits = &hS;
+        cS.policy = &sp;
+        cS.planeTol = m_p.planeTol;
+        cS.accumulate = accumulate;
+        typename sppm::GatherKernel<sppm::VolumePolicy>::Config cV;
+        cV.grid = &m_arena.gridV;
+        cV.hits = &hV;
+        cV.policy = &vp;
+        cV.planeTol = 0.f;
+        cV.accumulate = accumulate;
+        const sppm::GatherKernel<sppm::SurfacePolicy> kS(cS);
+        const sppm::GatherKernel<sppm::VolumePolicy> kV(cV);
+
+        const uint64_t nbS = runS ? hS.Blocks() : 0u;
+        const uint64_t nbV = runV ? hV.Blocks() : 0u;
+        const uint64_t nb = nbS + nbV;
+        if (!nb)
+            return;
+        // A block's cost depends on photon density, so keep the claim
+        // short enough that the last one is a few microseconds.
+        const uint64_t grain = std::clamp<uint64_t>(
+            nb / (uint64_t(WorkerCount()) * 64u), 1u, 8u);
+        ParallelDynamic(nb, grain,
+                        [&](uint32_t, uint64_t b, uint64_t e)
+                        {
+                            if (b < nbS)
+                                kS.Run(uint32_t(b), uint32_t(std::min(e, nbS)));
+                            if (e > nbS)
+                                kV.Run(uint32_t(std::max(b, nbS) - nbS),
+                                       uint32_t(e - nbS));
+#ifdef LUX2_SPPM_DEBUG
+                            SppmPhotonFlush();
+#endif
+                        });
+    }
+
+    // =========================================================================
+    // Update + resolve
+    // =========================================================================
+    void SPPMIntegrator::UpdateAndResolve(Film &dest, uint32_t pass)
+    {
         const double alpha = m_p.alpha;
         const bool proba = m_p.useProba;
-        // Proba.
-        const double gProba =
-            (double(pass) + alpha) / double(pass + 1u);
+        const double gProba = (double(pass) + alpha) / double(pass + 1u);
+        const double Ne = std::max(m_stats.photonsEmitted, 1.0);
 
-        tbb::parallel_for(
-            tbb::blocked_range<size_t>(0, P, kGrainUpdate),
-            [&](const tbb::blocked_range<size_t> &r)
+        sppm::PixelState *px = m_arena.px.data();
+        float *indirect = m_arena.indirect.data();
+        uint32_t *slotS = m_arena.slotS.data(), *slotV = m_arena.slotV.data();
+        const sppm::DepRec *accS = m_arena.hitS.Size() ? m_arena.hitS.Acc() : nullptr;
+        const sppm::DepRec *accV = m_arena.hitV.Size() ? m_arena.hitV.Acc() : nullptr;
+        for (uint32_t w = 0; w < m_arena.nWorkers; ++w)
+        {
+            m_arena.workers[w].v.maxR2S = m_arena.workers[w].v.maxR2V = 0.f;
+            m_arena.workers[w].v.deposited = 0;
+        }
+#ifdef LUX2_SPPM_DEBUG
+        SppmDiagStore *ds = m_diagStore.get();
+        const float thr = m_p.diagThreshold;
+        const uint32_t diagPass = m_stats.pass;
+        const uint32_t w0 = m_arena.w;
+#endif
+
+        ParallelChunks(
+            m_arena.pixels, kGrainUpdate,
+            [&](uint32_t wi, uint64_t b, uint64_t e)
             {
-                for (size_t i = r.begin(); i != r.end(); ++i)
+                sppm::WorkerState &ws = m_arena.workers[wi].v;
+                float mxS = ws.maxR2S, mxV = ws.maxR2V;
+                uint64_t dep = ws.deposited;
+                for (uint64_t i = b; i != e; ++i)
                 {
-                    const double M = double(m_arena.dep[i].c);
-                    const double Np = m_arena.N[i];
+                    sppm::PixelState &p = px[i];
+                    // This pass's accumulators slot maps are consumed
+                    // here so the next pass starts clean.
+                    sppm::DepRec d{0.f, 0.f, 0.f, 0u}, dv = d;
+                    if (slotS[i] != sppm::INVALID_HP)
+                    {
+                        d = accS[slotS[i]];
+                        slotS[i] = sppm::INVALID_HP;
+                        p.seen = 1;
+                    }
+                    if (slotV[i] != sppm::INVALID_HP)
+                    {
+                        dv = accV[slotV[i]];
+                        slotV[i] = sppm::INVALID_HP;
+                        p.seenV = 1;
+                    }
+                    dep += d.c;
+
+                    // Surface update (Legacy proba).
+                    const double M = double(d.c);
+                    const double Np = p.N;
                     double g = 1.0;
                     if (proba)
-                    {
-                        // Shrink every pixel each pass.
                         g = gProba;
-                    }
                     else if (M > 0.0)
-                    {
-                        // Lux non-proba where g = alpha*(P+M)/(alpha*P + M).
                         g = alpha * (Np + M) / (alpha * Np + M);
-                    }
                     if (g <= 0.0 || !std::isfinite(g))
                         g = 1.0;
+                    p.R2 *= float(g);
+                    p.tau[0] = float((double(p.tau[0]) + double(d.x)) * g);
+                    p.tau[1] = float((double(p.tau[1]) + double(d.y)) * g);
+                    p.tau[2] = float((double(p.tau[2]) + double(d.z)) * g);
+                    p.N = Np + M;
 
-                    m_arena.R2[i] *= float(g);
-                    const double gx = g, gy = g, gz = g;
-                    m_arena.tauX[i] = float((double(m_arena.tauX[i]) +
-                                             double(m_arena.dep[i].x)) *
-                                            gx);
-                    m_arena.tauY[i] = float((double(m_arena.tauY[i]) +
-                                             double(m_arena.dep[i].y)) *
-                                            gy);
-                    m_arena.tauZ[i] = float((double(m_arena.tauZ[i]) +
-                                             double(m_arena.dep[i].z)) *
-                                            gz);
-                    // Lux photonCount += accumPhotonCount (raw, not g*M).
-                    m_arena.N[i] = Np + M;
-
-                    // R^3 *= g R^2 *= g^(2/3); tau *= g unchanged.
-                    const double Mv = double(m_arena.depV[i].c);
-                    const double Npv = m_arena.NV[i];
+                    // Volume update.
+                    const double Mv = double(dv.c);
+                    const double Npv = p.NV;
                     double gv = 1.0;
                     if (proba)
                         gv = gProba;
@@ -725,65 +817,83 @@ namespace lux2
                         gv = alpha * (Npv + Mv) / (alpha * Npv + Mv);
                     if (gv <= 0.0 || !std::isfinite(gv))
                         gv = 1.0;
-                    m_arena.R2V[i] *= float(std::pow(gv, 2.0 / 3.0));
-                    m_arena.tauVX[i] = float((double(m_arena.tauVX[i]) +
-                                              double(m_arena.depV[i].x)) *
-                                             gv);
-                    m_arena.tauVY[i] = float((double(m_arena.tauVY[i]) +
-                                              double(m_arena.depV[i].y)) *
-                                             gv);
-                    m_arena.tauVZ[i] = float((double(m_arena.tauVZ[i]) +
-                                              double(m_arena.depV[i].z)) *
-                                             gv);
-                    m_arena.NV[i] = Npv + Mv;
-                }
-            });
-    }
+                    p.R2V *= float(std::pow(gv, 2.0 / 3.0));
+                    p.tauV[0] =
+                        float((double(p.tauV[0]) + double(dv.x)) * gv);
+                    p.tauV[1] =
+                        float((double(p.tauV[1]) + double(dv.y)) * gv);
+                    p.tauV[2] =
+                        float((double(p.tauV[2]) + double(dv.z)) * gv);
+                    p.NV = Npv + Mv;
 
-    // L_indirect(pixel) = tau / (pi R^2 Ne).
-    void SPPMIntegrator::ResolveIndirect(Film &dest)
-    {
-        const double Ne = std::max(m_stats.photonsEmitted, 1.0);
-        const size_t P = m_arena.pixels;
-        tbb::parallel_for(
-            tbb::blocked_range<size_t>(0, P, kGrainScan),
-            [&](const tbb::blocked_range<size_t> &r)
-            {
-                for (size_t i = r.begin(); i != r.end(); ++i)
-                {
-                    // Surface: tau / (pi R^2 Ne). Volume:
-                    // tauV / ((4/3) pi R^3 Ne), with R^3 = (R^2)^1.5.
+                    mxS = std::max(mxS, p.R2);
+                    mxV = std::max(mxV, p.R2V);
+
+                    // Resolve for L = tau / (pi R^2 Ne), tauV / (4/3 pi R^3 Ne).
                     double x = 0.0, y = 0.0, z = 0.0;
-                    if (m_arena.seen[i])
+                    if (p.seen)
                     {
-                        const double R2 = m_arena.R2[i];
+                        const double R2 = p.R2;
                         if (R2 > 0.0)
                         {
                             const double inv = 1.0 / (double(PI) * R2 * Ne);
-                            x += m_arena.tauX[i] * inv;
-                            y += m_arena.tauY[i] * inv;
-                            z += m_arena.tauZ[i] * inv;
+                            x += p.tau[0] * inv;
+                            y += p.tau[1] * inv;
+                            z += p.tau[2] * inv;
+#ifdef LUX2_SPPM_DEBUG
+                            SppmRecordResolve(ds, thr, diagPass,
+                                              uint32_t(i % w0),
+                                              uint32_t(i / w0),
+                                              float(p.tau[1] * inv), p.tau[1],
+                                              p.R2, Ne, d.c, false);
+#endif
                         }
                     }
-                    if (m_arena.seenV[i])
+                    if (p.seenV)
                     {
-                        const double R2V = m_arena.R2V[i];
+                        const double R2V = p.R2V;
                         if (R2V > 0.0)
                         {
                             const double R3 = std::pow(R2V, 1.5);
                             const double inv =
                                 1.0 / ((4.0 / 3.0) * double(PI) * R3 * Ne);
-                            x += m_arena.tauVX[i] * inv;
-                            y += m_arena.tauVY[i] * inv;
-                            z += m_arena.tauVZ[i] * inv;
+                            x += p.tauV[0] * inv;
+                            y += p.tauV[1] * inv;
+                            z += p.tauV[2] * inv;
+#ifdef LUX2_SPPM_DEBUG
+                            SppmRecordResolve(ds, thr, diagPass,
+                                              uint32_t(i % w0),
+                                              uint32_t(i / w0),
+                                              float(p.tauV[1] * inv),
+                                              p.tauV[1], p.R2V, Ne, dv.c, true);
+#endif
                         }
                     }
-                    m_arena.indirect[i * 3 + 0] = float(x);
-                    m_arena.indirect[i * 3 + 1] = float(y);
-                    m_arena.indirect[i * 3 + 2] = float(z);
+                    indirect[i * 3 + 0] = float(x);
+                    indirect[i * 3 + 1] = float(y);
+                    indirect[i * 3 + 2] = float(z);
                 }
+                ws.maxR2S = mxS;
+                ws.maxR2V = mxV;
+                ws.deposited = dep;
             });
-        dest.SetIndirectXYZ(m_arena.indirect.data());
+
+        float bS = 0.f, bV = 0.f;
+        uint64_t deposited = 0;
+        for (uint32_t w = 0; w < m_arena.nWorkers; ++w)
+        {
+            bS = std::max(bS, m_arena.workers[w].v.maxR2S);
+            bV = std::max(bV, m_arena.workers[w].v.maxR2V);
+            deposited += m_arena.workers[w].v.deposited;
+        }
+        m_arena.boundR2S = bS;
+        m_arena.boundR2V = bV;
+#ifdef LUX2_SPPM_DEBUG
+        SppmCountPhotons(m_p.photonsPerPass, deposited);
+#else
+        (void)deposited;
+#endif
+        dest.SetIndirectXYZ(indirect);
     }
 
     // Create!
@@ -816,6 +926,10 @@ namespace lux2
         p.startRadiusVolume = ps.FindOneFloat("startradiusvolume", 0.f);
         p.maxPhotonVolumeDepth =
             std::min(ps.FindOneInt("maxphotonvolumedepth", -1), int(MAX_DEPTH));
+
+        // Firefly diagnosis (requires LUX2_SPPM_DEBUG build).
+        p.diag = ps.FindOneBool("diag", false);
+        p.diagThreshold = ps.FindOneFloat("diagthreshold", 0.f);
 
         // These parameters are ignored, but accepted for compatibility.
         const std::string acc =

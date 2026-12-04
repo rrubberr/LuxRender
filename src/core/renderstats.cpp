@@ -99,8 +99,10 @@ namespace lux2
     // ---------------------------------------------------------------------------
     // RenderStatistics
     // ---------------------------------------------------------------------------
-    RenderStatistics::RenderStatistics(const Film &film, unsigned int threadCount)
-        : Queryable("renderer_statistics"), m_film(film), m_threadCount(threadCount)
+    RenderStatistics::RenderStatistics(const Film &film, unsigned int threadCount,
+                                      bool wholeFrame, double photonsPerPass)
+        : Queryable("renderer_statistics"), m_film(film), m_threadCount(threadCount),
+          m_wholeFrame(wholeFrame), m_photonsPerPass(photonsPerPass)
     {
         AddDoubleAttribute(*this, "elapsedTime", "Elapsed rendering time",
                            [this]
@@ -139,6 +141,22 @@ namespace lux2
         AddIntAttribute(*this, "threadCount", "Number of rendering threads",
                         [this]
                         { return static_cast<int>(ThreadCount()); });
+        // Whole frame (SPPM) derived metrics.
+        AddDoubleAttribute(*this, "passCount", "Number of completed passes",
+                           [this]
+                           { return PassCount(); });
+        AddDoubleAttribute(*this, "passesPerSecondWindow",
+                           "Passes per second in current time window",
+                           [this]
+                           { return PassesPerSecondWindow(); });
+        AddDoubleAttribute(*this, "photonCount",
+                           "Photons emitted so far (photonsPerPass x passes)",
+                           [this]
+                           { return PhotonCount(); });
+        AddDoubleAttribute(*this, "photonsPerSecond",
+                           "Average photons per second",
+                           [this]
+                           { return PhotonsPerSecond(); });
         AddDoubleAttribute(*this, "efficiency", "Efficiency of renderer (deferred)",
                            [this]
                            { return Efficiency(); });
@@ -264,6 +282,8 @@ namespace lux2
 
     double RenderStatistics::SampleCount() const { return m_film.SampleCount(); }
 
+    double RenderStatistics::PassCount() const { return m_film.SampleCount(); }
+
     double RenderStatistics::PixelCount() const
     {
         return double(m_film.XCount()) * double(m_film.YCount());
@@ -285,6 +305,24 @@ namespace lux2
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         return m_exponentialMovingAverage;
+    }
+
+    // samples/sec = pixelCount x passes/sec for a full-frame integrator.
+    double RenderStatistics::PassesPerSecondWindow() const
+    {
+        const double px = PixelCount();
+        return px > 0.0 ? SamplesPerSecondWindow() / px : 0.0;
+    }
+
+    double RenderStatistics::PhotonCount() const
+    {
+        return m_photonsPerPass * PassCount();
+    }
+
+    double RenderStatistics::PhotonsPerSecond() const
+    {
+        const double et = ElapsedTime();
+        return et == 0.0 ? 0.0 : PhotonCount() / et;
     }
 
     // ---------------------------------------------------------------------------
@@ -361,6 +399,24 @@ namespace lux2
         AddStringAttribute(*this, "threadCount", "Number of rendering threads",
                            [this]
                            { return FmtThreadCount(); });
+        AddStringAttribute(*this, "passCount", "Number of completed passes",
+                           [this]
+                           { return FmtPassCount(); });
+        AddStringAttribute(*this, "percentHaltPassesComplete",
+                           "Percent of halt passes completed",
+                           [this]
+                           { return FmtPercentHaltPassesComplete(); });
+        AddStringAttribute(*this, "passesPerSecondWindow",
+                           "Passes per second in window",
+                           [this]
+                           { return FmtPassesPerSecondWindow(); });
+        AddStringAttribute(*this, "photonCount", "Photons emitted so far",
+                           [this]
+                           { return FmtPhotonCount(); });
+        AddStringAttribute(*this, "photonsPerSecond",
+                           "Average photons per second",
+                           [this]
+                           { return FmtPhotonsPerSecond(); });
     }
 
     std::string RenderStatistics::FormattedLong::GetRecommendedStringTemplate() const
@@ -371,6 +427,16 @@ namespace lux2
         if (rs->HaltTime() != kInfinity)
             t += " (%percentHaltTimeComplete%)";
         t += " - %threadCount%";
+        if (rs->WholeFrame())
+        {
+            // Progress in passes, rate in passes/sec, plus photon count and average rate.
+            t += ": %passCount%";
+            if (rs->HaltSpp() != kInfinity)
+                t += " (%percentHaltPassesComplete%)";
+            t += " %passesPerSecondWindow%";
+            t += " %photonCount% %photonsPerSecond%";
+            return t;
+        }
         t += ": %samplesPerPixel%";
         if (rs->HaltSpp() != kInfinity)
             t += " (%percentHaltSppComplete%)";
@@ -404,6 +470,26 @@ namespace lux2
         std::snprintf(buf, sizeof(buf), "%u Threads", rs->ThreadCount());
         return buf;
     }
+    std::string RenderStatistics::FormattedLong::FmtPassCount() const
+    {
+        return FmtUnit(rs->PassCount(), "P");
+    }
+    std::string RenderStatistics::FormattedLong::FmtPercentHaltPassesComplete() const
+    {
+        return FmtPercent(rs->PercentHaltSppComplete(), "");
+    }
+    std::string RenderStatistics::FormattedLong::FmtPassesPerSecondWindow() const
+    {
+        return FmtUnit(rs->PassesPerSecondWindow(), "P/s");
+    }
+    std::string RenderStatistics::FormattedLong::FmtPhotonCount() const
+    {
+        return FmtUnit(rs->PhotonCount(), "Y");
+    }
+    std::string RenderStatistics::FormattedLong::FmtPhotonsPerSecond() const
+    {
+        return FmtUnit(rs->PhotonsPerSecond(), "Y/s");
+    }
 
     // ---------------------------------------------------------------------------
     // FormattedShort
@@ -432,6 +518,24 @@ namespace lux2
         AddStringAttribute(*this, "threadCount", "Number of rendering threads",
                            [this]
                            { return FmtThreadCount(); });
+        AddStringAttribute(*this, "passCount", "Number of completed passes",
+                           [this]
+                           { return FmtPassCount(); });
+        AddStringAttribute(*this, "percentHaltPassesComplete",
+                           "Percent of halt passes completed",
+                           [this]
+                           { return FmtPercentHaltPassesComplete(); });
+        AddStringAttribute(*this, "passesPerSecondWindow",
+                           "Passes per second in window",
+                           [this]
+                           { return FmtPassesPerSecondWindow(); });
+        AddStringAttribute(*this, "photonCount", "Photons emitted so far",
+                           [this]
+                           { return FmtPhotonCount(); });
+        AddStringAttribute(*this, "photonsPerSecond",
+                           "Average photons per second",
+                           [this]
+                           { return FmtPhotonsPerSecond(); });
     }
 
     std::string RenderStatistics::FormattedShort::GetRecommendedStringTemplate() const
@@ -442,6 +546,16 @@ namespace lux2
         if (rs->HaltTime() != kInfinity)
             t += " (%percentHaltTimeComplete%)";
         t += " - %threadCount%";
+        if (rs->WholeFrame())
+        {
+            // Progress in passes, rate in passes/sec.
+            t += ": %passCount%";
+            if (rs->HaltSpp() != kInfinity)
+                t += " (%percentHaltPassesComplete%)";
+            t += " %passesPerSecondWindow%";
+            t += " %photonCount% %photonsPerSecond%";
+            return t;
+        }
         t += ": %samplesPerPixel%";
         if (rs->HaltSpp() != kInfinity)
             t += " (%percentHaltSppComplete%)";
@@ -474,6 +588,26 @@ namespace lux2
         char buf[64];
         std::snprintf(buf, sizeof(buf), "%u T", rs->ThreadCount());
         return buf;
+    }
+    std::string RenderStatistics::FormattedShort::FmtPassCount() const
+    {
+        return FmtUnit(rs->PassCount(), "P");
+    }
+    std::string RenderStatistics::FormattedShort::FmtPercentHaltPassesComplete() const
+    {
+        return FmtPercent(rs->PercentHaltSppComplete(), "");
+    }
+    std::string RenderStatistics::FormattedShort::FmtPassesPerSecondWindow() const
+    {
+        return FmtUnit(rs->PassesPerSecondWindow(), "P/s");
+    }
+    std::string RenderStatistics::FormattedShort::FmtPhotonCount() const
+    {
+        return FmtUnit(rs->PhotonCount(), "Y");
+    }
+    std::string RenderStatistics::FormattedShort::FmtPhotonsPerSecond() const
+    {
+        return FmtUnit(rs->PhotonsPerSecond(), "Y/s");
     }
 
 } // namespace lux2

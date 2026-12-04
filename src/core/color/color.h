@@ -55,9 +55,22 @@ namespace lux2
     // Sensor shaped wavelength importance sampling pdf.
     FloatP WavelengthPdf(const FloatP &wl);
 
-    // A set of wavelengths. Monochromatic SWA w/ one wavelength per lane.
-    struct SpectrumWavelengthsP
+    // Wavelength importance sampling envelope.
+    namespace detail
     {
+        inline constexpr Float WL_K = 0.0072f;
+        inline constexpr Float WL_MU = 538.f;
+        inline const Float WL_TA = std::tanh(WL_K * (WAVELENGTH_START - WL_MU));
+        inline const Float WL_TB = std::tanh(WL_K * (WAVELENGTH_END - WL_MU));
+    } // namespace detail
+
+    // A set of wavelengths. Monochromatic SWA w/ one wavelength per lane.
+    template <typename Value>
+    struct SpectrumWavelengths
+    {
+        using FloatP  = Value;
+        using Int32P  = int32_array_t<Value>;
+
         FloatP w; // nm, one per lane.
         FloatP pdf; // Sampling pdf p(w); see WavelengthPdf.
 
@@ -66,12 +79,38 @@ namespace lux2
         Int32P binXYZ; // CIE bin for w.
         FloatP offsetXYZ;
 
+        ENOKI_STRUCT(SpectrumWavelengths, w, pdf, binRGB, offsetRGB, binXYZ,
+                     offsetXYZ)
+
         // Importance sample a wavelength from a uniform [0,1) sample.
-        void Sample(const FloatP &u1);
+        void Sample(const FloatP &u1)
+        {
+            // Inverse CDF of the normalized cosh^-2 envelope over [START, END).
+            const FloatP t = detail::WL_TA + u1 * (detail::WL_TB - detail::WL_TA);
+            FromWavelength(detail::WL_MU + enoki::atanh(t) / detail::WL_K);
+        }
 
         // Populate the wavelength, pdf and precomputed bins from an explicit wl.
-        void FromWavelength(const FloatP &wl);
+        void FromWavelength(const FloatP &wl)
+        {
+            w = wl;
+            // The pdf is a pure function of w.
+            pdf = WavelengthPdf(wl);
+
+            // Smits RGB basis bins.
+            const FloatP xRGB = (wl - FloatP(WAVELENGTH_START)) *
+                                FloatP(INV_SMITS_DELTA);
+            binRGB = enoki::floor2int<Int32P>(xRGB);
+            offsetRGB = xRGB - FloatP(binRGB);
+
+            // CIE bins.
+            const FloatP xCIE = wl - FloatP(CIE_START);
+            binXYZ = enoki::floor2int<Int32P>(xCIE);
+            offsetXYZ = xCIE - FloatP(binXYZ);
+        }
     };
+
+    using SpectrumWavelengthsP = SpectrumWavelengths<FloatP>;
 
     // ---------------------------------------------------------------------------
     // Regular SPD sampling
@@ -115,5 +154,11 @@ namespace lux2
     XYZColor BlackbodyToXYZ(float tempK);
 
 } // namespace lux2
+
+// ---------------------------------------------------------------------------
+// Enoki struct support.
+// ---------------------------------------------------------------------------
+ENOKI_STRUCT_SUPPORT(lux2::SpectrumWavelengths, w, pdf, binRGB, offsetRGB,
+                     binXYZ, offsetXYZ)
 
 #endif // LUX2_COLOR_H

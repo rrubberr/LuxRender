@@ -452,7 +452,7 @@ namespace lux2
                 // matID/medFront/medBack are packed 16-bit.
                 td.matID = ClampPackedID(matID, "material");
                 td.lightID = lightID;
-                // Lux half space convention.
+                // Legacy half space convention.
                 td.mediumFrontID = ClampPackedID(medOut, "medium");
                 td.mediumBackID = ClampPackedID(medIn, "medium");
             }

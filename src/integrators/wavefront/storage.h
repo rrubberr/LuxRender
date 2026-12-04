@@ -252,8 +252,8 @@ namespace lux2
 
 // Whole record struct + tag namespace (offsets, tags, tag list).
 #define LUX2_RECORD(Prefix, FIELDS, PAIRS, TILE)                              \
-    static_assert(TILE % 16 == 0,                                             \
-                  #Prefix " tile must be a multiple of 16 words");            \
+    static_assert(TILE % uint32_t(RecordGranule) == 0,                        \
+                  #Prefix " tile must be a multiple of RecordGranule words"); \
     struct Vertex##Prefix##P                                                  \
     {                                                                         \
         FIELDS(LUX2_DECL)                                                     \

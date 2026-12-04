@@ -39,8 +39,17 @@ namespace lux2
     namespace wf
     {
         // Eye subpath lane.
-        struct EyeLanes
+        template <typename Value>
+        struct EyeLanesT
         {
+            using LaneCore = LaneCoreT<Value>;
+            using UInt32P  = enoki::uint32_array_t<Value>;
+            using Int32P   = enoki::int32_array_t<Value>;
+            using FloatP   = Value;
+            using Point3fP = Point<Value, 3>;
+            using Normal3fP = Normal<Value, 3>;
+            using MaskP    = enoki::mask_t<Value>;
+
             LaneCore core;
             UInt32P path; // pool path id
             UInt32P slot; // sample slot
@@ -51,10 +60,10 @@ namespace lux2
             Normal3fP prevN;
             MaskP prevRecvHasN; // Pdf_L hemisphere test at the previous vertex
 
-            static EyeLanes Fresh(const PixelPlan &plan)
+            static EyeLanesT Fresh(const PixelPlan &plan)
             {
                 const RayP &cam = plan.primary;
-                EyeLanes s;
+                EyeLanesT s;
                 s.core.o = cam.o;
                 s.core.d = cam.d;
                 s.core.mint = cam.mint;
@@ -81,12 +90,22 @@ namespace lux2
             }
         };
 
-        LUX2_BLEND(EyeLanes, core, path, slot, v, alpha, prevPdfR, prevCosi, prevD2,
-                   prevP, prevN, prevRecvHasN)
+        using EyeLanes = EyeLanesT<FloatP>;
+
+        LUX2_BLEND_T(EyeLanesT, core, path, slot, v, alpha, prevPdfR, prevCosi,
+                     prevD2, prevP, prevN, prevRecvHasN)
 
         // Light subpath lane.
-        struct LightLanes
+        template <typename Value>
+        struct LightLanesT
         {
+            using LaneCore  = LaneCoreT<Value>;
+            using UInt32P   = enoki::uint32_array_t<Value>;
+            using Int32P    = enoki::int32_array_t<Value>;
+            using FloatP    = Value;
+            using Point3fP  = Point<Value, 3>;
+            using Normal3fP = Normal<Value, 3>;
+
             LaneCore core;
             UInt32P path;
             UInt32P sample; // sample slot
@@ -97,9 +116,9 @@ namespace lux2
             Point3fP prevP;
             Normal3fP prevN;
 
-            static LightLanes Fresh()
+            static LightLanesT Fresh()
             {
-                LightLanes s;
+                LightLanesT s;
                 s.core.alive = MaskP(false);
                 // Light subpaths filter at finest mip.
                 s.core.cone = RayCone{FloatP(0.f), FloatP(0.f)};
@@ -117,10 +136,20 @@ namespace lux2
             }
         };
 
-        LUX2_BLEND(LightLanes, core, path, sample, lpSlot, loBase, v, prevPdf,
-                   prevCoso, prevD2, prevP, prevN)
+        using LightLanes = LightLanesT<FloatP>;
+
+        LUX2_BLEND_T(LightLanesT, core, path, sample, lpSlot, loBase, v,
+                     prevPdf, prevCoso, prevD2, prevP, prevN)
 
     } // namespace wf
 } // namespace lux2
+
+// ---------------------------------------------------------------------------
+// Enoki struct support.
+// ---------------------------------------------------------------------------
+ENOKI_STRUCT_SUPPORT(lux2::wf::EyeLanesT, core, path, slot, v, alpha, prevPdfR,
+                     prevCosi, prevD2, prevP, prevN, prevRecvHasN)
+ENOKI_STRUCT_SUPPORT(lux2::wf::LightLanesT, core, path, sample, lpSlot, loBase,
+                     v, prevPdf, prevCoso, prevD2, prevP, prevN)
 
 #endif // LUX2_INTEGRATORS_WF_LANES_H

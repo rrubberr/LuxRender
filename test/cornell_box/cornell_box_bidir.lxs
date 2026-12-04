@@ -10,7 +10,7 @@ Accelerator "embree"
 
 SurfaceIntegrator "bidirectional"
 	"integer eyedepth" [8]
-	"integer lightdepth" [8	]
+	"integer lightdepth" [8]
 	"integer lightraycount" [1]
 	"float eyerrthreshold" [0.000000000000000]
 	"float lightrrthreshold" [0.000000000000000]

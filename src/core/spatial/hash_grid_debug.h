@@ -55,6 +55,9 @@ namespace lux2
         uint64_t candidates = 0; // popcount of lane bits per walk step
         uint64_t visits = 0;     // visitor invocations (after none(ok))
         uint64_t hitLanes = 0;   // popcount(ok) per visitor invocation
+        // Pairs that survive the BSDF/phase eval (f > 0) and actually
+        // deposit.
+        uint64_t accepted = 0;
     };
 
     inline unsigned long long SppmRdtsc()
@@ -118,6 +121,11 @@ namespace lux2
         ++s.visits;
         s.hitLanes += nHit;
     }
+    // Pairs accepted by the eval (f > 0), summed over lanes.
+    inline void SppmPhotonAccept(uint32_t nAccepted)
+    {
+        SppmPhotonStats().accepted += nAccepted;
+    }
 
     void SppmGridTimeNs(int step, double ns);
 
@@ -155,6 +163,7 @@ namespace lux2
     inline void SppmPhotonPhaseWall(unsigned long long, uint32_t) {}
     inline void SppmPhotonWalkStep(uint32_t) {}
     inline void SppmPhotonVisit(uint32_t) {}
+    inline void SppmPhotonAccept(uint32_t) {}
     class SppmPhotonTimer
     {
     public:

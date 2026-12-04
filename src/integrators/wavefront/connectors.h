@@ -190,6 +190,7 @@ namespace lux2
 
                 BSDFEvalP lf = ZeroEval();
                 L0.bsdf->Eval(sw, L0.wb, lwi, L0.dg, TransportMode::Importance, &lf,
+                              uint32_t(BSDFType::All),
                               base && !isOrigin && !L0.isMed);
                 const FloatP ph = select(
                     L0.isMed,
@@ -706,6 +707,7 @@ namespace lux2
 
                 BSDFEvalP lf = ZeroEval();
                 L0.bsdf->Eval(sw, L0.wb, lwi, L0.dg, TransportMode::Importance, &lf,
+                              uint32_t(BSDFType::All),
                               inView && !isOrigin && !L0.isMed);
                 const FloatP ph = select(
                     L0.isMed,

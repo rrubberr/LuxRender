@@ -63,7 +63,7 @@ namespace lux2
                 const FloatP cosi = dot(wi, dg.n);   // local cosine
                 const FloatP cosig = dot(wi, dg.ng); // geometric cosine
                 const FloatP pdf = max(cosi, FloatP(0.f)) * INVPI;
-                // Lux folded  where |cosig * Dot(wo, nn) / cosi|.
+                // Legacy folded  where |cosig * Dot(wo, nn) / cosi|.
                 const FloatP f =
                     abs(cosig * dot(wo, dg.n) / max(cosi, EPS_DENOM));
                 // A typeMask without DiffuseReflection rejects the lane
@@ -96,7 +96,7 @@ namespace lux2
             void Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
                       const Vector3fP &wo, const DifferentialGeometryP &dg,
                       TransportMode mode, BSDFEvalP *out,
-                      MaskP active) const override
+                      uint32_t, MaskP active) const override
             {
                 (void)mode;
                 const FloatP cosig = dot(wo, dg.ng);
@@ -121,7 +121,7 @@ namespace lux2
 
     float AreaLight::Power() const
     {
-        // Lux gain * area * pi * Le->Y().
+        // Legacy gain * area * pi * Le->Y().
         const std::optional<float> Y = m_Le->IntegratedLuminance();
         if (!Y.has_value())
             return m_gain * PI * m_totalArea;
@@ -433,7 +433,7 @@ namespace lux2
         nl = enoki::normalize(nl);
 
         // Shading dg at the emitter point.
-        DifferentialGeometryP d;
+        DifferentialGeometryP d{};
         d.p = lp;
         d.n = nl;
         d.ng = nl;
@@ -442,7 +442,8 @@ namespace lux2
         d.uv_v = FloatP(0.f);
 
         enoki::masked(*bsdf, active) = BSDFPtr(&g_areaEmissionBSDF);
-        *dg = d;
+        // Masked.
+        enoki::masked(*dg, active) = d;
         // Area density of choosing this point is uniform over the emitter.
         enoki::masked(*pdfArea, active) = FloatP(1.f / m_totalArea);
         enoki::masked(*LeOut, active) =
@@ -471,7 +472,7 @@ namespace lux2
         }
 
         const float gain = params.FindOneFloat("gain", 1.f);
-        // Lux AreaLight defaults: power=100 W, efficacy=17 lm/W.
+        // Legacy AreaLight defaults: power=100 W, efficacy=17 lm/W.
         const float power = params.FindOneFloat("power", 100.f);
         const float efficacy = params.FindOneFloat("efficacy", 17.f);
         auto light =

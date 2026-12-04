@@ -225,10 +225,13 @@ namespace lux2
     void GlassMaterial::Eval(const SpectrumWavelengthsP &sw,
                              const Vector3fP &wi, const Vector3fP &wo,
                              const DifferentialGeometryP &dg, TransportMode mode,
-                             BSDFEvalP *out, MaskP active) const
+                             BSDFEvalP *out,
+                             uint32_t typeMask, MaskP active) const
     {
         if (none(active))
             return;
+        // Glass lobes are specular/delta; nothing diffuse to restrict.
+        (void)typeMask;
 
         // lux NEE evaluates MultiBSDF::F(reverse=true) so non-architectural
         // specular lobe F()s are empty and contribute zero NEE. Radiance

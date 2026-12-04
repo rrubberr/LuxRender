@@ -1,6 +1,6 @@
 # Main Scene File
 
-Renderer "sampler"
+Renderer "sppm"
 
 Sampler "lowdiscrepancy"
 	"integer pixelsamples" [512]
@@ -12,14 +12,14 @@ Accelerator "embree"
 	"bool robust" ["true"]
 
 SurfaceIntegrator "sppm"
-	"integer maxeyedepth" [4]
+	"integer maxeyedepth" [8]
 	"integer maxphotondepth" [4]
-	"integer photonperpass" [1000000]
+	"integer photonperpass" [100000]
 	"integer hitpointperpass" [0]
 	"float startradius" [2.000000000000000]
 	"float alpha" [0.699999988079071]
 	"bool includeenvironment" ["false"]
-	"bool directlightsampling" ["true"]
+	"bool directlightsampling" ["false"]
 	"bool storeglossy" ["false"]
 	"bool useproba" ["true"]
 	"integer wavelengthstratificationpasses" [32]
@@ -77,7 +77,7 @@ Film "fleximage"
 	"integer displayinterval" [10]
 	"integer writeinterval" [180]
 	"integer flmwriteinterval" [900]
-	"integer haltspp" [1000]
+	"integer haltspp" [8192]
 	"integer tilecount" [0]
 	"string tonemapkernel" ["linear"]
 	"float linear_sensitivity" [100.000000000000000]

@@ -467,8 +467,10 @@ namespace lux2
         // Statistics reference the committed film.
         if (m_scene->IsCommitted())
         {
+            class SurfaceIntegrator &si = m_scene->GetSurfaceIntegrator();
             m_stats = std::make_unique<RenderStatistics>(
-                m_scene->GetFilm(), RenderThreadPool::Get().Count());
+                m_scene->GetFilm(), RenderThreadPool::Get().Count(),
+                si.WholeFrame(), double(si.PhotonsPerPass()));
             m_registry.Insert(m_stats.get());
             m_registry.Insert(m_stats->formattedLong.get());
             m_registry.Insert(m_stats->formattedShort.get());

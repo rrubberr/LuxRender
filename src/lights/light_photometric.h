@@ -28,7 +28,7 @@
 namespace lux2
 {
 
-    // Lux photometric gain factor.
+    // Legacy photometric gain factor.
     inline float PhotometricGainFactor(float power, float efficacy,
                                        float geometryTerm,
                                        const std::optional<float> &Y,

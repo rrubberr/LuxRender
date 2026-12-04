@@ -47,11 +47,13 @@ namespace lux2
                        std::shared_ptr<FloatTexture> depth,
                        std::shared_ptr<FloatTexture> nu,
                        std::shared_ptr<FloatTexture> nv,
-                       std::shared_ptr<FloatTexture> sigma, bool multibounce)
+                       std::shared_ptr<FloatTexture> sigma, bool multibounce,
+                       float energyCap = 0.f)
             : m_Kd(std::move(Kd)), m_Ks(std::move(Ks)), m_Ka(std::move(Ka)),
               m_index(std::move(index)), m_depth(std::move(depth)),
               m_nu(std::move(nu)), m_nv(std::move(nv)),
-              m_sigma(std::move(sigma)), m_multibounce(multibounce)
+              m_sigma(std::move(sigma)), m_multibounce(multibounce),
+              m_energyCap(energyCap)
         {
         }
 
@@ -84,7 +86,7 @@ namespace lux2
         void Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
                   const Vector3fP &wo, const DifferentialGeometryP &dg,
                   TransportMode mode, BSDFEvalP *out,
-                  MaskP active) const override;
+                  uint32_t typeMask, MaskP active) const override;
 
         static std::shared_ptr<Material> CreateMaterial(const PluginContext &ctx);
 
@@ -98,6 +100,8 @@ namespace lux2
         std::shared_ptr<FloatTexture> m_nv;
         std::shared_ptr<FloatTexture> m_sigma;
         bool m_multibounce;
+        // Biased cap on throughput f (0 = off).
+        float m_energyCap;
     };
 
 } // namespace lux2

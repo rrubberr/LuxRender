@@ -78,8 +78,16 @@ namespace lux2
     }
 
     // Sample the emitter.
-    struct LiSample
+    template <typename Value>
+    struct LiSampleT
     {
+        using MaskP     = enoki::mask_t<Value>;
+        using FloatP    = Value;
+        using Point3fP  = Point<Value, 3>;
+        using Vector3fP = Vector<Value, 3>;
+        using Normal3fP = Normal<Value, 3>;
+        using SWCSpectrumP = Value;
+
         MaskP ok;
         Point3fP p;   // sampled point on the light
         Vector3fP wi; // receiver -> light
@@ -88,7 +96,11 @@ namespace lux2
         FloatP pdfPos; // area density of p
         FloatP pdfL;   // pdfPos * pSel density
         SWCSpectrumP Le;
+
+        ENOKI_STRUCT(LiSampleT, ok, p, wi, n, dist, tmax, pdfPos, pdfL, Le)
     };
+
+    using LiSample = LiSampleT<FloatP>;
 
     // Sample a point on the light as seen from recvP.
     template <class LightT>
@@ -118,12 +130,20 @@ namespace lux2
     }
 
     // Vertex response and visibility.
-    struct Occlusion
+    template <typename Value>
+    struct OcclusionT
     {
+        using SWCSpectrumP = Value;
+        using MaskP        = enoki::mask_t<Value>;
+
         SWCSpectrumP Tr;
         // gate && the ray reached the far end.
         MaskP ok;
+
+        ENOKI_STRUCT(OcclusionT, Tr, ok)
     };
+
+    using Occlusion = OcclusionT<FloatP>;
 
     // Trace origin->dir and report the transmittance and survival.
     inline Occlusion Occlude(const ShadowCtx &c, const Point3fP &origin,
@@ -143,15 +163,25 @@ namespace lux2
         return OffsetRay(v.p, v.dg.ng, wi, FloatP(EPS_RAY));
     }
 
-    struct DirectEval
+    template <typename Value>
+    struct DirectEvalT
     {
+        using MaskP     = enoki::mask_t<Value>;
+        using FloatP    = Value;
+        using SWCSpectrumP = Value;
+        using BSDFEvalP = BSDFEval<Value>;
+
         MaskP tryVis; // worth a shadow ray
         MaskP ok;     // tryVis and the ray reached the light
         BSDFEvalP ev;
         // |dot(wi, n)| on surface lanes, phase pdf on medium lanes.
         FloatP cosTerm;
         SWCSpectrumP Tr;
+
+        ENOKI_STRUCT(DirectEvalT, tryVis, ok, ev, cosTerm, Tr)
     };
+
+    using DirectEval = DirectEvalT<FloatP>;
 
     // Evaluate the vertex toward the light, then trace if it can contribute.
     template <class StartMedFn>
@@ -183,5 +213,12 @@ namespace lux2
     }
 
 } // namespace lux2
+
+// ---------------------------------------------------------------------------
+// Enoki struct support.
+// ---------------------------------------------------------------------------
+ENOKI_STRUCT_SUPPORT(lux2::LiSampleT, ok, p, wi, n, dist, tmax, pdfPos, pdfL, Le)
+ENOKI_STRUCT_SUPPORT(lux2::OcclusionT, Tr, ok)
+ENOKI_STRUCT_SUPPORT(lux2::DirectEvalT, tryVis, ok, ev, cosTerm, Tr)
 
 #endif // LUX2_INTEGRATORS_LANE_DIRECT_H

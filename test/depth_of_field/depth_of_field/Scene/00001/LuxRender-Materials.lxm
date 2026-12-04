@@ -4,10 +4,7 @@ Texture "metal_nk" "fresnel" "preset"
 	"string name" ["aluminium"]
 
 MakeNamedMaterial "metal"
-	"float uroughness" [0.004999999888241]
-	"float vroughness" [0.004999999888241]
-	"texture fresnel" ["metal_nk"]
-	"string type" ["metal2"]
+	"string type" ["mirror"]
 
 MakeNamedMaterial "Grid"
 	"color Kd" [0.00000000 0.00000000 0.00000000]

@@ -104,7 +104,20 @@ namespace lux2
         return r;                                                  \
     }
 
-    LUX2_BLEND(SpectrumWavelengthsP, w, binRGB, offsetRGB, binXYZ, offsetXYZ)
+    // Templated variant.
+#define LUX2_BLEND_T(S, ...)                                                     \
+    template <typename Value>                                                    \
+    inline S<Value> Blend(const enoki::mask_t<Value> &m, const S<Value> &a,      \
+                          const S<Value> &b)                                     \
+    {                                                                            \
+        S<Value> r;                                                              \
+        LUX2_FOR_EACH(LUX2_BLEND_FIELD, __VA_ARGS__)                             \
+        return r;                                                                \
+    }
+
+    // pdf must be blended.
+    LUX2_BLEND_T(SpectrumWavelengths, w, pdf, binRGB, offsetRGB, binXYZ,
+                 offsetXYZ)
 
 } // namespace lux2
 
