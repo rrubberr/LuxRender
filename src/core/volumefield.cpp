@@ -31,14 +31,6 @@ namespace lux2
     // Majorant DDA
     // ---------------------------------------------------------------------------
 
-    void MajorantDDA::Advance(const MajorantGrid &grid, MaskP active)
-    {
-        // Advance to the next cell along the dominant axis.
-        static_cast<void>(grid);
-        static_cast<void>(active);
-        assert(false && "MajorantDDA::Advance not implemented (Stage 5)");
-    }
-
     void DDAInit(MajorantDDA &dda, const MajorantGrid &grid,
                  const Point3fP &p0, const Vector3fP &d,
                  const FloatP &tStart, MaskP active)

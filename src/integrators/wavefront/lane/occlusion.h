@@ -49,13 +49,22 @@ namespace lux2
     };
 
     // Stream addressing for medium flight inside a shadow ray.
-    struct ShadowRng
+    template <typename Value>
+    struct ShadowRngT
     {
+        using UInt32P = enoki::uint32_array_t<Value>;
+        using Int32P  = enoki::int32_array_t<Value>;
+        using UInt64P = enoki::uint64_array_t<Value>;
+
         UInt32P seed, sampleIdx;
         Int32P bounce, depth;
         UInt32P lightIdx;
-        UInt64 salt;
+        UInt64P salt;
+
+        ENOKI_STRUCT(ShadowRngT, seed, sampleIdx, bounce, depth, lightIdx, salt)
     };
+
+    using ShadowRng = ShadowRngT<FloatP>;
 
     // Closest hit transmittance from origin along direction over [EPS_RAY, tMax].
     inline SWCSpectrumP Transmittance(const ShadowCtx &c, const Point3fP &origin,
@@ -131,5 +140,11 @@ namespace lux2
     }
 
 } // namespace lux2
+
+// ---------------------------------------------------------------------------
+// Enoki struct support.
+// ---------------------------------------------------------------------------
+ENOKI_STRUCT_SUPPORT(lux2::ShadowRngT, seed, sampleIdx, bounce, depth, lightIdx,
+                     salt)
 
 #endif // LUX2_INTEGRATORS_LANE_OCCLUSION_H

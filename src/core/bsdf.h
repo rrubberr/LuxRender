@@ -51,8 +51,15 @@ namespace lux2
     // ---------------------------------------------------------------------------
 
     // Result of sampling a BSDF lobe for one packet of lanes.
-    struct BSDFSampleP
+    template <typename Value>
+    struct BSDFSample
     {
+        using FloatP       = Value;
+        using UInt32P      = uint32_array_t<Value>;
+        using MaskP        = mask_t<Value>;
+        using Vector3fP    = Vector<Value, 3>;
+        using SWCSpectrumP = Value;
+
         Vector3fP wi;   // Sampled direction for the next ray.
         SWCSpectrumP f; // Folded multiplier.
 
@@ -60,27 +67,46 @@ namespace lux2
         FloatP eta;          // IOR ratio.
         UInt32P sampledType; // BSDFType of the lobe chosen.
         MaskP specular;      // True where sampledType is delta/specular.
+
+        ENOKI_STRUCT(BSDFSample, wi, f, pdf, eta, sampledType, specular)
     };
+
+    using BSDFSampleP = BSDFSample<FloatP>;
 
     // ---------------------------------------------------------------------------
     // BSDFEvalP evaluation record
     // ---------------------------------------------------------------------------
 
     // Result of evaluating a BSDF at (wi, wo).
-    struct BSDFEvalP
+    template <typename Value>
+    struct BSDFEval
     {
+        using FloatP       = Value;
+        using SWCSpectrumP = Value;
+
         SWCSpectrumP f; // f(wi,wo) * |cos(0ᵢ)|; NEE divides by light pdf
         FloatP pdf;     // pdf(wi | wo) the eye-walk forward
         FloatP pdfRev;  // pdf(wo | wi) the reverse pdf
+
+        ENOKI_STRUCT(BSDFEval, f, pdf, pdfRev)
     };
+
+    using BSDFEvalP = BSDFEval<FloatP>;
 
     // ---------------------------------------------------------------------------
     // DifferentialGeometryP shading record
     // ---------------------------------------------------------------------------
 
     // The integrator fills this from the tracer's HitP.
-    struct DifferentialGeometryP
+    template <typename Value>
+    struct DifferentialGeometry
     {
+        using FloatP    = Value;
+        using MaskP     = mask_t<Value>;
+        using Point3fP  = Point<Value, 3>;
+        using Normal3fP = Normal<Value, 3>;
+        using Vector3fP = Vector<Value, 3>;
+
         Point3fP p;      // worldspace hit position
         Normal3fP n;     // shading normal (cosine terms only)
         Normal3fP ng;    // geometric normal (ray offset / side tests)
@@ -94,7 +120,12 @@ namespace lux2
 
         // Texture filter footprint width for mip selection.
         FloatP footprint = FloatP(0.f);
+
+        ENOKI_STRUCT(DifferentialGeometry, p, n, ng, entering, uv_u, uv_v,
+                     dp_du, dp_dv, dp_ds, dp_dt, footprint)
     };
+
+    using DifferentialGeometryP = DifferentialGeometry<FloatP>;
 
     // ---------------------------------------------------------------------------
     // BSDF abstract interface
@@ -146,5 +177,13 @@ namespace lux2
     using BSDFPtr = enoki::replace_scalar_t<FloatP, const BSDF *>;
 
 } // namespace lux2
+
+// ---------------------------------------------------------------------------
+// Enoki struct support.
+// ---------------------------------------------------------------------------
+ENOKI_STRUCT_SUPPORT(lux2::BSDFSample, wi, f, pdf, eta, sampledType, specular)
+ENOKI_STRUCT_SUPPORT(lux2::BSDFEval, f, pdf, pdfRev)
+ENOKI_STRUCT_SUPPORT(lux2::DifferentialGeometry, p, n, ng, entering, uv_u,
+                     uv_v, dp_du, dp_dv, dp_ds, dp_dt, footprint)
 
 #endif // LUX2_BSDF_H

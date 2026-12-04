@@ -108,7 +108,7 @@ namespace lux2
     // Fold the addressing tuple into an independent (state, seq) pair per lane.
     inline StreamKeyResult StreamKey(const UInt32P &seed, const UInt32P &sampleIdx,
                                      const Int32P &bounce, const Int32P &depth,
-                                     const UInt32P &lightIdx, UInt64 salt)
+                                     const UInt32P &lightIdx, const UInt64P &salt)
     {
         // Broadcast the shared mix constants across the wavefront.
         const UInt64P M1(MIX_GOLDEN);
@@ -123,7 +123,7 @@ namespace lux2
         h = h * M2 + UInt64P(bounce);
         h = h * M3 + UInt64P(depth);
         h = h * M4 + UInt64P(lightIdx);
-        h = h ^ UInt64P(salt);
+        h = h ^ salt;
         h ^= h >> 30;
         h *= M2;
         h ^= h >> 27;
@@ -140,7 +140,7 @@ namespace lux2
     // Construct an RNGP already keyed to an independent stream.
     inline RNGP KeyedRNG(const UInt32P &seed, const UInt32P &sampleIdx,
                          const Int32P &bounce, const Int32P &depth,
-                         const UInt32P &lightIdx, UInt64 salt)
+                         const UInt32P &lightIdx, const UInt64P &salt)
     {
         const StreamKeyResult k = StreamKey(seed, sampleIdx, bounce, depth,
                                             lightIdx, salt);

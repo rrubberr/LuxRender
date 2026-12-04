@@ -34,7 +34,8 @@
 
 namespace lux2
 {
-    struct BSDFEvalP;
+    template <typename Value> struct BSDFEval;
+    using BSDFEvalP = BSDFEval<FloatP>;
 
     // Optional WeightPath with term split of the MIS denominator.
     struct Breakdown

@@ -352,14 +352,23 @@ namespace lux2
         // ------------------------------------------------------------------
         // Photon walker
         // ------------------------------------------------------------------
-        struct PhotonLanes
+        template <typename Value>
+        struct PhotonLanesT
         {
+            using LaneCore = LaneCoreT<Value>;
+            using UInt32P  = enoki::uint32_array_t<Value>;
+            using Int32P   = enoki::int32_array_t<Value>;
+
             LaneCore core;
             UInt32P photon; // global photon index
             Int32P depth;   // surface scatterings so far
             Int32P bounce;  // RNG counter
+
+            ENOKI_STRUCT(PhotonLanesT, core, photon, depth, bounce)
         };
-        LUX2_BLEND(PhotonLanes, core, photon, depth, bounce)
+
+        using PhotonLanes = PhotonLanesT<FloatP>;
+        LUX2_BLEND_T(PhotonLanesT, core, photon, depth, bounce)
 
         struct PhotonHooks
         {
@@ -922,5 +931,10 @@ namespace lux2
 
     } // namespace sppm
 } // namespace lux2
+
+// ---------------------------------------------------------------------------
+// Enoki struct support.
+// ---------------------------------------------------------------------------
+ENOKI_STRUCT_SUPPORT(lux2::sppm::PhotonLanesT, core, photon, depth, bounce)
 
 #endif // LUX2_INTEGRATORS_CONSUMERS_SPPM_CONSUMER_H

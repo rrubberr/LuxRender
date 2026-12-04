@@ -28,6 +28,7 @@
 #include "core/math/math.h"
 
 #include <algorithm>
+#include <cassert>
 #include <cstdint>
 #include <vector>
 
@@ -72,8 +73,13 @@ namespace lux2
     // ---------------------------------------------------------------------------
 
     // Stateful traversal structure.
-    struct MajorantDDA
+    template <typename Value>
+    struct MajorantDDAT
     {
+        using Int32P = enoki::int32_array_t<Value>;
+        using FloatP = Value;
+        using MaskP  = enoki::mask_t<Value>;
+
         // Current voxel indices per lane.
         Int32P ix, iy, iz;
 
@@ -92,14 +98,26 @@ namespace lux2
         // True while the lane is still inside the grid.
         MaskP inside;
 
+        ENOKI_STRUCT(MajorantDDAT, ix, iy, iz, stepX, stepY, stepZ, tMaxX,
+                     tMaxY, tMaxZ, tDeltaX, tDeltaY, tDeltaZ, majorant, inside)
+
         // Advance to the next cell along the dominant axis.
-        void Advance(const MajorantGrid &grid, MaskP active);
+        void Advance(const MajorantGrid &grid, MaskP active)
+        {
+            // Stage 5: not implemented yet.
+            static_cast<void>(grid);
+            static_cast<void>(active);
+            assert(false && "MajorantDDA::Advance not implemented (Stage 5)");
+        }
     };
+
+    using MajorantDDA = MajorantDDAT<FloatP>;
 
     // Initialize a DDA for a ray segment in field space.
     void DDAInit(MajorantDDA &dda, const MajorantGrid &grid,
                  const Point3fP &p0, const Vector3fP &d,
                  const FloatP &tStart, MaskP active);
+
 
     // ---------------------------------------------------------------------------
     // VolumeField abstract interface
@@ -263,5 +281,12 @@ namespace lux2
     };
 
 } // namespace lux2
+
+// ---------------------------------------------------------------------------
+// Enoki struct support.
+// ---------------------------------------------------------------------------
+ENOKI_STRUCT_SUPPORT(lux2::MajorantDDAT, ix, iy, iz, stepX, stepY, stepZ,
+                     tMaxX, tMaxY, tMaxZ, tDeltaX, tDeltaY, tDeltaZ, majorant,
+                     inside)
 
 #endif // LUX2_VOLUMEFIELD_H

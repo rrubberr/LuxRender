@@ -74,15 +74,28 @@ namespace lux2
                             const MaskP &active);
 
     // Selection of one light for NEE with Uniform or Cdf strategy.
-    struct LightPick
+    template <typename Value>
+    struct LightPickT
     {
+        using UInt32P = enoki::uint32_array_t<Value>;
+        using FloatP  = Value;
+
         UInt32P idx;
         FloatP pSel;
+
+        ENOKI_STRUCT(LightPickT, idx, pSel)
     };
+
+    using LightPick = LightPickT<FloatP>;
 
     LightPick SampleLight(const LightsSamplingStrategy &ls, const FloatP &uLight,
                           const MaskP &active);
 
 } // namespace lux2
+
+// ---------------------------------------------------------------------------
+// Enoki struct support.
+// ---------------------------------------------------------------------------
+ENOKI_STRUCT_SUPPORT(lux2::LightPickT, idx, pSel)
 
 #endif // LUX2_RENDERINGHINTS_H

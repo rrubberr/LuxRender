@@ -33,12 +33,21 @@
 
 namespace lux2
 {
-    struct LightOriginPick
+    template <typename Value>
+    struct LightOriginPickT
     {
+        using LightPtr = enoki::replace_scalar_t<Value, const Light *>;
+        using UInt32P  = enoki::uint32_array_t<Value>;
+        using FloatP   = Value;
+
         LightPtr light;
         UInt32P idx; // index into TileCtx::lightPtrs
         FloatP pSel; // selection density of that light
+
+        ENOKI_STRUCT(LightOriginPickT, light, idx, pSel)
     };
+
+    using LightOriginPick = LightOriginPickT<FloatP>;
 
     // slot indexes the task table under StrategyKind::All or is ignored.
     inline LightOriginPick PickLight(const TileCtx &c,
@@ -113,5 +122,10 @@ namespace lux2
     }
 
 } // namespace lux2
+
+// ---------------------------------------------------------------------------
+// Enoki struct support.
+// ---------------------------------------------------------------------------
+ENOKI_STRUCT_SUPPORT(lux2::LightOriginPickT, light, idx, pSel)
 
 #endif // LUX2_INTEGRATORS_LANE_LIGHT_PICK_H

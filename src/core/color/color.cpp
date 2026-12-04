@@ -35,47 +35,10 @@ namespace lux2
     // Wavelength importance sampling
     // ---------------------------------------------------------------------------
 
-    namespace
-    {
-        constexpr Float WL_K = 0.0072f;
-        constexpr Float WL_MU = 538.f;
-        const Float WL_TA = std::tanh(WL_K * (WAVELENGTH_START - WL_MU));
-        const Float WL_TB = std::tanh(WL_K * (WAVELENGTH_END - WL_MU));
-    } // namespace
-
     FloatP WavelengthPdf(const FloatP &wl)
     {
-        const FloatP c = cosh(WL_K * (wl - WL_MU));
-        return FloatP(WL_K / (WL_TB - WL_TA)) / (c * c);
-    }
-
-    // ---------------------------------------------------------------------------
-    // SpectrumWavelengthsP
-    // ---------------------------------------------------------------------------
-
-    void SpectrumWavelengthsP::Sample(const FloatP &u1)
-    {
-        // Inverse CDF of the normalized cosh^-2 envelope over [START, END).
-        const FloatP t = WL_TA + u1 * (WL_TB - WL_TA);
-        FromWavelength(WL_MU + atanh(t) / WL_K);
-    }
-
-    void SpectrumWavelengthsP::FromWavelength(const FloatP &wl)
-    {
-        w = wl;
-        // Single source of truth: the pdf is a pure function of w.
-        pdf = WavelengthPdf(wl);
-
-        // Smits RGB basis bins.
-        const FloatP xRGB = (wl - FloatP(WAVELENGTH_START)) *
-                            FloatP(INV_SMITS_DELTA);
-        binRGB = floor2int<Int32P>(xRGB);
-        offsetRGB = xRGB - FloatP(binRGB);
-
-        // CIE bins.
-        const FloatP xCIE = wl - FloatP(CIE_START);
-        binXYZ = floor2int<Int32P>(xCIE);
-        offsetXYZ = xCIE - FloatP(binXYZ);
+        const FloatP c = cosh(detail::WL_K * (wl - detail::WL_MU));
+        return FloatP(detail::WL_K / (detail::WL_TB - detail::WL_TA)) / (c * c);
     }
 
     // ---------------------------------------------------------------------------

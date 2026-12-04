@@ -145,7 +145,7 @@ namespace lux2
                         c.mediumTable->Gather(ray.medium, inMed);
                     RNGP rng = KeyedRNG(lane.seed, lane.sampleIdx, bounce,
                                         depthBase + Int32P(k), UInt32P(0u),
-                                        FLIGHT_SALT);
+                                        UInt64P(FLIGHT_SALT));
                     const FloatP uFlight = rng.NextFloat(inMed);
                     med->SampleInteraction(sw, ray, ray.mint, tEnd, uFlight,
                                            rng, &ms, inMed);

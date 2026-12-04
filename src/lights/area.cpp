@@ -433,7 +433,7 @@ namespace lux2
         nl = enoki::normalize(nl);
 
         // Shading dg at the emitter point.
-        DifferentialGeometryP d;
+        DifferentialGeometryP d{};
         d.p = lp;
         d.n = nl;
         d.ng = nl;
@@ -442,7 +442,8 @@ namespace lux2
         d.uv_v = FloatP(0.f);
 
         enoki::masked(*bsdf, active) = BSDFPtr(&g_areaEmissionBSDF);
-        *dg = d;
+        // Masked.
+        enoki::masked(*dg, active) = d;
         // Area density of choosing this point is uniform over the emitter.
         enoki::masked(*pdfArea, active) = FloatP(1.f / m_totalArea);
         enoki::masked(*LeOut, active) =

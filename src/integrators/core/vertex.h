@@ -59,17 +59,30 @@ namespace lux2
     }
 
     // A path vertex is a surface interaction or a medium scatter.
-    struct VertexP
+    template <typename Value>
+    struct Vertex
     {
+        using MaskP     = mask_t<Value>;
+        using FloatP    = Value;
+        using Point3fP  = Point<Value, 3>;
+        using Vector3fP = Vector<Value, 3>;
+        using DG        = DifferentialGeometry<Value>;
+        using BSDFPtr   = enoki::replace_scalar_t<Value, const BSDF *>;
+        using MediumPtr = enoki::replace_scalar_t<Value, const Medium *>;
+
         MaskP valid, isMedium;
         Point3fP p;
-        DifferentialGeometryP dg; // zeroed on medium lanes
+        DG dg;                    // zeroed on medium lanes
         Vector3fP wo;             // toward the previous vertex
         FloatP k;                 // Schlick k resolved at the event
         BSDFPtr bsdf;             // null on medium lanes
         // For any lane that was inside a medium.
         MediumPtr med;
+
+        ENOKI_STRUCT(Vertex, valid, isMedium, p, dg, wo, k, bsdf, med)
     };
+
+    using VertexP = Vertex<FloatP>;
 
     // Evaluate the vertex transport term toward wi.
     inline void EvalVertex(const VertexP &v, const SpectrumWavelengthsP &sw,
@@ -138,5 +151,10 @@ namespace lux2
     }
 
 } // namespace lux2
+
+// ---------------------------------------------------------------------------
+// Enoki struct support.
+// ---------------------------------------------------------------------------
+ENOKI_STRUCT_SUPPORT(lux2::Vertex, valid, isMedium, p, dg, wo, k, bsdf, med)
 
 #endif // LUX2_INTEGRATORS_VERTEX_H

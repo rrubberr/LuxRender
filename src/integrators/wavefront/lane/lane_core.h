@@ -37,13 +37,20 @@
 namespace lux2
 {
     // Isotropic ray cone.
-    struct RayCone
+    template <typename Value>
+    struct RayConeT
     {
+        using FloatP = Value;
+
         FloatP width;
         FloatP spread;
+
+        ENOKI_STRUCT(RayConeT, width, spread)
     };
 
-    LUX2_BLEND(RayCone, width, spread)
+    using RayCone = RayConeT<FloatP>;
+
+    LUX2_BLEND_T(RayConeT, width, spread)
 
     // Select.
     inline RayCone Select(const MaskP &m, const RayCone &a, const RayCone &b)
@@ -60,8 +67,18 @@ namespace lux2
     }
 
     // The segment being traced and the sample identity for random streams.
-    struct LaneCore
+    template <typename Value>
+    struct LaneCoreT
     {
+        using FloatP           = Value;
+        using UInt32P          = enoki::uint32_array_t<Value>;
+        using MaskP            = enoki::mask_t<Value>;
+        using Point3fP         = Point<Value, 3>;
+        using Vector3fP        = Vector<Value, 3>;
+        using SWCSpectrumP     = Value;
+        using SpectrumWavelengthsP = SpectrumWavelengths<Value>;
+        using RayCone          = RayConeT<Value>;
+
         Point3fP o;
         Vector3fP d;
         FloatP mint, maxt;
@@ -72,10 +89,15 @@ namespace lux2
         UInt32P seed, sampleIdx;
         MaskP alive;
         RayCone cone; // texture filter footprint carrier
+
+        ENOKI_STRUCT(LaneCoreT, o, d, mint, maxt, time, medium, sw, beta, seed,
+                     sampleIdx, alive, cone)
     };
 
-    LUX2_BLEND(LaneCore, o, d, mint, maxt, time, medium, sw, beta, seed,
-               sampleIdx, alive, cone)
+    using LaneCore = LaneCoreT<FloatP>;
+
+    LUX2_BLEND_T(LaneCoreT, o, d, mint, maxt, time, medium, sw, beta, seed,
+                 sampleIdx, alive, cone)
 
     // Rebuild the Embree boundary ray.
     inline RayP MakeRay(const LaneCore &c)
@@ -107,5 +129,12 @@ namespace lux2
     }
 
 } // namespace lux2
+
+// ---------------------------------------------------------------------------
+// Enoki struct support.
+// ---------------------------------------------------------------------------
+ENOKI_STRUCT_SUPPORT(lux2::RayConeT, width, spread)
+ENOKI_STRUCT_SUPPORT(lux2::LaneCoreT, o, d, mint, maxt, time, medium, sw, beta,
+                     seed, sampleIdx, alive, cone)
 
 #endif // LUX2_INTEGRATORS_LANE_LANE_CORE_H

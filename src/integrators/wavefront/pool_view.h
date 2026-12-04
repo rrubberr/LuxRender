@@ -39,8 +39,19 @@ namespace lux2
     namespace wf
     {
         // One vertex, gathered from the pool for the whole packet.
-        struct VertexData
+        template <typename Value>
+        struct VertexDataT
         {
+            using FloatP    = Value;
+            using UInt32P   = enoki::uint32_array_t<Value>;
+            using MaskP     = enoki::mask_t<Value>;
+            using Point3fP  = Point<Value, 3>;
+            using Vector3fP = Vector<Value, 3>;
+            using SWCSpectrumP = Value;
+            using DifferentialGeometryP = DifferentialGeometry<Value>;
+            using BSDFPtr   = enoki::replace_scalar_t<Value, const BSDF *>;
+            using MediumPtr = enoki::replace_scalar_t<Value, const Medium *>;
+
             Point3fP p;
             Vector3fP wb;
             DifferentialGeometryP dg;
@@ -51,13 +62,25 @@ namespace lux2
             FloatP dAW, dARW, rr, rrR, cosi, coso, d2;
             MaskP spec, isMed, recvHasN;
             UInt32P medID, medFrontID, medBackID;
+
+            ENOKI_STRUCT(VertexDataT, p, wb, dg, bsdf, med, flux, k, dAW, dARW,
+                         rr, rrR, cosi, coso, d2, spec, isMed, recvHasN, medID,
+                         medFrontID, medBackID)
         };
 
+        using VertexData = VertexDataT<FloatP>;
+
         // Three MIS words for the previous vertex term.
-        struct MisPair
+        template <typename Value>
+        struct MisPairT
         {
+            using FloatP = Value;
+
             FloatP cosi, coso, d2;
+
+            ENOKI_STRUCT(MisPairT, cosi, coso, d2)
         };
+        using MisPair = MisPairT<FloatP>;
         inline MisPair LoadMisPair(const PathStore &ps, const UInt32P &path,
                                    const Int32P &idx, const MaskP &act)
         {
@@ -71,11 +94,18 @@ namespace lux2
         }
 
         // Emitter vertex 0 needs position and normals only.
-        struct EmitVertexData
+        template <typename Value>
+        struct EmitVertexDataT
         {
+            using Point3fP = Point<Value, 3>;
+            using DifferentialGeometryP = DifferentialGeometry<Value>;
+
             Point3fP p;
             DifferentialGeometryP dg;
+
+            ENOKI_STRUCT(EmitVertexDataT, p, dg)
         };
+        using EmitVertexData = EmitVertexDataT<FloatP>;
 
         inline EmitVertexData LoadEmitVertex(const PathStore &ps,
                                              const UInt32P &path,
@@ -211,5 +241,14 @@ namespace lux2
 
     } // namespace wf
 } // namespace lux2
+
+// ---------------------------------------------------------------------------
+// Enoki struct support.
+// ---------------------------------------------------------------------------
+ENOKI_STRUCT_SUPPORT(lux2::wf::VertexDataT, p, wb, dg, bsdf, med, flux, k, dAW,
+                     dARW, rr, rrR, cosi, coso, d2, spec, isMed, recvHasN,
+                     medID, medFrontID, medBackID)
+ENOKI_STRUCT_SUPPORT(lux2::wf::MisPairT, cosi, coso, d2)
+ENOKI_STRUCT_SUPPORT(lux2::wf::EmitVertexDataT, p, dg)
 
 #endif // LUX2_INTEGRATORS_WF_POOL_VIEW_H
