@@ -96,7 +96,7 @@ namespace lux2
             void Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
                       const Vector3fP &wo, const DifferentialGeometryP &dg,
                       TransportMode mode, BSDFEvalP *out,
-                      MaskP active) const override
+                      uint32_t, MaskP active) const override
             {
                 (void)mode;
                 const FloatP cosig = dot(wo, dg.ng);

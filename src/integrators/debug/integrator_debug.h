@@ -420,6 +420,76 @@ namespace lux2
         double m_t0;
     };
 
+    // -----------------------------------------------------------------------
+    // SPPM firefly recorder
+    // -----------------------------------------------------------------------
+    enum SppmFireflyKind
+    {
+        SPPM_FF_DEPOSIT = 0, // single photon deposit (Shade/ShadeVolume)
+        SPPM_FF_RESOLVE,     // resolved indirect luma (ResolveIndirect)
+        SPPM_FF_NEE,         // eye phase NEE direct contribution
+        SPPM_FF_KIND_COUNT
+    };
+
+    // One contribution above the firefly threshold.
+    struct SppmFirefly
+    {
+        float value = 0.f; // magnitude that tripped the threshold
+        int kind = 0;      // SppmFireflyKind
+        uint32_t px = 0, py = 0;
+        uint32_t pass = 0;
+        bool volume = false;
+        // Deposit / photon terms.
+        int depth = 0;
+        float phi = 0.f, f = 0.f, cosT = 0.f, betaH = 0.f;
+        uint32_t matID = 0;
+        // Resolve terms.
+        float tau = 0.f, R2 = 0.f;
+        double Ne = 0.0;
+        uint32_t M = 0; // deposits this pass
+        // NEE terms.
+        float throughput = 0.f, Le = 0.f, Tr = 0.f, pdfL = 0.f;
+    };
+
+    // Global store flushed by End().
+    struct SppmDiagStore
+    {
+        std::vector<SppmFirefly> top; // min-heap on value
+        static constexpr size_t kTopN = 64;
+        uint64_t recordCalls = 0;
+        float maxByKind[SPPM_FF_KIND_COUNT] = {};
+        mutable std::mutex mtx;
+        void Insert(const SppmFirefly &f); // caller holds mutex
+    };
+
+    // Per worker accumulator merged into the store.
+    struct SppmDiagLocal
+    {
+        std::vector<SppmFirefly> fireflies;
+        uint64_t recordCalls = 0;
+        float maxByKind[SPPM_FF_KIND_COUNT] = {};
+        void Trim();
+    };
+
+    // Wavefront recorders compress lanes with value > threshold.
+    void SppmRecordDeposit(SppmDiagLocal *dl, float threshold, uint32_t pass,
+                           const UInt32P &id, const SWCSpectrumP &phi,
+                           const SWCSpectrumP &f, const FloatP &cosT,
+                           const FloatP &betaH, const UInt32P &matID,
+                           const SWCSpectrumP &s, MaskP cont, bool volume);
+    void SppmRecordNee(SppmDiagLocal *dl, float threshold, uint32_t pass,
+                       const FloatP &x, const FloatP &y, MaskP cont,
+                       const SWCSpectrumP &contrib, const FloatP &throughput,
+                       const FloatP &Le, const FloatP &Tr, const FloatP &pdfL,
+                       const Int32P &depth);
+    // Scalar recorder locks the store only on a hit.
+    void SppmRecordResolve(SppmDiagStore *store, float threshold,
+                           uint32_t pass, uint32_t px, uint32_t py, float luma,
+                           float tau, float R2, double Ne, uint32_t M,
+                           bool volume);
+    void SppmMergeTile(SppmDiagStore &store, SppmDiagLocal &dl);
+    void SppmEndDump(const SppmDiagStore &store, float threshold);
+
 #else // !LUX2_SPPM_DEBUG
 
     enum SppmPhase
@@ -444,6 +514,40 @@ namespace lux2
     public:
         explicit SppmTimer(int) {}
     };
+
+    enum SppmFireflyKind
+    {
+        SPPM_FF_DEPOSIT = 0,
+        SPPM_FF_RESOLVE,
+        SPPM_FF_NEE,
+        SPPM_FF_KIND_COUNT
+    };
+    struct SppmDiagStore
+    {
+    };
+    struct SppmDiagLocal
+    {
+    };
+    inline void SppmRecordDeposit(SppmDiagLocal *, float, uint32_t,
+                                  const UInt32P &, const SWCSpectrumP &,
+                                  const SWCSpectrumP &, const FloatP &,
+                                  const FloatP &, const UInt32P &,
+                                  const SWCSpectrumP &, MaskP, bool)
+    {
+    }
+    inline void SppmRecordNee(SppmDiagLocal *, float, uint32_t, const FloatP &,
+                              const FloatP &, MaskP, const SWCSpectrumP &,
+                              const FloatP &, const FloatP &, const FloatP &,
+                              const FloatP &, const Int32P &)
+    {
+    }
+    inline void SppmRecordResolve(SppmDiagStore *, float, uint32_t, uint32_t,
+                                  uint32_t, float, float, float, double,
+                                  uint32_t, bool)
+    {
+    }
+    inline void SppmMergeTile(SppmDiagStore &, SppmDiagLocal &) {}
+    inline void SppmEndDump(const SppmDiagStore &, float) {}
 
 #endif // LUX2_SPPM_DEBUG
 

@@ -27,6 +27,7 @@
 #include "core/integrator.h"
 #include "core/renderinghints.h"
 #include "core/sampler.h"
+#include "integrators/debug/integrator_debug.h"
 #include "integrators/sppm/sppm_arena.h"
 #include "integrators/sppm/sppm_types.h"
 #include "integrators/wavefront/lane/tile_ctx.h"
@@ -45,6 +46,7 @@ namespace lux2
     {
     public:
         explicit SPPMIntegrator(const sppm::Params &p) : m_p(p) {}
+        ~SPPMIntegrator() override;
 
         int PassCount() const override { return 1; }
         bool SupportsMedia() const override { return true; }
@@ -67,10 +69,10 @@ namespace lux2
     private:
         SpectrumWavelengthsP PassWavelength(uint32_t pass) const;
         void EyePhase(const Scene &, Film &, Sampler &, uint64_t basis,
-                      const SpectrumWavelengthsP &sw);
+                      const SpectrumWavelengthsP &sw, uint32_t pass);
         void EyeTile(const Scene &, const Tile &, Film &, Sampler &,
                      uint64_t basis, const SpectrumWavelengthsP &sw,
-                     const PixelSampler *ps);
+                     const PixelSampler *ps, uint32_t pass);
         void CompactAndInitRadius(uint32_t pass);
         void BuildGrid();
         void PhotonPhase(Sampler &, uint32_t pass, uint64_t basis,
@@ -97,6 +99,11 @@ namespace lux2
 
         // Medium enclosing the camera origin.
         UInt32P m_camMedium = UInt32P(LUX2_MEDIUM_CLEAR);
+
+#ifdef LUX2_SPPM_DEBUG
+        // Firefly diagnosis store (null unless params.diag).
+        std::unique_ptr<SppmDiagStore> m_diagStore;
+#endif
 
         // Eye pass traversal order.
         std::shared_ptr<PixelSampler> m_eyePixelSampler;

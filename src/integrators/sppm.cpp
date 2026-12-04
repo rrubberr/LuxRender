@@ -125,9 +125,22 @@ namespace lux2
         // Photons get their own ld stream sized to the pass.
         m_photonSampler =
             std::make_unique<LDSampler>(m_p.photonsPerPass, 0);
+
+#ifdef LUX2_SPPM_DEBUG
+        if (m_p.diag && m_p.diagThreshold > 0.f && !m_diagStore)
+            m_diagStore = std::make_unique<SppmDiagStore>();
+#endif
     }
 
-    void SPPMIntegrator::End(const Scene &) {}
+    SPPMIntegrator::~SPPMIntegrator() = default;
+
+    void SPPMIntegrator::End(const Scene &)
+    {
+#ifdef LUX2_SPPM_DEBUG
+        if (m_diagStore)
+            SppmEndDump(*m_diagStore, m_p.diagThreshold);
+#endif
+    }
 
     void SPPMIntegrator::RenderTile(const Scene &, const Tile &, Film &, Sampler &,
                                     IntegratorWorkerState *, uint64_t, uint32_t)
@@ -191,7 +204,8 @@ namespace lux2
 
             {
                 SppmTimer t(SPPM_PH_EYE);
-                EyePhase(scene, dest, sampler, basis, sw); // parallel over tiles
+                EyePhase(scene, dest, sampler, basis, sw,
+                         pass); // parallel over tiles
             }
             {
                 SppmTimer t(SPPM_PH_COMPACT);
@@ -242,7 +256,8 @@ namespace lux2
     // Eye
     // =========================================================================
     void SPPMIntegrator::EyePhase(const Scene &scene, Film &dest, Sampler &sampler,
-                                  uint64_t basis, const SpectrumWavelengthsP &sw)
+                                  uint64_t basis, const SpectrumWavelengthsP &sw,
+                                  uint32_t pass)
     {
         const int xStart = dest.XStart(), yStart = dest.YStart();
         const int nx = (int(m_arena.w) + kTile - 1) / kTile;
@@ -263,7 +278,7 @@ namespace lux2
                     tile.y1 =
                         std::min(tile.y0 + kTile, yStart + int(m_arena.h));
                     EyeTile(scene, tile, dest, sampler, basis, sw,
-                            m_eyePixelSampler.get());
+                            m_eyePixelSampler.get(), pass);
                 }
             });
     }
@@ -271,7 +286,7 @@ namespace lux2
     void SPPMIntegrator::EyeTile(const Scene &scene, const Tile &tile, Film &dest,
                                  Sampler &sampler, uint64_t basis,
                                  const SpectrumWavelengthsP &sw,
-                                 const PixelSampler *psProto)
+                                 const PixelSampler *psProto, uint32_t pass)
     {
         const Camera &camera = scene.GetCamera();
 
@@ -288,6 +303,13 @@ namespace lux2
         hooks.hCount = m_arena.h;
         hooks.aux = m_arena.aux.data();
         hooks.gridByPx = m_arena.gridByPx.data();
+
+#ifdef LUX2_SPPM_DEBUG
+        SppmDiagLocal dl;
+        hooks.diag = m_diagStore ? &dl : nullptr;
+        hooks.diagThreshold = m_p.diagThreshold;
+        hooks.pass = pass;
+#endif
 
         PathConfig cfg;
         cfg.FULL_MIS = false; // NEE only
@@ -353,6 +375,11 @@ namespace lux2
             walk(jobs);
         }
         retire.Flush(dest, true);
+
+#ifdef LUX2_SPPM_DEBUG
+        if (m_diagStore)
+            SppmMergeTile(*m_diagStore, dl);
+#endif
     }
 
     // =========================================================================
@@ -595,6 +622,13 @@ namespace lux2
                 hooks.passSeed = passSeed;
                 hooks.table = m_ctx.table;
 
+#ifdef LUX2_SPPM_DEBUG
+                SppmDiagLocal dl;
+                hooks.diag = m_diagStore ? &dl : nullptr;
+                hooks.diagThreshold = m_p.diagThreshold;
+                hooks.pass = pass;
+#endif
+
                 sppm::PhotonConsumer cons(m_ctx, hooks, sw);
                 sppm::PhotonLanes &st = cons.Tail();
                 uint32_t next = first;
@@ -657,6 +691,8 @@ namespace lux2
                     cons.FlushDeposits();
                 }
 #ifdef LUX2_SPPM_DEBUG
+                if (m_diagStore)
+                    SppmMergeTile(*m_diagStore, dl);
                 SppmPhotonStats().chunk +=
                     uint64_t(SppmRdtsc() - chunkT0);
                 SppmPhotonFlush();
@@ -745,6 +781,12 @@ namespace lux2
     {
         const double Ne = std::max(m_stats.photonsEmitted, 1.0);
         const size_t P = m_arena.pixels;
+#ifdef LUX2_SPPM_DEBUG
+        SppmDiagStore *ds = m_diagStore.get();
+        const float thr = m_p.diagThreshold;
+        const uint32_t diagPass = m_stats.pass;
+        const uint32_t w = m_arena.w;
+#endif
         tbb::parallel_for(
             tbb::blocked_range<size_t>(0, P, kGrainScan),
             [&](const tbb::blocked_range<size_t> &r)
@@ -763,6 +805,14 @@ namespace lux2
                             x += m_arena.tauX[i] * inv;
                             y += m_arena.tauY[i] * inv;
                             z += m_arena.tauZ[i] * inv;
+#ifdef LUX2_SPPM_DEBUG
+                            SppmRecordResolve(ds, thr, diagPass,
+                                              uint32_t(i % w), uint32_t(i / w),
+                                              float(m_arena.tauY[i] * inv),
+                                              m_arena.tauY[i],
+                                              m_arena.R2[i], Ne,
+                                              m_arena.dep[i].c, false);
+#endif
                         }
                     }
                     if (m_arena.seenV[i])
@@ -776,6 +826,14 @@ namespace lux2
                             x += m_arena.tauVX[i] * inv;
                             y += m_arena.tauVY[i] * inv;
                             z += m_arena.tauVZ[i] * inv;
+#ifdef LUX2_SPPM_DEBUG
+                            SppmRecordResolve(ds, thr, diagPass,
+                                              uint32_t(i % w), uint32_t(i / w),
+                                              float(m_arena.tauVY[i] * inv),
+                                              m_arena.tauVY[i],
+                                              m_arena.R2V[i], Ne,
+                                              m_arena.depV[i].c, true);
+#endif
                         }
                     }
                     m_arena.indirect[i * 3 + 0] = float(x);
@@ -816,6 +874,10 @@ namespace lux2
         p.startRadiusVolume = ps.FindOneFloat("startradiusvolume", 0.f);
         p.maxPhotonVolumeDepth =
             std::min(ps.FindOneInt("maxphotonvolumedepth", -1), int(MAX_DEPTH));
+
+        // Firefly diagnosis (requires a LUX2_SPPM_DEBUG build).
+        p.diag = ps.FindOneBool("diag", false);
+        p.diagThreshold = ps.FindOneFloat("diagthreshold", 0.f);
 
         // These parameters are ignored, but accepted for compatibility.
         const std::string acc =

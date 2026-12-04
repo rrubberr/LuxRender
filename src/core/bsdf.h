@@ -129,12 +129,15 @@ namespace lux2
                            MaskP active) const = 0;
 
         // Evaluate f(wi,wo)*|cos(0ᵢ)| and both directional pdfs writing into
-        // *out masked by active.
+        // *out masked by active. typeMask restricts the lobes included in the
+        // evaluation.
+        
+        // ENOKI_CALL_SUPPORT_METHOD treats the final argument as the lane activity mask!
         virtual void Eval(const SpectrumWavelengthsP &sw,
                           const Vector3fP &wi, const Vector3fP &wo,
                           const DifferentialGeometryP &dg,
                           TransportMode mode, BSDFEvalP *out,
-                          MaskP active) const = 0;
+                          uint32_t typeMask, MaskP active) const = 0;
 
         ENOKI_CALL_SUPPORT_FRIEND()
     };

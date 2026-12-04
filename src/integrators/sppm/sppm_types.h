@@ -120,6 +120,11 @@ namespace lux2
             float startRadiusVolume = 0.f;
             // -1 = share maxPhotonDepth for volume photon vertices.
             int maxPhotonVolumeDepth = -1;
+
+            // Record contributions above diagthreshold
+            // (0 = off). Requires LUX2_SPPM_DEBUG build.
+            bool diag = false;
+            float diagThreshold = 0.f;
         };
 
         struct PassStats

@@ -84,7 +84,7 @@ namespace lux2
         void Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
                   const Vector3fP &wo, const DifferentialGeometryP &dg,
                   TransportMode mode, BSDFEvalP *out,
-                  MaskP active) const override;
+                  uint32_t typeMask, MaskP active) const override;
 
         static std::shared_ptr<Material> CreateMaterial(const PluginContext &ctx);
 

@@ -75,7 +75,8 @@ namespace lux2
     inline void EvalVertex(const VertexP &v, const SpectrumWavelengthsP &sw,
                            const Vector3fP &wi, BSDFEvalP *ev,
                            FloatP *cosTerm, MaskP active,
-                           TransportMode mode = TransportMode::Radiance)
+                           TransportMode mode = TransportMode::Radiance,
+                           uint32_t typeMask = uint32_t(BSDFType::All))
     {
         const MaskP surf = active && !v.isMedium;
         const MaskP med = active && v.isMedium;
@@ -89,7 +90,7 @@ namespace lux2
         {
             // Radiance == reverse (wo toward the eye), no ng Jacobian in
             // Eval.f. ev.f carries |cos(theta_i)|.
-            v.bsdf->Eval(sw, wi, v.wo, v.dg, mode, ev, surf);
+            v.bsdf->Eval(sw, wi, v.wo, v.dg, mode, ev, typeMask, surf);
             enoki::masked(*cosTerm, surf) = abs(dot(wi, v.dg.n));
         }
         if (any(med))

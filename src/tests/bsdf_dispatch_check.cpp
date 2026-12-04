@@ -91,7 +91,8 @@ struct TestDiffuse : public BSDF {
 
     void Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
               const Vector3fP &wo, const DifferentialGeometryP &dg,
-              TransportMode mode, BSDFEvalP *out, MaskP active) const override {
+              TransportMode mode, BSDFEvalP *out,
+              uint32_t, MaskP active) const override {
         ++calls;
         enoki::masked(out->f, active) = SWCSpectrumP(FloatP(0.5f));
         // Forward pdf == Pdf(); reverse pdf == Pdf().
@@ -132,7 +133,7 @@ struct TestSpecular : public BSDF {
     // Delta/specular stub: Eval has no finite pdf, writes zeros.
     void Eval(const SpectrumWavelengthsP &, const Vector3fP &, const Vector3fP &,
               const DifferentialGeometryP &, TransportMode, BSDFEvalP *out,
-              MaskP active) const override {
+              uint32_t, MaskP active) const override {
         ++calls;
         enoki::masked(out->f, active) = SWCSpectrumP(0.f);
         enoki::masked(out->pdf, active) = FloatP(0.f);
@@ -378,7 +379,8 @@ void CheckEvalDispatch(const BsdfPtrTable &table) {
     ev.f = SWCSpectrumP(0.f);
     ev.pdf = FloatP(0.f);
     ev.pdfRev = FloatP(0.f);
-    ptr->Eval(sw, wi, wo, dg, TransportMode::Radiance, &ev, MaskP(true));
+    ptr->Eval(sw, wi, wo, dg, TransportMode::Radiance, &ev,
+              uint32_t(BSDFType::All), MaskP(true));
     FloatP pdfDirect = ptr->Pdf(sw, wi, wo, dg, uint32_t(BSDFType::All),
                                 TransportMode::Radiance, MaskP(true));
 

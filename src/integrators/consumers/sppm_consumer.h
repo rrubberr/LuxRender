@@ -23,6 +23,7 @@
 #define LUX2_INTEGRATORS_CONSUMERS_SPPM_CONSUMER_H
 
 #include "integrators/consumers/path_consumer.h"
+#include "integrators/debug/integrator_debug.h"
 #include "integrators/sppm/sppm_types.h"
 #include "integrators/wavefront/lane/light_pick.h"
 
@@ -60,6 +61,11 @@ namespace lux2
             uint32_t xCount = 0, hCount = 0;
             uint32_t *aux = nullptr;      // Arena::aux
             uint32_t *gridByPx = nullptr; // Arena::gridByPx
+#ifdef LUX2_SPPM_DEBUG
+            SppmDiagLocal *diag = nullptr;
+            float diagThreshold = 0.f;
+            uint32_t pass = 0;
+#endif
         };
 
         class SppmEyeConsumer : public PathConsumer
@@ -155,12 +161,20 @@ namespace lux2
                                 });
                             if (!any(de.ok))
                                 return;
-                            L = L + select(de.ok,
-                                           throughput * li.Le * de.ev.f *
-                                               de.Tr /
-                                               max(li.pdfL,
-                                                   FloatP(EPS_DENOM)),
-                                           SWCSpectrumP(0.f));
+                            const SWCSpectrumP contrib =
+                                select(de.ok,
+                                       throughput * li.Le * de.ev.f * de.Tr /
+                                           max(li.pdfL,
+                                               FloatP(EPS_DENOM)),
+                                       SWCSpectrumP(0.f));
+                            L = L + contrib;
+#ifdef LUX2_SPPM_DEBUG
+                            SppmRecordNee(m_h.diag, m_h.diagThreshold,
+                                          m_h.pass, mL.x, mL.y, de.ok,
+                                          contrib, FloatP(throughput),
+                                          FloatP(li.Le), de.Tr, li.pdfL,
+                                          depth);
+#endif
                         });
                 }
 
@@ -359,6 +373,11 @@ namespace lux2
             DepRec *depV = nullptr;
             uint32_t passSeed = 0;
             const BsdfPtrTable *table = nullptr;
+#ifdef LUX2_SPPM_DEBUG
+            SppmDiagLocal *diag = nullptr;
+            float diagThreshold = 0.f;
+            uint32_t pass = 0;
+#endif
         };
 
         // Batch (hitpoint id, photon direction, flux) so the aux load and
@@ -763,13 +782,29 @@ namespace lux2
                 BSDFEvalP ev2;
                 FloatP cosT;
                 // Eval.f includes |cos(theta_i)| for the photon direction.
+                // When glossy hitpoints are not stored, gather only the
+                // diffuse lobe: a mixed diffuse+glossy surface is stored as a
+                // diffuse hitpoint (storeSurf = hasDiffuse || ...), so
+                // evaluating the narrow coating peak here would inject an
+                // unbounded heavy tail from a rare photon. Restricting to the
+                // diffuse lobe matches what was actually stored.
+                const uint32_t gatherMask =
+                    m_h.prm->storeGlossy
+                        ? uint32_t(BSDFType::All)
+                        : uint32_t(BSDFType::DiffuseReflection);
                 EvalVertex(hv, m_sw, wiPhoton, &ev2, &cosT, ok,
-                           TransportMode::Radiance);
+                           TransportMode::Radiance, gatherMask);
                 const MaskP cosOk = ok && (cosT > FloatP(1e-6f));
                 // Scalar spectrum factor.
                 const SWCSpectrumP s =
                     select(cosOk, phiP * (ev2.f / cosT) * betaH,
                            SWCSpectrumP(0.f));
+
+#ifdef LUX2_SPPM_DEBUG
+                SppmRecordDeposit(m_h.diag, m_h.diagThreshold, m_h.pass, id,
+                                  phiP, ev2.f, cosT, betaH,
+                                  mw & UInt32P(0xFFFFu), s, cosOk, false);
+#endif
 
                 // Accumulate into one packed record/pixel.
                 DepRec *dep = m_h.dep;
@@ -839,13 +874,21 @@ namespace lux2
                 FloatP cosT;
                 EvalVertex(hv, m_sw, b.wi, &e2, &cosT, ok,
                            TransportMode::Radiance);
-                // TRAP: for medium lanes EvalVertex returns f == phase AND
+                // WARNING: for medium lanes EvalVertex returns f == phase AND
                 // cosT == phase. The surface formula f / cosT would be a
                 // constant 1. Use f directly.
                 const MaskP good = ok && (e2.f > SWCSpectrumP(0.f));
                 const SWCSpectrumP s =
                     select(good, b.phi * e2.f * betaOverSigmaS,
                            SWCSpectrumP(0.f));
+
+#ifdef LUX2_SPPM_DEBUG
+                SppmRecordDeposit(m_h.diag, m_h.diagThreshold, m_h.pass, b.id,
+                                  b.phi, e2.f, FloatP(1.f), betaOverSigmaS,
+                                  recx::U(hf, HpTag::matID::Word) &
+                                      UInt32P(0xFFFFu),
+                                  s, good, true);
+#endif
 
                 alignas(64) float xa[SimdLanes], ya[SimdLanes], za[SimdLanes];
                 alignas(64) uint32_t idA[SimdLanes], mA[SimdLanes];
