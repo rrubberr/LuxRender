@@ -60,7 +60,7 @@ namespace lux2
                 UInt32P(uint32_t(BSDFType::Null) | uint32_t(BSDFType::SpecularTransmission));
             enoki::masked(s->specular, active) = MaskP(true);
 
-            // Lux SingleBSDF kills the lane when |Dot(wo, ng)| is grazing
+            // Legacy SingleBSDF kills the lane when |Dot(wo, ng)| is grazing
             // so a near-tangent hit terminates. A typeMask without Null
             // rejects the lane as well.
             const FloatP cosWo = dot(wo, dg.ng);
@@ -74,7 +74,7 @@ namespace lux2
                    const DifferentialGeometryP &, uint32_t, TransportMode,
                    MaskP) const override
         {
-            // Lux NullTransmission::Pdf is 1 for the straight through pair.
+            // Legacy NullTransmission::Pdf is 1 for the straight through pair.
             return select(dot(wo, wi) <= FloatP(-1.f) + EPS_ONE, FloatP(1.f),
                           FloatP(0.f));
         }
@@ -83,7 +83,7 @@ namespace lux2
                   const DifferentialGeometryP &, TransportMode, BSDFEvalP *out,
                   uint32_t, MaskP active) const override
         {
-            // Lux NullTransmission::F is 1 only for the straight through pair
+            // Legacy NullTransmission::F is 1 only for the straight through pair
             // but zero in NEE.
             const MaskP straight = dot(wo, wi) <= FloatP(-1.f) + EPS_ONE;
             enoki::masked(out->f, active) =

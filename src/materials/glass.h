@@ -36,7 +36,7 @@ namespace lux2
     class PluginContext;
 
     // Specular glass is a reflection & transmission delta BSDF with
-    // weighted component selection, Cauchy dispersion, thin-film
+    // weighted component selection, Cauchy dispersion, thinfilm
     // on reflection, and a no-refraction mode.
 
     class GlassMaterial : public Material, public BSDF
@@ -75,7 +75,7 @@ namespace lux2
                      TransportMode mode, uint32_t typeMask,
                      MaskP active) const override;
 
-        // Both lobes are delta so no finite solid-angle density.
+        // Both lobes are delta so no finite solid angle density.
         FloatP Pdf(const SpectrumWavelengthsP &, const Vector3fP &, const Vector3fP &,
                    const DifferentialGeometryP &, uint32_t, TransportMode,
                    MaskP) const override

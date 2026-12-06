@@ -49,7 +49,7 @@ namespace lux2
             const FloatP v2 = sqr(v);
             *roughness = u * v;
             // anisotropy = u2 < v2 ? 1 - u2/v2 : v2/u2 - 1, always >= 0.
-            // Prevent zero division because Lux degenerate u == v == 0
+            // Prevent zero division because Legacy degenerate u == v == 0
             // would divide by zero.
             const FloatP a =
                 select(u2 < v2, FloatP(1.f) - u2 / max(v2, EPS_DENOM),
@@ -96,7 +96,7 @@ namespace lux2
         const FresnelGeneralP fg = m_fresnel->Evaluate(dg, sw, active);
         const Frame fr = makeFrame(dg);
 
-        // Lux MicrofacetReflection::SampleF in (sn,tn,nn).
+        // Legacy MicrofacetReflection::SampleF in (sn,tn,nn).
         const Vector3fP woL = fr.toLocal(wo);
         Vector3fP whL;
         FloatP d, pdf;
@@ -176,7 +176,7 @@ namespace lux2
         // Metal is a single glossy/specular lobe; nothing to restrict.
         (void)typeMask;
 
-        // Lux NEE SingleBSDF::F(sw, woW=light, wiW=eye, reverse=true) ->
+        // Legacy NEE SingleBSDF::F(sw, woW=light, wiW=eye, reverse=true) ->
         // MicrofacetReflection::F(wo=light, wi=eye). For Lux2 the light
         // direction is wi and the eye direction is wo!
         FloatP roughness, anisotropy;
@@ -204,7 +204,7 @@ namespace lux2
                          (FloatP(4.f) * max(cosI, EPS_DENOM)) *
                          F;
 
-        // Lux SingleBSDF::F side test where dot(wiW=eye, ng)/Dot(woW=light, ng)
+        // Legacy SingleBSDF::F side test where dot(wiW=eye, ng)/Dot(woW=light, ng)
         // and st < 0 rejects the BRDF, st == 0 rejects everything.
         const FloatP st = sideTest(wi, wo, dg);
         const MaskP ok = valid && (st > FloatP(0.f));

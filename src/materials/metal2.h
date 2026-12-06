@@ -74,7 +74,7 @@ namespace lux2
                    const Vector3fP &wo, const DifferentialGeometryP &dg,
                    uint32_t, TransportMode, MaskP active) const override;
 
-        // Lux MicrofacetReflection::F present so keep NEE live.
+        // Legacy MicrofacetReflection::F present so keep NEE live.
         void Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
                   const Vector3fP &wo, const DifferentialGeometryP &dg,
                   TransportMode mode, BSDFEvalP *out,

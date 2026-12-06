@@ -37,7 +37,7 @@ namespace lux2
     class PluginContext;
 
     // Matte is a single diffuse reflection lobe that's Lambertian when sigma == 0
-    // and Oren-Nayar otherwise. Lux picks the lobe in GetBSDF serially but Lux2
+    // and Oren-Nayar otherwise. Legacy picks the lobe in GetBSDF serially but Lux2
     // evaluates the Oren-Nayar form with per-lane A/B coefficients to reduce to
     // Lambertian at sigma == 0.
 
@@ -68,9 +68,9 @@ namespace lux2
                      TransportMode mode, uint32_t typeMask,
                      MaskP active) const override;
 
-        // Lux BxDF::Pdf cosine density solid angle pdf where
+        // Legacy BxDF::Pdf cosine density solid angle pdf where
         // SameHemisphere ? |cos(wi)| * INVPI : 0. No ng side test, because
-        // Lux SingleBSDF::Pdf only checks the lobe.
+        // Legacy SingleBSDF::Pdf only checks the lobe.
         FloatP Pdf(const SpectrumWavelengthsP &, const Vector3fP &wi,
                    const Vector3fP &wo, const DifferentialGeometryP &dg,
                    uint32_t, TransportMode, MaskP) const override
@@ -79,7 +79,7 @@ namespace lux2
                           abs(dot(wi, dg.n)) * INVPI, FloatP(0.f));
         }
 
-        // Lux Lambertian/OrenNayar F() is non-empty. f carries
+        // Legacy Lambertian/OrenNayar F() is non-empty. f carries
         // |cos(light)|; pdf/pdfRev are the solid-angle densities for MIS.
         void Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
                   const Vector3fP &wo, const DifferentialGeometryP &dg,

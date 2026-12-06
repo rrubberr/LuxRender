@@ -65,7 +65,7 @@ namespace lux2
                            m_cauchyb->Evaluate(dg, sw, active), sw.w);
         fg.k = FloatP(0.f);
         fg.model = FresnelModel::Dielectric;
-        // Reproduces Lux FresnelCauchy two sided behavior
+        // Reproduces Legacy FresnelCauchy two sided behavior
         // where F = 1 under TIR.
         return FresnelGeneralEvaluate(fg, cosi);
     }
@@ -81,7 +81,7 @@ namespace lux2
         if (none(active))
             return;
 
-        // Lux evaluates (sn, tn, dgShading.nn) with signed cosines
+        // Legacy evaluates (sn, tn, dgShading.nn) with signed cosines
         // so worldspace dot products against the unflipped shading
         // normal are equivalent.
         const FloatP cosi = dot(wo, dg.n);
@@ -92,7 +92,7 @@ namespace lux2
 
         const FloatP F = FresnelAt(sw, dg, cosi, active);
 
-        // Lux MultiBSDF component weights are pure Fresnel without Kr/Kt.
+        // Legacy MultiBSDF component weights are pure Fresnel without Kr/Kt.
         // A component exists where K is not black.
         FloatP wR, wT;
         if (m_architectural)
@@ -123,8 +123,8 @@ namespace lux2
         const FloatP total = wR + wT;
         const MaskP selOk = total > FloatP(0.f);
 
-        // Lux selection u3 *= totalWeight, scan components in order,
-        // reflection added by Glass::GetBSDF. Lux falls back to the
+        // Legacy selection u3 *= totalWeight, scan components in order,
+        // reflection added by Glass::GetBSDF. Legacy falls back to the
         // last positive weight component when rounding leaves u3 >= 0.
         const MaskP pickR =
             selOk && (((ucomp * total) < wR) || !(wT > FloatP(0.f)));
@@ -153,7 +153,7 @@ namespace lux2
         const FloatP eta =
             select(entering || MaskP(m_architectural), FloatP(1.f) / ior, ior);
         const FloatP sint2 = eta * eta * sini2;
-        // Lux fails the sample under TIR; with F = 1 exactly on TIR lanes
+        // Legacy fails the sample under TIR; with F = 1 exactly on TIR lanes
         // wT is 0 so they are never selected.
         const MaskP tir = sint2 >= FloatP(1.f);
         const FloatP cost = sqrt(max(FloatP(1.f) - sint2, FloatP(0.f)));
@@ -165,7 +165,7 @@ namespace lux2
         FloatP fT;
         if (m_architectural)
         {
-            // Lux architectural glass where reverse=true (Radiance) applies
+            // Legacy architectural glass where reverse=true (Radiance) applies
             // the entry Fresnel on the exit side and reverse=false
             // (Importance) on the entry side.
             const FloatP one(1.f);
@@ -177,7 +177,7 @@ namespace lux2
         }
         else if (mode == TransportMode::Radiance)
         {
-            // Lux reverse=true where (1 - F(cost)) * eta^2 * T. Fresnel is
+            // Legacy reverse=true where (1 - F(cost)) * eta^2 * T. Fresnel is
             // evaluated at the signed transmitted cosine and eta^2 is the
             // radiance Jacobian on the eye path.
             const FloatP Ft = FresnelAt(sw, dg, cosT, active);
@@ -185,19 +185,19 @@ namespace lux2
         }
         else
         {
-            // Lux reverse=false: (1 - F(cosi)) * |cosi / cost| * T,
+            // Legacy reverse=false: (1 - F(cosi)) * |cosi / cost| * T,
             // the cosine ratio is the light path Jacobian.
             fT = (FloatP(1.f) - F) * abs(cosi / max(cost, EPS_ONE)) * T;
         }
 
         const Vector3fP wi = select(pickR, wiR, wiT);
-        // Lux MultiBSDF specular branch pdf *= w and f /= w. The 1/w
+        // Legacy MultiBSDF specular branch pdf *= w and f /= w. The 1/w
         // gain cancels the Fresnel weight (f_R = F*R/F = R when both lobes
         // exist) which keeps prevPdf = w correct for FULL_MIS.
         FloatP f = select(pickR, fR, fT) / max(w, EPS_DENOM);
         FloatP pdf = w;
 
-        // Lux side test against the geometric normal with a grazing
+        // Legacy side test against the geometric normal with a grazing
         // epsilon where st > 0 rejects BTDFs, st < 0 rejects BRDFs,
         // st == 0 rejects everything. TIR only kills the transmission
         // lobe.
@@ -206,7 +206,7 @@ namespace lux2
                                     (st < FloatP(0.f)) && !tir);
 
         const MaskP ok = active && selOk && lobeOk && (w > FloatP(0.f));
-        // Lux applies the ng Jacobian only when reverse=false
+        // Legacy applies the ng Jacobian only when reverse=false
         // (Importance); the eye path (Radiance) skips it.
         f = select(ok, f * modeJacobian(mode, st), SWCSpectrumP(0.f));
         pdf = select(ok, pdf, FloatP(0.f));
@@ -259,7 +259,7 @@ namespace lux2
                 min(m_Kt->Evaluate(dg, sw, active), FloatP(1.f));
 
             const FloatP st = sideTest(wo, wi, dg);
-            // Lux SimpleSpecularTransmission::F straight test uses
+            // Legacy SimpleSpecularTransmission::F straight test uses
             // MachineEpsilon::E(1.f).
             const MaskP straight =
                 dot(wo, wi) <= (FloatP(-1.f) + EPS_ONE);

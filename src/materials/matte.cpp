@@ -44,7 +44,7 @@ namespace lux2
         *R = min(max(m_Kd->Evaluate(dg, sw, active), FloatP(0.f)),
                  FloatP(1.f));
 
-        // Lux OrenNayar ctor with sigma clamped to [0,90] degrees.
+        // Legacy OrenNayar ctor with sigma clamped to [0,90] degrees.
         const OrenNayarCoeffs c =
             orenNayarCoeffs(m_sigma->Evaluate(dg, sw, active));
         *A = c.A;
@@ -66,7 +66,7 @@ namespace lux2
         FloatP A, B;
         coefficients(dg, sw, active, &R, &A, &B);
 
-        // Lux Lambertian/OrenNayar SampleF to cosine sample the hemisphere
+        // Legacy Lambertian/OrenNayar SampleF to cosine sample the hemisphere
         // about the unflipped shading normal and flip with wo's side.
         const Vector3fP wi = cosineSampleHemisphere(dg.n, wo, u0, u1);
         const MaskP sameHemi = sameHemisphere(wo, wi, dg.n);
@@ -77,9 +77,9 @@ namespace lux2
         // Oren-Nayar term that reduces to Lambertian at sigma == 0.
         const FloatP on = orenNayarTerm({A, B}, wo, wi, dg.n);
 
-        // Eye path (Radiance is Lux reverse=true): f = ON * R, the
+        // Eye path (Radiance is Legacy reverse=true): f = ON * R, the
         // cosine/pdf factors cancel. Importance folds |cos_o / cos_i|
-        // (Lux SampleF) then the ng Jacobian (SingleBSDF).
+        // (Legacy SampleF) then the ng Jacobian (SingleBSDF).
         FloatP f = on * R;
         if (mode == TransportMode::Importance)
             f = f * abs(cosO / max(abs(cosI), EPS_DENOM));
@@ -113,7 +113,7 @@ namespace lux2
         // Matte is a single diffuse lobe; nothing to restrict.
         (void)typeMask;
 
-        // Lux NEE calls SingleBSDF::F(sw, wi_light, wo_eye, reverse=true) where
+        // Legacy NEE calls SingleBSDF::F(sw, wi_light, wo_eye, reverse=true) where
         // Lambertian/OrenNayar F() is non-empty so matte contributes to NEE.
         // The integrator divides by the light pdf only.
         SWCSpectrumP R;
@@ -122,20 +122,20 @@ namespace lux2
 
         const FloatP cosL = abs(dot(wi, dg.n));
 
-        // Lux F(wo=light, wi=eye): INVPI * |cos(light)| *
+        // Legacy F(wo=light, wi=eye): INVPI * |cos(light)| *
         // (A + B * maxcos * sinL * sinE / max(|cos|,|cos|)) * R. The ON term
         // is symmetric in the two directions and depends only on |cos|.
         const FloatP on = orenNayarTerm({A, B}, wi, wo, dg.n);
         SWCSpectrumP f = INVPI * cosL * on * R;
 
-        // Lux side test in F: Dot(wo_eye, ng) / Dot(wi_light, ng);
+        // Legacy side test in F: Dot(wo_eye, ng) / Dot(wi_light, ng);
         // st < 0 rejects the BRDF, st == 0 rejects everything.
         const FloatP st = sideTest(wi, wo, dg);
         const MaskP ok = active && (st > FloatP(0.f));
         f = select(ok, f * modeJacobian(mode, st), SWCSpectrumP(0.f));
 
         enoki::masked(out->f, active) = f;
-        // Solid angle densities for MIS (Lux BxDF::Pdf both ways).
+        // Solid angle densities for MIS (Legacy BxDF::Pdf both ways).
         const MaskP sameHemi = sameHemisphere(wo, wi, dg.n);
         enoki::masked(out->pdf, active) =
             select(sameHemi, abs(dot(wi, dg.n)) * INVPI, FloatP(0.f));
