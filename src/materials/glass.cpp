@@ -42,18 +42,6 @@ namespace lux2
             return index + cb / (lambdaNm * lambdaNm);
         }
 
-        // Thin film of the reflection Fresnel where
-        // f *= cos^2(4*pi*film/lambda * sqrt(filmindex^2 - sin^2 theta) + pi).
-        inline FloatP filmPhase(const FloatP &film, const FloatP &filmindex,
-                                const FloatP &sinTheta2, const FloatP &lambdaNm)
-        {
-            const FloatP s =
-                sqrt(max(filmindex * filmindex - sinTheta2, FloatP(0.f)));
-            const FloatP pd =
-                fmadd(FloatP(4.f) * PI * film / lambdaNm, s, FloatP(PI));
-            const FloatP c = cos(pd);
-            return c * c;
-        }
     } // namespace
 
     FloatP GlassMaterial::FresnelAt(const SpectrumWavelengthsP &sw,

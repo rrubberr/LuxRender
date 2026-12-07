@@ -34,7 +34,7 @@ namespace lux2
                            const DifferentialGeometryP &dg)
     {
         const FloatP cosWo = dot(wo, dg.ng);
-        // Lux MultiBSDF/SingleBSDF sideTest rejects with MachineEpsilon::E(1.f).
+        // Legacy MultiBSDF/SingleBSDF sideTest rejects with MachineEpsilon::E(1.f).
         return select(abs(cosWo) < EPS_ONE, FloatP(0.f),
                       dot(wi, dg.ng) / cosWo);
     }
@@ -45,6 +45,19 @@ namespace lux2
     {
         // Mode is scalar, so a plain branch is ok.
         return mode == TransportMode::Importance ? abs(st) : FloatP(1.f);
+    }
+
+    // Thin film interference multiplier on a specular reflection where
+    // f *= cos^2(4*pi*film/lambda * sqrt(filmindex^2 - sin^2 theta) + pi).
+    inline FloatP filmPhase(const FloatP &film, const FloatP &filmindex,
+                            const FloatP &sinTheta2, const FloatP &lambdaNm)
+    {
+        const FloatP s =
+            sqrt(max(filmindex * filmindex - sinTheta2, FloatP(0.f)));
+        const FloatP pd =
+            fmadd(FloatP(4.f) * PI * film / lambdaNm, s, FloatP(PI));
+        const FloatP c = cos(pd);
+        return c * c;
     }
 
 } // namespace lux2
