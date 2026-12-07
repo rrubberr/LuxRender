@@ -108,18 +108,25 @@ namespace lux2
         const Frame fr = makeFrame(dg);
         const Vector3fP woL = fr.toLocal(wo);
 
-        // Both lobes report Weight() == 1 so the weights are constant.
+        // The specular lobe (SpecularReflection) inherits
+        // SimpleSpecularReflection::Weight() == F.Filter(sw), i.e. the Kr
+        // conductor Fresnel at CosTheta(wo).
+        const FloatP cosiL = woL.z();
+        const FresnelGeneralP fgSp =
+            conductorFresnel(min(m_Kr->Evaluate(dg, sw, active), FloatP(1.f)));
+        const FloatP Fsp = FresnelGeneralEvaluate(fgSp, cosiL);
+
         const bool mfIn =
             (typeMask & uint32_t(BSDFType::GlossyReflection)) != 0u;
         const bool spIn =
             (typeMask & uint32_t(BSDFType::SpecularReflection)) != 0u;
         const FloatP wMf = mfIn ? FloatP(1.f) : FloatP(0.f);
-        const FloatP wSp = spIn ? FloatP(1.f) : FloatP(0.f);
+        const FloatP wSp = spIn ? Fsp : FloatP(0.f);
         const FloatP total = wMf + wSp;
         const MaskP selOk = total > FloatP(0.f);
 
         // u2 *= totalWeight, scan in add order (microfacet first), first
-        // positive weight picked. With equal weights this is 50/50.
+        // positive weight picked. P(microfacet) == wMf / total.
         const MaskP pickMf =
             selOk && (((u2 * total) < wMf) || !(wSp > FloatP(0.f)));
         const FloatP w = select(pickMf, wMf, wSp) / max(total, EPS_DENOM);
@@ -147,14 +154,8 @@ namespace lux2
         // SpecularReflection lobe (R == 1, FresnelGeneral from Kr): perfect
         // reflection wi = 2(n . wo)n - wo in the local frame.
         const Vector3fP nn(0.f, 0.f, 1.f);
-        const FloatP cosiL = woL.z();
         const Vector3fP wiSpL =
             fmadd(nn, FloatP(2.f) * cosiL, woL * (-FloatP(1.f)));
-        const FresnelGeneralP fgSp =
-            conductorFresnel(min(m_Kr->Evaluate(dg, sw, active), FloatP(1.f)));
-        // Legacy SpecularReflection::SampleF evaluates the Fresnel at
-        // CosTheta(wo).
-        const FloatP Fsp = FresnelGeneralEvaluate(fgSp, cosiL);
         SWCSpectrumP fSp = Fsp;
         const FloatP film = m_film->Evaluate(dg, sw, active);
         const FloatP filmindex = m_filmindex->Evaluate(dg, sw, active);
@@ -175,7 +176,6 @@ namespace lux2
         const SWCSpectrumP fLobe = select(pickMf, fMf, fSp);
         const FloatP pdfLobe = select(pickMf, mfPdfOut, spPdfOut);
 
-        // Legacy MultiBSDF specular branch where pdf *= w and f /= w.
         SWCSpectrumP f = fLobe / max(w, EPS_DENOM);
         FloatP pdf = pdfLobe * w;
 
@@ -207,7 +207,10 @@ namespace lux2
                                    uint32_t typeMask, TransportMode,
                                    MaskP active) const
     {
-        // Legacy MultiBSDF::Pdf is the weight normalized mixture.
+        // Legacy MultiBSDF::Pdf is the weight normalized mixture
+        // (sum Pdf_i * w_i) / (sum w_i). The microfacet lobe has Weight() == 1
+        // and the specular delta has Weight() == F.Filter(sw) (the Kr Fresnel,
+        // identity Filter in the monochromatic regime) but Pdf() == 0.
         const bool mfIn =
             (typeMask & uint32_t(BSDFType::GlossyReflection)) != 0u;
         const bool spIn =
@@ -215,27 +218,33 @@ namespace lux2
         if (!mfIn && !spIn)
             return FloatP(0.f);
 
+        const Frame fr = makeFrame(dg);
+        const Vector3fP woL = fr.toLocal(wo);
+        const Vector3fP wiL = fr.toLocal(wi);
+        Vector3fP whL = wiL + woL;
+        const FloatP len2 = dot(whL, whL);
+        const MaskP valid = active && (len2 > FloatP(0.f));
+        enoki::masked(whL, valid) = whL * rsqrt(max(len2, EPS_DENOM));
+        enoki::masked(whL, whL.z() < FloatP(0.f)) = -whL;
+
         FloatP mfPdf = FloatP(0.f);
         if (mfIn)
         {
             FloatP roughness, anisotropy;
             schlickParams(dg, sw, active, m_nu, m_nv, &roughness, &anisotropy);
             const SchlickDistribution md(roughness, anisotropy);
-            const Frame fr = makeFrame(dg);
-            const Vector3fP woL = fr.toLocal(wo);
-            const Vector3fP wiL = fr.toLocal(wi);
-            Vector3fP whL = wiL + woL;
-            const FloatP len2 = dot(whL, whL);
-            const MaskP valid = active && (len2 > FloatP(0.f));
-            enoki::masked(whL, valid) = whL * rsqrt(max(len2, EPS_DENOM));
-            enoki::masked(whL, whL.z() < FloatP(0.f)) = -whL;
             mfPdf = md.Pdf(whL) /
                     (FloatP(4.f) * max(abs(dot(woL, whL)), EPS_DENOM));
             mfPdf = select(valid, mfPdf, FloatP(0.f));
         }
-        // The specular delta contributes 0 to the solid angle density.
-        const FloatP total = (mfIn ? FloatP(1.f) : FloatP(0.f)) +
-                             (spIn ? FloatP(1.f) : FloatP(0.f));
+        // Specular weight enters the denominator only (its Pdf is 0).
+        const FloatP wSp =
+            spIn ? FresnelGeneralEvaluate(
+                       conductorFresnel(min(m_Kr->Evaluate(dg, sw, active),
+                                            FloatP(1.f))),
+                       woL.z())
+                 : FloatP(0.f);
+        const FloatP total = (mfIn ? FloatP(1.f) : FloatP(0.f)) + max(wSp, FloatP(0.f));
         return mfPdf / max(total, EPS_DENOM);
     }
 
@@ -249,9 +258,12 @@ namespace lux2
             return;
 
         // Legacy NEE calls MultiBSDF::F(sw, woW=light, wiW=eye, reverse=true)
-        // which sums the lobe F()s.
+        // which sums the lobe F()s. SpecularReflection::F is empty so only the
+        // microfacet lobe contributes; its f carries |cos(light)|.
         const bool mfIn =
             (typeMask & uint32_t(BSDFType::GlossyReflection)) != 0u;
+        const bool spIn =
+            (typeMask & uint32_t(BSDFType::SpecularReflection)) != 0u;
 
         FloatP roughness, anisotropy;
         schlickParams(dg, sw, active, m_nu, m_nv, &roughness, &anisotropy);
@@ -286,15 +298,29 @@ namespace lux2
         f = select(ok, f * modeJacobian(mode, st), SWCSpectrumP(0.f));
 
         enoki::masked(out->f, active) = f;
-        // Mixture solid angle densities for MIS.
+        // Mixture solid angle densities for MIS (MultiBSDF::Pdf).
+        const FresnelGeneralP fgSp =
+            conductorFresnel(min(m_Kr->Evaluate(dg, sw, active), FloatP(1.f)));
+        const FloatP wSpEye = spIn ? FresnelGeneralEvaluate(fgSp, eyeL.z())
+                                   : FloatP(0.f);
+        const FloatP wSpLight = spIn ? FresnelGeneralEvaluate(fgSp, lightL.z())
+                                     : FloatP(0.f);
         const FloatP fwd =
             md.Pdf(whL) / (FloatP(4.f) * max(abs(dot(eyeL, whL)), EPS_DENOM));
         const FloatP rev =
             md.Pdf(whL) / (FloatP(4.f) * max(abs(dot(lightL, whL)), EPS_DENOM));
         enoki::masked(out->pdf, active) =
-            select(valid && mfIn, fwd * FloatP(0.5f), FloatP(0.f));
+            select(valid && mfIn,
+                   fwd / max((mfIn ? FloatP(1.f) : FloatP(0.f)) +
+                                 max(wSpEye, FloatP(0.f)),
+                             EPS_DENOM),
+                   FloatP(0.f));
         enoki::masked(out->pdfRev, active) =
-            select(valid && mfIn, rev * FloatP(0.5f), FloatP(0.f));
+            select(valid && mfIn,
+                   rev / max((mfIn ? FloatP(1.f) : FloatP(0.f)) +
+                                 max(wSpLight, FloatP(0.f)),
+                             EPS_DENOM),
+                   FloatP(0.f));
     }
 
     std::shared_ptr<Material> ShinyMetalMaterial::CreateMaterial(

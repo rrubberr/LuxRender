@@ -23,6 +23,7 @@
 #define LUX2_BSDF_UTIL_H
 
 #include "core/bsdf.h"
+#include "core/fresnel.h"
 #include "core/math/math.h"
 
 namespace lux2
@@ -58,6 +59,24 @@ namespace lux2
             fmadd(FloatP(4.f) * PI * film / lambdaNm, s, FloatP(PI));
         const FloatP c = cos(pd);
         return c * c;
+    }
+
+    // Cauchy dispersion IOR eta(lambda) = index + cb / lambda^2.
+    inline FloatP cauchyIor(const FloatP &index, const FloatP &cb,
+                            const FloatP &lambdaNm)
+    {
+        return index + cb / (lambdaNm * lambdaNm);
+    }
+
+    // Legacy FresnelCauchy dielectric reflectance at signed cosi (>0 entering,
+    // <0 exiting) with the Cauchy IOR.
+    inline FloatP cauchyFresnel(const FloatP &ior, const FloatP &cosi)
+    {
+        FresnelGeneralP fg;
+        fg.eta = ior;
+        fg.k = FloatP(0.f);
+        fg.model = FresnelModel::Dielectric;
+        return FresnelGeneralEvaluate(fg, cosi);
     }
 
 } // namespace lux2

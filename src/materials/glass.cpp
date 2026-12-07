@@ -33,29 +33,16 @@
 namespace lux2
 {
 
-    namespace
-    {
-        // Cauchy IOR eta(lambda) = index + cb / lambda^2.
-        inline FloatP cauchyIor(const FloatP &index, const FloatP &cb,
-                                const FloatP &lambdaNm)
-        {
-            return index + cb / (lambdaNm * lambdaNm);
-        }
-
-    } // namespace
-
     FloatP GlassMaterial::FresnelAt(const SpectrumWavelengthsP &sw,
                                     const DifferentialGeometryP &dg,
                                     const FloatP &cosi, MaskP active) const
     {
-        FresnelGeneralP fg;
-        fg.eta = cauchyIor(m_index->Evaluate(dg, sw, active),
-                           m_cauchyb->Evaluate(dg, sw, active), sw.w);
-        fg.k = FloatP(0.f);
-        fg.model = FresnelModel::Dielectric;
-        // Reproduces Legacy FresnelCauchy two sided behavior
-        // where F = 1 under TIR.
-        return FresnelGeneralEvaluate(fg, cosi);
+        // Reproduces Legacy FresnelCauchy two sided behavior where F = 1 under
+        // TIR via the shared cauchyFresnel helper.
+        return cauchyFresnel(cauchyIor(m_index->Evaluate(dg, sw, active),
+                                       m_cauchyb->Evaluate(dg, sw, active),
+                                       sw.w),
+                             cosi);
     }
 
     void GlassMaterial::SampleF(const SpectrumWavelengthsP &sw,
