@@ -48,13 +48,11 @@ namespace lux2
             const FloatP u2 = sqr(u);
             const FloatP v2 = sqr(v);
             *roughness = u * v;
-            // anisotropy = u2 < v2 ? 1 - u2/v2 : v2/u2 - 1, always >= 0.
-            // Prevent zero division because Legacy degenerate u == v == 0
-            // would divide by zero.
+            // anisotropy = u2 < v2 ? 1 - u2/v2 : v2/u2 - 1.
             const FloatP a =
                 select(u2 < v2, FloatP(1.f) - u2 / max(v2, EPS_DENOM),
                        v2 / max(u2, EPS_DENOM) - FloatP(1.f));
-            *anisotropy = max(a, FloatP(0.f));
+            *anisotropy = a;
         }
 
         // Legacy BSDF WorldToLocal/LocalToWorld in (sn, tn, nn).
@@ -142,11 +140,14 @@ namespace lux2
 
     FloatP Metal2Material::Pdf(const SpectrumWavelengthsP &sw,
                                const Vector3fP &wi, const Vector3fP &wo,
-                               const DifferentialGeometryP &dg, uint32_t,
-                               TransportMode, MaskP active) const
+                               const DifferentialGeometryP &dg,
+                               uint32_t typeMask, TransportMode,
+                               MaskP active) const
     {
         // Legacy MicrofacetReflection::Pdf: D(wh)/(4|dot(wo,wh)|).
         // wh = normalize(wi + wo) flipped to +z.
+        if ((typeMask & uint32_t(BSDFType::GlossyReflection)) == 0u)
+            return FloatP(0.f);
         FloatP roughness, anisotropy;
         schlickParams(dg, sw, active, m_nu, m_nv, &roughness, &anisotropy);
         const SchlickDistribution md(roughness, anisotropy);
@@ -173,8 +174,9 @@ namespace lux2
     {
         if (none(active))
             return;
-        // Metal is a single glossy/specular lobe; nothing to restrict.
-        (void)typeMask;
+        // Metal is a single glossy lobe.
+        const bool glossyIn =
+            (typeMask & uint32_t(BSDFType::GlossyReflection)) != 0u;
 
         // Legacy NEE SingleBSDF::F(sw, woW=light, wiW=eye, reverse=true) ->
         // MicrofacetReflection::F(wo=light, wi=eye). For Lux2 the light
@@ -207,15 +209,18 @@ namespace lux2
         // Legacy SingleBSDF::F side test where dot(wiW=eye, ng)/Dot(woW=light, ng)
         // and st < 0 rejects the BRDF, st == 0 rejects everything.
         const FloatP st = sideTest(wi, wo, dg);
-        const MaskP ok = valid && (st > FloatP(0.f));
+        const MaskP ok = valid && glossyIn && (st > FloatP(0.f));
         f = select(ok, f * modeJacobian(mode, st), SWCSpectrumP(0.f));
 
         enoki::masked(out->f, active) = f;
         // Solid angle densities for MIS, legacy MicrofacetReflection::Pdf where
         // D(wh)/(4|dot(wo,wh)|). wh bisects the pair so |dot(eye,wh)| ==
         // |dot(light,wh)| and pdf == pdfRev for reflection lobes.
-        const FloatP fwd =
-            md.Pdf(whL) / (FloatP(4.f) * max(abs(dot(eyeL, whL)), EPS_DENOM));
+        const FloatP fwd = glossyIn
+                               ? md.Pdf(whL) /
+                                     (FloatP(4.f) *
+                                      max(abs(dot(eyeL, whL)), EPS_DENOM))
+                               : FloatP(0.f);
         enoki::masked(out->pdf, active) = select(valid, fwd, FloatP(0.f));
         enoki::masked(out->pdfRev, active) = select(valid, fwd, FloatP(0.f));
     }
