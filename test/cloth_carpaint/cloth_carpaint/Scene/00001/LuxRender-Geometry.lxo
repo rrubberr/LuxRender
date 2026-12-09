@@ -1,0 +1,163 @@
+# Geometry File
+
+AttributeBegin #  "Cube.002"
+
+Transform [1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 1.000000000000000]
+
+NamedMaterial "Null"
+
+Interior  "Fog"
+
+Exterior  "Air"
+
+Shape "plymesh"
+	"string filename" ["cloth_carpaint/Scene/00001/Cube_002_0000_m000.ply"]
+	"bool generatetangents" ["false"]
+	"bool generatequadrilaterals" ["false"]
+	"string name" ["Cube.002"]
+
+AttributeEnd # ""
+
+AttributeBegin #  "Suzanne.003"
+
+Transform [0.389711350202560 0.000000000000000 0.224999964237213 0.000000000000000 0.129054710268974 0.368618428707123 -0.223529294133186 0.000000000000000 -0.184309214353561 0.258109420537949 0.319232940673828 0.000000000000000 -0.400000005960464 0.500000000000000 0.499999970197678 1.000000000000000]
+
+NamedMaterial "Glossy Blue"
+
+Interior  "Air"
+
+Exterior  "Fog"
+
+Shape "plymesh"
+	"string filename" ["cloth_carpaint/Scene/00001/Suzanne_003_0000_m000.ply"]
+	"bool generatetangents" ["false"]
+	"bool generatequadrilaterals" ["false"]
+	"string name" ["Suzanne.003"]
+
+AttributeEnd # ""
+
+AttributeBegin #  "Suzanne.002"
+
+Transform [0.149999991059303 0.000000000000000 -0.259807646274567 0.000000000000000 -0.149019539356232 0.245745629072189 -0.086036458611488 0.000000000000000 0.212821975350380 0.172072961926460 0.122872814536095 0.000000000000000 0.400000005960464 -0.500000000000000 0.699999988079071 1.000000000000000]
+
+NamedMaterial "Glossy Textured"
+
+Interior  "Air"
+
+Exterior  "Fog"
+
+Shape "plymesh"
+	"string filename" ["cloth_carpaint/Scene/00001/Suzanne_002_0000_m000.ply"]
+	"bool generatetangents" ["false"]
+	"bool generatequadrilaterals" ["false"]
+	"string name" ["Suzanne.002"]
+
+AttributeEnd # ""
+
+AttributeBegin #  "Suzanne.001"
+
+Transform [0.281907796859741 -0.000000013786029 0.102606035768986 0.000000000000000 0.058852415531874 0.245745629072189 -0.161695674061775 0.000000000000000 -0.084049940109253 0.172072947025299 0.230925351381302 0.000000000000000 0.400000005960464 0.200000017881393 1.389259696006775 1.000000000000000]
+
+NamedMaterial "Cloth"
+
+Interior  "Air"
+
+Exterior  "Fog"
+
+Shape "plymesh"
+	"string filename" ["cloth_carpaint/Scene/00001/Suzanne_001_0000_m000.ply"]
+	"bool generatetangents" ["false"]
+	"bool generatequadrilaterals" ["false"]
+	"string name" ["Suzanne.001"]
+
+AttributeEnd # ""
+
+AttributeBegin #  "Suzanne"
+
+Transform [0.346410125494003 0.000000026871767 -0.199999988079071 0.000000000000000 -0.114715307950974 0.327660769224167 -0.198692694306374 0.000000000000000 0.163830399513245 0.229430586099625 0.283762603998184 0.000000000000000 -0.400000005960464 -0.300000011920929 1.289259672164917 1.000000000000000]
+
+NamedMaterial "Carpaint"
+
+Interior  "Air"
+
+Exterior  "Fog"
+
+Shape "plymesh"
+	"string filename" ["cloth_carpaint/Scene/00001/Suzanne_0000_m000.ply"]
+	"bool generatetangents" ["false"]
+	"bool generatequadrilaterals" ["false"]
+	"string name" ["Suzanne"]
+
+AttributeEnd # ""
+
+AttributeBegin #  "Cube.001"
+
+Transform [1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 1.000000000000000]
+
+AttributeBegin #  ""
+
+NamedMaterial "White"
+
+Interior  "Air"
+
+Exterior  "Fog"
+
+Shape "plymesh"
+	"string filename" ["cloth_carpaint/Scene/00001/Cube_001_0000_m000.ply"]
+	"bool generatetangents" ["false"]
+	"bool generatequadrilaterals" ["false"]
+	"string name" ["Cube.001"]
+
+AttributeEnd # ""
+
+AttributeBegin #  ""
+
+NamedMaterial "Red"
+
+Interior  "Air"
+
+Exterior  "Fog"
+
+Shape "plymesh"
+	"string filename" ["cloth_carpaint/Scene/00001/Cube_001_0000_m001.ply"]
+	"bool generatetangents" ["false"]
+	"bool generatequadrilaterals" ["false"]
+	"string name" ["Cube.001"]
+
+AttributeEnd # ""
+
+AttributeBegin #  ""
+
+NamedMaterial "Green"
+
+Interior  "Air"
+
+Exterior  "Fog"
+
+Shape "plymesh"
+	"string filename" ["cloth_carpaint/Scene/00001/Cube_001_0000_m002.ply"]
+	"bool generatetangents" ["false"]
+	"bool generatequadrilaterals" ["false"]
+	"string name" ["Cube.001"]
+
+AttributeEnd # ""
+
+AttributeEnd # ""
+
+AttributeBegin #  "Cube"
+
+Transform [1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 1.000000000000000]
+
+NamedMaterial "White"
+
+Interior  "Air"
+
+Exterior  "Fog"
+
+Shape "plymesh"
+	"string filename" ["cloth_carpaint/Scene/00001/Cube_0000_m000.ply"]
+	"bool generatetangents" ["false"]
+	"bool generatequadrilaterals" ["false"]
+	"string name" ["Cube"]
+
+AttributeEnd # ""
