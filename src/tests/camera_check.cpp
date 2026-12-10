@@ -13,6 +13,7 @@
 
 // Verifies the perspective camera.
 
+#include "cameras/orthographic.h"
 #include "cameras/perspective.h"
 #include "core/math/ray.h"
 #include "core/math/transform.h"
@@ -113,6 +114,57 @@ int main() {
         back.d = Vector3fP(FloatP(0.f), FloatP(0.f), FloatP(-1.f));
         const float pdfB = float(cam.Pdf(back)[0]);
         Check(pdfB == 0.f, "Pdf(backwards ray) == 0");
+    }
+
+    // ---- Orthographic camera --------------------------------------------
+    std::cout << "\nlux2 ortho camera_check" << std::endl;
+    {
+        const float screen[4] = { -1.f, 1.f, -1.f, 1.f };
+        OrthoCamera oc(Transform(), screen, 1e-3f, 1e30f, 0.f, 100, 100);
+
+        Check(oc.PixelWidth() == 100 && oc.PixelHeight() == 100,
+              "ortho resolution 100x100");
+        Check(oc.SampleDimensionCount() == 0, "ortho has no lens dims");
+
+        // Parallel rays: two different pixels share the +Z direction.
+        RayP a, b;
+        FloatP w;
+        oc.GenerateRay(FloatP(25.f), FloatP(25.f), FloatP(0.f), &a, &w);
+        oc.GenerateRay(FloatP(75.f), FloatP(75.f), FloatP(0.f), &b, &w);
+        const bool parallel =
+            std::abs(float(a.d.x()[0]) - float(b.d.x()[0])) < 1e-6f &&
+            std::abs(a.d.z()[0] - b.d.z()[0]) < 1e-6f;
+        Check(parallel, "ortho rays are parallel");
+        const bool fwd = float(a.d.z()[0]) > 0.999f;
+        Check(fwd, "ortho ray points along +Z");
+
+        // Origins differ laterally and sit on the z==0 film plane.
+        const bool originDiffers =
+            std::abs(float(a.o.x()[0]) - float(b.o.x()[0])) > 1e-3f;
+        Check(originDiffers, "ortho origins vary across the film");
+        Check(std::abs(float(a.o.z()[0])) < 1e-5f,
+              "ortho origin on z==0 plane");
+
+        // Pdf == 1/apixel for an axial ray inside the window.
+        // apixel = (2/100)*(2/100) = 4e-4 -> pdf = 2500.
+        const float pdfA = float(oc.Pdf(a)[0]);
+        Check(std::abs(pdfA - 2500.f) < 1.f, "ortho Pdf == 1/apixel");
+
+        // A non-axial ray has zero density.
+        RayP skew;
+        skew.o = a.o;
+        skew.d = Vector3fP(FloatP(0.7f), FloatP(0.f), FloatP(0.7f));
+        Check(float(oc.Pdf(skew)[0]) == 0.f,
+              "ortho Pdf == 0 for non-axial ray");
+
+        // Project round-trips the film coordinates of an axial connection.
+        FloatP px(0.f), py(0.f), We(0.f), cosCam(0.f);
+        const MaskP ok =
+            oc.Project(a.d, &px, &py, &We, &cosCam, MaskP(true), a.o);
+        Check(bool(ok[0]), "ortho Project accepts axial connection");
+        // Recovered pixel coords match the generated (25.5-ish) sample.
+        const bool pxOk = std::abs(float(px[0]) - 25.f) < 1.5f;
+        Check(pxOk, "ortho Project recovers film x");
     }
 
     std::cout << (g_failures == 0 ? "ALL PASSED" : "FAILURES")
