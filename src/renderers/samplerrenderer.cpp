@@ -24,10 +24,10 @@
 #include "core/error.h"
 #include "core/film.h"
 #include "core/integrator.h"
+#include "core/pixelblocksource.h"
 #include "core/pixelsampler.h"
 #include "core/register.h"
 #include "core/sampler.h"
-#include "core/schedulerpolicy.h"
 #include "core/scene.h"
 #include "core/threadpool.h"
 #include "core/tilequeue.h"
@@ -137,8 +137,17 @@ namespace lux2
         }
 
         // Repeat passes until every pixel reaches haltSpp (or haltTime).
-        std::atomic<uint32_t> cursor{0};
+        // Workers claim blocks of pixels.
         uint64_t pass = 0;
+        bool resuming = false;
+        PixelBlockShared sh;
+        auto haltExpired = [&]
+        {
+            return haltTime > 0 &&
+                   std::chrono::duration<double>(
+                       std::chrono::steady_clock::now() - startTime)
+                           .count() >= double(haltTime);
+        };
         while (true)
         {
             if (m_state.load() == RenderState::Terminate)
@@ -146,9 +155,22 @@ namespace lux2
             if (haltSpp > 0 && double(pass) * double(batch) >= double(haltSpp))
                 break;
 
-            cursor.store(0, std::memory_order_relaxed);
+            sh.totalPixels = totalPixels;
+            sh.spp = batch;
+            sh.full = fullTile;
+            // ~256 jobs per claim sets both the atomic rate and the tail latency.
+            sh.block = std::clamp<uint32_t>(256u / batch, 1u, 64u);
+            if (!resuming)
+                sh.cursor.store(0, std::memory_order_relaxed);
             const uint64_t sampleBasis = pass * uint64_t(batch);
             std::atomic<bool> exhausted{false};
+
+            auto stop = [&]
+            {
+                return m_state.load(std::memory_order_relaxed) !=
+                           RenderState::Run ||
+                       haltExpired();
+            };
 
             RenderThreadPool::Get().RunInArena([&]
                                                {
@@ -158,41 +180,31 @@ namespace lux2
                         WorkerState &ws = ets.local();
                         if (!ws.iws)
                             ws.iws = integrator.NewWorkerState();
-                        PixelClaim c;
-                        while (m_state.load(std::memory_order_relaxed) ==
-                               RenderState::Run)
-                        {
-                            if (haltTime > 0 &&
-                                std::chrono::duration<double>(
-                                    std::chrono::steady_clock::now() - startTime)
-                                        .count() >= double(haltTime))
-                            {
-                                exhausted.store(true, std::memory_order_relaxed);
-                                return;
-                            }
-                            if (!ClaimNext(cursor, totalPixels, c))
-                            {
-                                exhausted.store(true, std::memory_order_relaxed);
-                                return;
-                            }
-                            int x, y;
-                            ws.pixelSampler->GetPixel(c.pos, fullTile, &x, &y);
-                            const Tile onePx{x, y, x + 1, y + 1};
-                            integrator.RenderTile(scene, onePx, film,
-                                                  *ws.sampler, ws.iws.get(),
-                                                  sampleBasis, batch);
-                            film.AddSampleCount(double(batch));
-                        }
+                        PixelBlockSource src(sh, ws.pixelSampler.get(), film,
+                                             stop);
+                        integrator.RenderPixels(scene, src, film, *ws.sampler,
+                                                ws.iws.get(), sampleBasis,
+                                                batch);
+                        // Publish after the integrator retired everything.
+                        src.Finish();
+                        if (src.Exhausted())
+                            exhausted.store(true, std::memory_order_relaxed);
                     },
                     tbb::simple_partitioner()); });
 
             // All worker loops returned for this pass.
             if (m_state.load() == RenderState::Terminate)
                 break;
+            resuming = !exhausted.load(std::memory_order_relaxed);
             if (exhausted.load(std::memory_order_relaxed))
                 ++pass;
+            // Without this the loop re-enters and every worker stops
+            // immediately at the block boundary.
+            if (haltExpired())
+                break;
 
-            // Pause blocks until Resume, then reenters the same pass.
+            // Pause blocks until Resume, then continues the same pass with
+            // the cursor where it stopped.
             while (m_state.load() == RenderState::Pause)
                 std::this_thread::sleep_for(std::chrono::milliseconds(20));
         } // pass / pause loop

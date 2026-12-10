@@ -86,10 +86,11 @@ namespace lux2
 
         void Start(const Scene &scene) override;
 
-        void RenderTile(const Scene &scene, const Tile &tile,
-                        Film &dest, Sampler &sampler,
-                        IntegratorWorkerState *ws,
-                        uint64_t sampleBasis, uint32_t spp) override;
+        // One wavefront per worker run.
+        void RenderPixels(const Scene &scene, PixelBlockSource &src,
+                          Film &dest, Sampler &sampler,
+                          IntegratorWorkerState *ws,
+                          uint64_t sampleBasis, uint32_t spp) override;
 
         // Worker arena.
         std::unique_ptr<IntegratorWorkerState> NewWorkerState() const override;

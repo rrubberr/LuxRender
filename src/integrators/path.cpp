@@ -54,63 +54,86 @@ namespace lux2
         BuildTileCtx(scene, opts, m_ctx);
     }
 
-    void PathIntegrator::RenderTile(const Scene &scene, const Tile &tile,
-                                    Film &dest, Sampler &sampler,
-                                    IntegratorWorkerState *ws,
-                                    uint64_t sampleBasis, uint32_t spp)
+    namespace
     {
-        (void)ws; // Path keeps no persistent worker state.
+        // Run the wavefront until `jobs` is exhausted.
+        template <class CursorT>
+        void RunPathLanes(const Camera &camera, const TileCtx &ctx,
+                          const PathConfig &cfg, Sampler &sampler,
+                          CursorT &jobs, Film &dest, uint64_t sampleBasis)
+        {
+            PathConsumer cons(ctx, cfg);
+            PathLanes &st = cons.Tail();
+            // All lanes start dead.
+            st.core.alive = MaskP(false);
+            st.prevIsMedium = MaskP(false);
+            st.prevRecvHasN = MaskP(true);
+
+            RetireBuffer retire;
+
+            RefillLanes(st, &camera, sampler, jobs, sampleBasis, 1);
+            while (any(st.core.alive))
+            {
+                OccupancyStep(enoki::count(st.core.alive));
+                const MaskP before = st.core.alive;
+
+                // One transport step advance, estimator hooks.
+                Event ev = Advance<Dir::Eye>(ctx, st.core, cons, st.core.alive);
+                cons.OnEvent(st.core, ev);
+                cons.OnVertex(
+                    SamplerSource{sampler, st.core.seed, st.core.sampleIdx},
+                    st.core, ev);
+                cons.Survival(st.core);
+                cons.PostVertex(st.core, ev);
+
+                // Paths that retired this bounce.
+                const MaskP finished = before && !st.core.alive;
+                if (any(finished))
+                {
+                    retire.Push({st.x, st.y, st.alpha, st.camWeight, st.L,
+                                 st.core.sw.w},
+                                finished);
+                    retire.Flush(dest, false);
+                }
+                // Refill the packet from the job queue.
+                RefillLanes(st, &camera, sampler, jobs, sampleBasis);
+            }
+            retire.Flush(dest, true);
+        }
+
+        PathConfig MakePathConfig(int maxDepth, const std::string &rrStrategy,
+                                  float rrContinueProb, bool includeEnv,
+                                  bool directLightSampling,
+                                  PathIntegrator::LightMode lightMode)
+        {
+            using LightMode = PathIntegrator::LightMode;
+            PathConfig cfg;
+            cfg.FULL_MIS = (lightMode == LightMode::MIS);
+            cfg.NEE = (lightMode != LightMode::BSDF) && directLightSampling;
+            cfg.includeEnv = includeEnv;
+            cfg.maxDepth = maxDepth;
+            cfg.rrEfficiency = (rrStrategy == "efficiency");
+            cfg.rrProb = FloatP(rrContinueProb);
+            return cfg;
+        }
+    } // namespace
+
+    void PathIntegrator::RenderPixels(const Scene &scene, PixelBlockSource &src,
+                                     Film &dest, Sampler &sampler,
+                                     IntegratorWorkerState *ws,
+                                     uint64_t sampleBasis, uint32_t spp)
+    {
+        (void)ws;
         const Camera &camera = scene.GetCamera();
         OccupancyBegin();
 
-        // Path integrator switches.
-        const TileCtx &ctx = m_ctx;
-        PathConfig cfg;
-        cfg.FULL_MIS = (m_lightMode == LightMode::MIS);
-        cfg.NEE = (m_lightMode != LightMode::BSDF) && m_directLightSampling;
-        cfg.includeEnv = m_includeEnvironment;
-        cfg.maxDepth = m_maxDepth;
-        cfg.rrEfficiency = (m_rrStrategy == "efficiency");
-        cfg.rrProb = FloatP(m_rrContinueProb);
-
-        PathConsumer cons(ctx, cfg);
-        PathLanes &st = cons.Tail();
-        // All lanes start dead.
-        st.core.alive = MaskP(false);
-        st.prevIsMedium = MaskP(false);
-        st.prevRecvHasN = MaskP(true);
-
-        JobCursor jobs(tile, spp);
-        RetireBuffer retire;
-
-        RefillLanes(st, &camera, sampler, jobs, sampleBasis, 1);
-        while (any(st.core.alive))
-        {
-            OccupancyStep(enoki::count(st.core.alive));
-            const MaskP before = st.core.alive;
-
-            // One transport step advance, estimator hooks.
-            Event ev = Advance<Dir::Eye>(ctx, st.core, cons, st.core.alive);
-            cons.OnEvent(st.core, ev);
-            cons.OnVertex(SamplerSource{sampler, st.core.seed, st.core.sampleIdx},
-                          st.core, ev);
-            cons.Survival(st.core);
-            cons.PostVertex(st.core, ev);
-
-            // Paths that retired this bounce.
-            const MaskP finished = before && !st.core.alive;
-            if (any(finished))
-            {
-                retire.Push({st.x, st.y, st.alpha, st.camWeight, st.L,
-                             st.core.sw.w},
-                            finished);
-                retire.Flush(dest, false);
-            }
-            // Refill the packet from the job queue.
-            RefillLanes(st, &camera, sampler, jobs, sampleBasis);
-        }
-        retire.Flush(dest, true);
-        OccupancyTileEnd("path", tile.x0, tile.y0, unsigned(PACKET_WIDTH));
+        const PathConfig cfg =
+            MakePathConfig(m_maxDepth, m_rrStrategy, m_rrContinueProb,
+                           m_includeEnvironment, m_directLightSampling,
+                           m_lightMode);
+        PixelBlockJobs jobs(src, spp);
+        RunPathLanes(camera, m_ctx, cfg, sampler, jobs, dest, sampleBasis);
+        OccupancyRunEnd("path", unsigned(PACKET_WIDTH));
     }
 
     std::shared_ptr<SurfaceIntegrator> PathIntegrator::CreateSurfaceIntegrator(

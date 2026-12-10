@@ -25,6 +25,7 @@
 #include "core/math/vecp.h"
 #include "core/color/spectrum.h"
 #include "core/math/ray.h"
+#include "core/pixelblocksource.h"
 #include "core/sampler.h"
 #include "core/tilequeue.h"
 
@@ -83,13 +84,11 @@ namespace lux2
             return nullptr;
         }
 
-        // Render spp samples per pixel of tile into dest. sampleBasis
-        // is a cursor used to decorrelate repeat visits to the pixel. ws is
-        // this worker's persistent state from NewWorkerState() (may be null).
-        virtual void RenderTile(const Scene &scene, const Tile &tile,
-                                Film &dest, Sampler &sampler,
-                                IntegratorWorkerState *ws,
-                                uint64_t sampleBasis, uint32_t spp) = 0;
+        // Render spp samples for each pixel.
+        virtual void RenderPixels(const Scene &scene, PixelBlockSource &src,
+                                  Film &dest, Sampler &sampler,
+                                  IntegratorWorkerState *ws,
+                                  uint64_t sampleBasis, uint32_t spp) = 0;
 
         // Called once after the last pass. Flush pass buffers.
         virtual void End(const Scene &scene) { (void)scene; }

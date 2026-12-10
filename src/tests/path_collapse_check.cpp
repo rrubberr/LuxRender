@@ -28,6 +28,7 @@
 #include "core/color/color.h"
 #include "core/dynload.h"
 #include "core/film.h"
+#include "core/pixelblocksource.h"
 #include "core/paramset.h"
 #include "core/scene.h"
 #include "core/color/spectrum.h"
@@ -199,7 +200,8 @@ std::unique_ptr<Scene> MakeScene(const std::string &frontMat, int xr, int yr,
 }
 
 // Render one seed into a fresh probe. sampleBasis selects the per-pixel RNG
-// stream, so distinct bases give independent Monte-Carlo estimates.
+// stream, so distinct bases give independent Monte-Carlo estimates. Drives the
+// pixel-block interface single-threaded over the whole frame.
 double RunSeed(SurfaceIntegrator &integ, Scene &scene, uint64_t basis)
 {
     integ.Start(scene);
@@ -210,8 +212,13 @@ double RunSeed(SurfaceIntegrator &integ, Scene &scene, uint64_t basis)
     t.y1 = scene.GetFilm().YRes();
     LuminanceProbe probe(scene.GetFilm().XRes(), scene.GetFilm().YRes());
     auto sampler = scene.GetSampler().Clone();
-    integ.RenderTile(scene, t, probe, *sampler, nullptr, basis,
-                     sampler->SampleCount());
+    PixelBlockShared sh;
+    sh.full = t;
+    sh.totalPixels = uint32_t((t.x1 - t.x0) * (t.y1 - t.y0));
+    sh.spp = sampler->SampleCount();
+    sh.block = sh.totalPixels; // one claim: single-threaded
+    PixelBlockSource src(sh, nullptr, probe, [] { return false; });
+    integ.RenderPixels(scene, src, probe, *sampler, nullptr, basis, sh.spp);
     return probe.Mean();
 }
 

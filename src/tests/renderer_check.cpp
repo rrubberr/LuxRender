@@ -290,14 +290,58 @@ int main() {
                  count == double(haltspp));
     }
 
-    // Tests 6 (halttime) and 7 (Pause/Resume/Terminate) are removed: under
-    // the per-pixel scheduler one work item renders a whole pixel's
-    // pixelsamples batch, so cooperative halt/pause only takes effect between
-    // pixel claims. The old tests drove this with pixelsamples=100000, which
-    // makes a single in-flight pixel run essentially forever -- not a valid
-    // latency bound under the new system. Cooperative control is exercised by
-    // the live renderer; the per-pixel design intentionally lets active
-    // pixels finish before stopping the feed of new ones.
+    // ---- 6/7. Pause/Resume must not re-render or double-count ----------
+    // With block claims a pause stops at a block boundary and resume
+    // continues from the saved cursor: every pixel renders exactly once
+    // per pass with its own seeds, so the sample count equals an unpaused
+    // run and the buffers agree to float epsilon. (Before the fix, resume
+    // reset the cursor and re-rendered finished pixels with identical
+    // seeds, inflating both.)
+    {
+        const int spp = 64;
+        auto paused = MakeEmitterScene(spp, spp, -1);
+        Renderer &r = paused->GetRenderer();
+        std::atomic<bool> done{false};
+        std::thread render([&]
+        {
+            r.Render(*paused, paused->GetSurfaceIntegrator());
+            done.store(true);
+        });
+        // Pause mid-render, hold briefly, resume. Repeat so several passes
+        // (or a mid-pass block boundary) are exercised.
+        for (int i = 0; i < 3 && !done.load(); ++i)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(15));
+            r.Pause();
+            std::this_thread::sleep_for(std::chrono::milliseconds(25));
+            r.Resume();
+        }
+        render.join();
+        Check(done.load(), "pause/resume: render completes");
+
+        auto clean = MakeEmitterScene(spp, spp, -1);
+        clean->GetRenderer().Render(*clean,
+                                    clean->GetSurfaceIntegrator());
+
+        const double cp = paused->GetFilm().SampleCount();
+        const double up = clean->GetFilm().SampleCount();
+        CheckNum("pause/resume: sample count equals unpaused run", cp, up,
+                 cp == up);
+
+        const FlexImageFilm *fp = AsFlex(*paused), *fc = AsFlex(*clean);
+        bool same = fp && fc && fp->BufY().size() == fc->BufY().size();
+        if (same)
+        {
+            for (size_t i = 0; i < fp->BufY().size() && same; ++i)
+            {
+                const float a = fp->BufY()[i], b = fc->BufY()[i];
+                same = a == b ||
+                       std::fabs(a - b) <=
+                           1e-5f * (1.f + std::fabs(a) + std::fabs(b));
+            }
+        }
+        Check(same, "pause/resume: buffers equal unpaused run to float epsilon");
+    }
 
     // ---- 8. Stage 5: GroupRenderPass wrapper ----------------------------
     {

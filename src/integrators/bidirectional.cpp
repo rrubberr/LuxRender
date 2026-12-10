@@ -58,10 +58,12 @@
 #include <enoki/array.h>
 
 #include <algorithm>
+#include <cassert>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <limits>
+#include <memory>
 #include <vector>
 
 namespace lux2
@@ -147,10 +149,51 @@ namespace lux2
         {
             wf::BlockArena arenaEye, arenaLight;
             wf::PathStore psEye, psLight;
+            wf::SampleTable tbl;
+            // Holds references into tbl/psEye/psLight.
+            std::unique_ptr<wf::Scheduler> sched;
+
             // Scene derived context is only rebuilt when the key changes.
             WalkCtx ctx;
             const Scene *ctxScene = nullptr;
             int ctxGroup = -1;
+
+            struct Key
+            {
+                uint32_t ns, lightPool, nT;
+                int eyeD, lightD;
+                bool operator==(const Key &) const = default;
+            } key{};
+            bool ready = false;
+
+            // (Re)build the wavefront when pool sizing or task count changed.
+            void Prepare(const Key &k, const wf::MisBinTable &bins)
+            {
+                if (ready && key == k)
+                {
+                    Reset();
+                    return;
+                }
+                psEye.Init(&arenaEye, k.ns, k.eyeD);
+                psLight.Init(&arenaLight, k.lightPool, k.lightD);
+                tbl.Init(k.ns, k.nT);
+                sched = std::make_unique<wf::Scheduler>(tbl, psEye, psLight,
+                                                        bins);
+                key = k;
+                ready = true;
+            }
+
+            // A run drains completely before returning.
+            void Reset()
+            {
+#ifdef LUX2_INTEGRATOR_DEBUG
+                assert(tbl.freeList.size() == key.ns);
+                assert(sched->retireQueue.empty());
+                assert(sched->gateSamples == 0u);
+#endif
+                sched->lightReady.clear();
+                sched->retireQueue.clear();
+            }
         };
     } // namespace
 
@@ -160,10 +203,10 @@ namespace lux2
         return std::make_unique<BidirWorkerState>();
     }
 
-    void BidirIntegrator::RenderTile(const Scene &scene, const Tile &tile,
-                                     Film &dest, Sampler &sampler,
-                                     IntegratorWorkerState *ws,
-                                     uint64_t sampleBasis, uint32_t spp)
+    void BidirIntegrator::RenderPixels(const Scene &scene, PixelBlockSource &src,
+                                      Film &dest, Sampler &sampler,
+                                      IntegratorWorkerState *ws,
+                                      uint64_t sampleBasis, uint32_t spp)
     {
         const Camera &camera = scene.GetCamera();
         OccupancyBegin();
@@ -189,7 +232,7 @@ namespace lux2
         ctx.lightDepth = m_lightDepth;
         ctx.eyeRR = FloatP(m_eyeRRThreshold);
         ctx.lightRR = FloatP(m_lightRRThreshold);
-        // Accumulators merged into the store at tile end.
+        // Accumulators merged into the store at run end.
         ctx.cfg = m_diagCfg;
 #ifdef LUX2_INTEGRATOR_DEBUG
         {
@@ -203,7 +246,7 @@ namespace lux2
                         m_lightRRThreshold, m_wfSamples,
                         ResolveMinFill(m_wfMinFill));
         }
-        // Only the first tile runs the density check.
+        // Only the first run performs the density check.
         ctx.checkDensity = m_debug && !m_densityChecked.exchange(true);
         BidirDiagLocal dl;
         if (m_diagStore)
@@ -227,21 +270,14 @@ namespace lux2
             m_wfHighWater > 0 ? uint32_t(m_wfHighWater) : 2u * kNs;
         const uint32_t minFill = ResolveMinFill(m_wfMinFill);
 
-        // Persistent worker arenas (state/ctx resolved above).
-        wf::BlockArena &arenaEye = state.arenaEye;
-        wf::BlockArena &arenaLight = state.arenaLight;
+        // Build the wavefront once per pool/task key and reuse it across
+        // pixels and passes.
+        state.Prepare({kNs, kLightPool, nT, m_eyeDepth, m_lightDepth},
+                      m_binTable);
         wf::PathStore &psEye = state.psEye;
         wf::PathStore &psLight = state.psLight;
-        // Size each arena by the bounce count.
-        psEye.Init(&arenaEye, kNs, m_eyeDepth);
-        psLight.Init(&arenaLight, kLightPool, m_lightDepth);
-        wf::SampleTable tbl;
-        tbl.Init(kNs, nT);
-
-        // [t][s] -> MIS bin lookup for the flattened connection queues.
-        wf::BidirEyeConsumer eyeCons(ctx, &psEye, &tbl);
-        wf::BidirLightConsumer lightCons(ctx, &psLight);
-        wf::Scheduler sched(tbl, psEye, psLight, m_binTable);
+        wf::SampleTable &tbl = state.tbl;
+        wf::Scheduler &sched = *state.sched;
         if (ctx.cfg.wfSortByPath)
         {
             sched.gen.SetSortByPath(true);
@@ -249,8 +285,18 @@ namespace lux2
             sched.camNee.SetSortByPath(true);
             sched.cam.SetSortByPath(true);
         }
+        // The ready mask gates dispatch without scanning every bin.
+        sched.gen.SetMinFill(minFill);
+        sched.nee.SetMinFill(minFill);
+        sched.camNee.SetMinFill(minFill);
+        sched.cam.SetMinFill(minFill);
 
-        JobCursor jobs(tile, spp);
+        // Starts every lane dead, so the wavefront
+        // ramps up once and only drains when jobs runs dry.
+        wf::BidirEyeConsumer eyeCons(ctx, &psEye, &tbl);
+        wf::BidirLightConsumer lightCons(ctx, &psLight);
+
+        PixelBlockJobs jobs(src, spp);
 
         // Drain completed samples.
         auto flushRetire = [&]()
@@ -333,7 +379,8 @@ namespace lux2
             uint32_t n;
             {
                 WfTimer st(WF_PH_SCHED);
-                const int bin = sched.nee.FullestBin();
+                const int bin = topUp ? sched.nee.FullestBin()
+                                      : sched.nee.FullestReadyBin();
                 if (bin < 0 || (!topUp && sched.nee.BinSize(bin) < need))
                     return false;
                 n = sched.nee.Fill(bin, ePath, lPath, sample, slot, t, s, topUp);
@@ -362,7 +409,8 @@ namespace lux2
             uint32_t n;
             {
                 WfTimer st(WF_PH_SCHED);
-                const int bin = sched.camNee.FullestBin();
+                const int bin = topUp ? sched.camNee.FullestBin()
+                                      : sched.camNee.FullestReadyBin();
                 if (bin < 0 || (!topUp && sched.camNee.BinSize(bin) < need))
                     return false;
                 n =
@@ -390,7 +438,8 @@ namespace lux2
             uint32_t n;
             {
                 WfTimer st(WF_PH_SCHED);
-                const int bin = sched.gen.FullestBin();
+                const int bin = topUp ? sched.gen.FullestBin()
+                                      : sched.gen.FullestReadyBin();
                 if (bin < 0 || (!topUp && sched.gen.BinSize(bin) < need))
                     return false;
                 n = sched.gen.Fill(bin, ePath, lPath, sample, slot, t, s, topUp);
@@ -422,7 +471,8 @@ namespace lux2
             uint32_t n;
             {
                 WfTimer st(WF_PH_SCHED);
-                const int bin = sched.cam.FullestBin();
+                const int bin = topUp ? sched.cam.FullestBin()
+                                      : sched.cam.FullestReadyBin();
                 if (bin < 0 || (!topUp && sched.cam.BinSize(bin) < need))
                     return false;
                 n = sched.cam.Fill(bin, ePath, lPath, sample, slot, t, s, topUp);
@@ -601,10 +651,10 @@ namespace lux2
             WfStatLeakedSlots(leaked);
         }
 #endif
-        OccupancyTileEnd("bidir", tile.x0, tile.y0, unsigned(PACKET_WIDTH));
+        OccupancyRunEnd("bidir", unsigned(PACKET_WIDTH));
 
 #ifdef LUX2_INTEGRATOR_DEBUG
-        // Merge this tile's diagnostics into the shared store.
+        // Merge this run's diagnostics into the shared store.
         if (m_diagStore)
             BidirMergeTile(*m_diagStore, dl);
 #endif

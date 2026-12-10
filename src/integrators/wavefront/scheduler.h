@@ -131,28 +131,72 @@ namespace lux2
             }
         };
 
+        // Pow2 ring buffer.
+        template <class T>
+        class Ring
+        {
+          public:
+            Ring() : b(64) {}
+
+            uint32_t size() const { return n; }
+            bool empty() const { return n == 0u; }
+            void clear() { head = 0u, n = 0u; }
+
+            void push(const T &x)
+            {
+                if (n == b.size())
+                    grow();
+                b[(head + n++) & (b.size() - 1)] = x;
+            }
+            T pop()
+            {
+                T x = b[head];
+                head = (head + 1) & (b.size() - 1);
+                --n;
+                return x;
+            }
+
+          private:
+            void grow()
+            {
+                std::vector<T> nb(b.empty() ? 64u : b.size() * 2u);
+                for (uint32_t i = 0; i < n; ++i)
+                    nb[i] = b[(head + i) & (b.size() - 1)];
+                b.swap(nb);
+                head = 0u;
+            }
+
+            std::vector<T> b;
+            uint32_t head = 0u, n = 0u;
+        };
+
         // Ready queue.
         class ConnQueues
         {
         public:
             static constexpr int kBins = MisBinTable::kBins;
+            static_assert(kBins == 64, "ready mask is a uint64_t");
 
             explicit ConnQueues(const MisBinTable *tbl) : m_tbl(tbl) {}
 
             // Reorder each filled packet by (ePath, lPath).
             void SetSortByPath(bool on) { m_sortByPath = on; }
 
+            // A bin is "ready" once it holds at least minFill items.
+            void SetMinFill(uint32_t m) { m_minFill = m; }
+
             void Push(const ConnItem &it)
             {
                 const int b = m_tbl->At(it.t, it.s);
-                SetSize(b, uint32_t(m_bins[b].size()) + 1u);
-                m_bins[b].push_back(it);
+                m_bins[b].push(it);
+                if (++m_binN[b] >= m_minFill)
+                    m_ready |= 1ull << b;
                 ++m_items;
             }
 
             bool Empty() const { return m_items == 0u; }
             uint32_t Size() const { return m_items; }
-            uint32_t BinSize(int b) const { return uint32_t(m_bins[b].size()); }
+            uint32_t BinSize(int b) const { return m_binN[b]; }
 
             // Bin with the most items.
             int FullestBin() const
@@ -165,6 +209,23 @@ namespace lux2
                         bestN = m_binN[b];
                         best = b;
                     }
+                return best;
+            }
+
+            // Fullest bin among those with >= minFill items.
+            int FullestReadyBin() const
+            {
+                int best = -1;
+                uint32_t bestN = 0;
+                for (uint64_t m = m_ready; m; m &= m - 1)
+                {
+                    const int b = __builtin_ctzll(m);
+                    if (m_binN[b] > bestN)
+                    {
+                        bestN = m_binN[b];
+                        best = b;
+                    }
+                }
                 return best;
             }
 
@@ -182,12 +243,11 @@ namespace lux2
                 for (int oi = 0; oi < nOrd && k < PACKET_WIDTH; ++oi)
                 {
                     const int b = ord[oi];
-                    std::deque<ConnItem> &q = m_bins[b];
+                    Ring<ConnItem> &q = m_bins[b];
                     uint32_t popped = 0u;
                     while (!q.empty() && k < PACKET_WIDTH)
                     {
-                        const ConnItem it = q.front();
-                        q.pop_front();
+                        const ConnItem it = q.pop();
                         eA[k] = it.ePath;
                         lA[k] = it.lPath;
                         sA[k] = it.sample;
@@ -198,7 +258,7 @@ namespace lux2
                         ++popped;
                     }
                     if (popped)
-                        SetSize(b, uint32_t(q.size()));
+                        SetSize(b, q.size());
                 }
                 m_items -= k;
                 if (m_sortByPath && k > 1u)
@@ -249,15 +309,25 @@ namespace lux2
             }
 
         private:
-            // Record that bin `b` now holds `n` items.
-            void SetSize(int b, uint32_t n) { m_binN[b] = n; }
+            // Record that bin `b` now holds `n` items and refresh its ready bit.
+            void SetSize(int b, uint32_t n)
+            {
+                m_binN[b] = n;
+                if (n >= m_minFill)
+                    m_ready |= 1ull << b;
+                else
+                    m_ready &= ~(1ull << b);
+            }
 
-            std::deque<ConnItem> m_bins[kBins];
+            Ring<ConnItem> m_bins[kBins];
             const MisBinTable *m_tbl = nullptr;
             bool m_sortByPath = false;
             uint32_t m_items = 0u;
             // Bin occupancy.
             uint32_t m_binN[kBins] = {0u};
+            // Bit b set while bin b holds >= m_minFill items.
+            uint64_t m_ready = 0ull;
+            uint32_t m_minFill = uint32_t(PACKET_WIDTH);
         };
 
         // Sample/path lifecycle.
@@ -277,6 +347,10 @@ namespace lux2
             std::vector<uint32_t> queuedCount;
             uint32_t gateSamples = 0u;
 
+            // Samples whose eye path is done and still owe light paths
+            // (nextLight < nT).
+            Ring<uint32_t> lightReady;
+
             Scheduler(SampleTable &t, const PathStore &ePs, const PathStore &lPs,
                       const MisBinTable &bins_)
                 : tbl(t), eyePs(ePs), lightPs(lPs),
@@ -294,6 +368,11 @@ namespace lux2
                 tbl.eyeDone[sample] = 1u;
                 eyeN[path] = eyePs.n[path];
                 const uint32_t nE = eyePs.n[path];
+
+                // The eye path is done, so this sample can now spawn light
+                // paths. Enqueue it if any remain (nT == 0 never spawns).
+                if (tbl.nextLight[sample] < tbl.nT)
+                    lightReady.push(sample);
 
                 // NEE instance.
                 const uint32_t nCnt = nE >= 2u ? (nE - 1u) : 0u;

@@ -149,11 +149,12 @@ namespace lux2
 #endif
     }
 
-    void SPPMIntegrator::RenderTile(const Scene &, const Tile &, Film &, Sampler &,
-                                    IntegratorWorkerState *, uint64_t, uint32_t)
+    void SPPMIntegrator::RenderPixels(const Scene &, PixelBlockSource &, Film &,
+                                      Sampler &, IntegratorWorkerState *,
+                                      uint64_t, uint32_t)
     {
         LOG(LUX_ERROR, LUX_SEVERE)
-            << "SPPM: RenderTile called; the driver must use RenderPass";
+            << "SPPM: RenderPixels called; the driver must use RenderPass";
     }
 
     // Eye and photons share one wavelength per pass.

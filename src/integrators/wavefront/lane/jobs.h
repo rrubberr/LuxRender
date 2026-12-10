@@ -28,6 +28,7 @@
 #include "core/color/color.h"
 #include "core/math/ray.h"
 #include "core/math/vecp.h"
+#include "core/pixelblocksource.h"
 #include "core/pixelsampler.h"
 #include "core/rng.h"
 #include "core/sampler.h"
@@ -105,6 +106,44 @@ namespace lux2
             }
             return true;
         }
+    };
+
+    // Expands each pixel from the block source into its spp jobs.
+    struct PixelBlockJobs
+    {
+        PixelBlockSource &src;
+        uint32_t spp;
+        int px = 0, py = 0;
+        uint32_t s;
+        bool done = false;
+
+        PixelBlockJobs(PixelBlockSource &q, uint32_t n)
+            : src(q), spp(n), s(n)
+        {
+        }
+
+        bool Next(Job &j)
+        {
+            if (s >= spp)
+            {
+                if (done)
+                    return false;
+                int x, y;
+                if (!src.NextPixel(x, y))
+                {
+                    done = true;
+                    return false;
+                }
+                px = x;
+                py = y;
+                s = 0;
+            }
+            j = Job{px, py, s++};
+            return true;
+        }
+
+        // Jobs exhausted so no pixel will be handed out again.
+        bool Dry() const { return done && s >= spp; }
     };
 
     // Produce each new lane.

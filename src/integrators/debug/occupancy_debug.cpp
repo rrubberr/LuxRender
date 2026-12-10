@@ -48,7 +48,7 @@ namespace lux2
 
     void OccupancyBegin()
     {
-        // The summary reflects this tile's paths only.
+        // The summary reflects this worker run's paths only.
         g_occ_laneSum = 0.;
         g_occ_iters = 0.;
     }
@@ -59,9 +59,8 @@ namespace lux2
         g_occ_iters += 1.;
     }
 
-    // Mean live lanes per iteration for this tile.
-    void OccupancyTileEnd(const char *tag, int tileX0, int tileY0,
-                          unsigned packetWidth)
+    // Mean live lanes per iteration for this worker run.
+    void OccupancyRunEnd(const char *tag, unsigned packetWidth)
     {
         if (g_occ_iters <= 0.)
             return;
@@ -70,9 +69,9 @@ namespace lux2
         if (dumpIdx >= OCC_MAX_DUMPS)
             return;
         fprintf(stderr,
-                "[OCCUPANCY %s tile(%d,%d)] meanLanes=%.2f/%u "
+                "[OCCUPANCY %s run] meanLanes=%.2f/%u "
                 "occupancy=%.1f%% iters=%.0f\n",
-                tag, tileX0, tileY0, g_occ_laneSum / g_occ_iters, packetWidth,
+                tag, g_occ_laneSum / g_occ_iters, packetWidth,
                 100. * (g_occ_laneSum / g_occ_iters) / double(packetWidth),
                 g_occ_iters);
         if (dumpIdx == OCC_MAX_DUMPS - 1)

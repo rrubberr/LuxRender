@@ -61,8 +61,8 @@ namespace lux2
         void End(const Scene &scene) override;
 
         // Not used; the driver calls RenderPass because WholeFrame().
-        void RenderTile(const Scene &, const Tile &, Film &, Sampler &,
-                        IntegratorWorkerState *, uint64_t, uint32_t) override;
+        void RenderPixels(const Scene &, PixelBlockSource &, Film &, Sampler &,
+                          IntegratorWorkerState *, uint64_t, uint32_t) override;
 
         // One full iteration.
         void RenderPass(const Scene &scene, Film &dest, Sampler &sampler,

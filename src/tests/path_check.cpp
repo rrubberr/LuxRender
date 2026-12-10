@@ -20,6 +20,7 @@
 #include "core/color/color.h"
 #include "core/dynload.h"
 #include "core/film.h"
+#include "core/pixelblocksource.h"
 #include "core/paramset.h"
 #include "core/scene.h"
 #include "core/color/spectrum.h"
@@ -206,15 +207,22 @@ std::unique_ptr<Scene> MakeScene(const Point3f &camPos, const Point3f &target,
     return scene;
 }
 
-// Render one frame tile into a fresh luminance probe.
+// Render one frame tile into a fresh luminance probe. Drives the pixel-block
+// interface single-threaded: a scanline block source (null PixelSampler) hands
+// out every pixel of the tile once.
 double RunPass(SurfaceIntegrator &integ, Scene &scene) {
     integ.Start(scene);
     Tile t;
     t.x0 = 0; t.y0 = 0; t.x1 = 16; t.y1 = 16;
     LuminanceProbe probe(16, 16);
     auto sampler = scene.GetSampler().Clone();
-    integ.RenderTile(scene, t, probe, *sampler, nullptr, 0,
-                     sampler->SampleCount());
+    PixelBlockShared sh;
+    sh.full = t;
+    sh.totalPixels = uint32_t((t.x1 - t.x0) * (t.y1 - t.y0));
+    sh.spp = sampler->SampleCount();
+    sh.block = sh.totalPixels; // one claim: single-threaded
+    PixelBlockSource src(sh, nullptr, probe, [] { return false; });
+    integ.RenderPixels(scene, src, probe, *sampler, nullptr, 0, sh.spp);
     return probe.MeanLuminance();
 }
 

@@ -164,14 +164,13 @@ namespace lux2
 
     // Packet occupancy counters
 
-    // Reset this tile's accumulators.
+    // Reset this run's accumulators.
     void OccupancyBegin();
     // Active lanes this iteration.
     void OccupancyStep(int liveLanes);
-    // Print the tile summary.
+    // Print the run summary.
     // tag distinguishes the integrator in the log line.
-    void OccupancyTileEnd(const char *tag, int tileX0, int tileY0,
-                          unsigned packetWidth);
+    void OccupancyRunEnd(const char *tag, unsigned packetWidth);
 
     // Wavefront connection statistics.
     enum WfLoadSite
@@ -307,7 +306,7 @@ namespace lux2
 
     inline void OccupancyBegin() {}
     inline void OccupancyStep(int) {}
-    inline void OccupancyTileEnd(const char *, int, int, unsigned) {}
+    inline void OccupancyRunEnd(const char *, unsigned) {}
 
     enum WfLoadSite
     {

@@ -33,13 +33,11 @@ namespace lux2
     namespace wf
     {
         // Allocate a pool path slot per filling lane.
-        inline UInt32P AllocPaths(PathStore &ps, const MaskP &fill,
-                                  std::vector<uint32_t> &takenOut)
+        inline UInt32P AllocPaths(PathStore &ps, const MaskP &fill)
         {
             alignas(64) uint32_t pathA[PACKET_WIDTH];
             alignas(64) float fillA[PACKET_WIDTH];
             enoki::store_unaligned(fillA, select(fill, FloatP(1.f), FloatP(0.f)));
-            takenOut.clear();
             for (size_t i = 0; i < PACKET_WIDTH; ++i)
             {
                 if (fillA[i] > 0.f && !ps.freePaths.empty())
@@ -49,7 +47,6 @@ namespace lux2
                     // Reset the vertex count so stale n[p] is not read.
                     ps.n[p] = 0u;
                     pathA[i] = p;
-                    takenOut.push_back(p);
                 }
                 else
                 {
@@ -129,10 +126,10 @@ namespace lux2
         }
 
         // Acquire a free sample slot per filling lane.
-        template <class SamplerT>
+        template <class SamplerT, class JobsT>
         inline bool RefillEyeSched(const WalkCtx &c, PathStore &ps, SampleTable &tbl,
                                    BidirEyeConsumer &cons, const Camera &camera,
-                                   const SamplerT &sampler, JobCursor &jobs,
+                                   const SamplerT &sampler, JobsT &jobs,
                                    uint64_t sampleBasis, uint32_t nT)
         {
             EyeLanes &lane = cons.Tail();
@@ -154,8 +151,7 @@ namespace lux2
                 slotA[i] = fillA[i] > 0.f ? tbl.AcquireSlot() : 0u;
             const UInt32P slots = enoki::load_unaligned<UInt32P>(slotA);
 
-            std::vector<uint32_t> taken;
-            const UInt32P paths = AllocPaths(ps, fill, taken);
+            const UInt32P paths = AllocPaths(ps, fill);
 
             // Solid-angle density of the primary ray. Seeds prevPdfR so the
             // first surface vertex stores dARW[1] = camPdf * cos(v1) / d2.
@@ -220,18 +216,11 @@ namespace lux2
             }
         }
 
-        // Can the eye walker admit a new sample?
-        inline bool EyeAdmissible(const SampleTable &tbl, const JobCursor &jobs)
-        {
-            return tbl.HasFreeSlot() &&
-                   !(jobs.spp == 0u || jobs.x1 <= jobs.x0 || jobs.y1 <= jobs.y0);
-        }
-
         // Refill dead lanes, advance live lanes, and route dying paths.
-        template <class SamplerT>
+        template <class SamplerT, class JobsT>
         inline bool StepEyeOnce(const WalkCtx &c, PathStore &ps, SampleTable &tbl,
                                 BidirEyeConsumer &cons, const Camera &camera,
-                                const SamplerT &sampler, JobCursor &jobs,
+                                const SamplerT &sampler, JobsT &jobs,
                                 uint64_t sampleBasis, Scheduler &sched,
                                 uint32_t nT)
         {
@@ -302,17 +291,11 @@ namespace lux2
             for (size_t i = 0; i < PACKET_WIDTH; ++i)
                 nDead += deadA[i] > 0.f;
 
+            // Pop admissible samples from the ready ring.
             uint32_t chosenS[PACKET_WIDTH];
             uint32_t nChosen = 0;
-            for (uint32_t s = 0; s < uint32_t(tbl.seed.size()) && nChosen < nDead;
-                 ++s)
-            {
-                if (tbl.nextLight[s] >= tbl.nT)
-                    continue;
-                if (tbl.eyePath[s] == LUX_INVALID_PATH && !tbl.eyeDone[s])
-                    continue; // sample not admitted yet
-                chosenS[nChosen++] = s;
-            }
+            while (nChosen < nDead && !sched.lightReady.empty())
+                chosenS[nChosen++] = sched.lightReady.pop();
             WfStatLightRefill(int(nChosen));
             if (nChosen == 0)
                 return false;
@@ -357,8 +340,7 @@ namespace lux2
                 allKind ? PickLightPerSlot(c, *c.lsP, slotV, fill)
                         : PickLight(c, *c.lsP, 0u, uSel, fill);
 
-            std::vector<uint32_t> taken;
-            const UInt32P paths = AllocPaths(ps, fill, taken);
+            const UInt32P paths = AllocPaths(ps, fill);
 
             LightLanes fresh = LightLanes::Fresh();
             fresh.core.alive = fill;
@@ -418,6 +400,11 @@ namespace lux2
             }
             // A filled lane whose origin failed holds no valid path.
             lane.core.alive = lane.core.alive && (!fill || ok);
+
+            // Re-enqueue each chosen sample that still owes light paths.
+            for (uint32_t k = 0; k < nChosen; ++k)
+                if (tbl.nextLight[chosenS[k]] < tbl.nT)
+                    sched.lightReady.push(chosenS[k]);
             return any(ok);
         }
 
