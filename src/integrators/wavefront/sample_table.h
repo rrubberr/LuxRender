@@ -50,6 +50,8 @@ namespace lux2
             std::vector<uint32_t> sidx;    // sample index
             // Solid angle density of the primary ray.
             std::vector<float> camPdfR0;
+            // Sampled lens point (eye vertex 0) per sample.
+            std::vector<float> camOx, camOy, camOz;
 
             std::vector<uint32_t> eyePath;   // eye pool path id for this sample
             std::vector<uint8_t> eyeDone;    // eye walker finished this sample
@@ -75,6 +77,9 @@ namespace lux2
                 seed.assign(nSlots, 0u);
                 sidx.assign(nSlots, 0u);
                 camPdfR0.assign(nSlots, 0.f);
+                camOx.assign(nSlots, 0.f);
+                camOy.assign(nSlots, 0.f);
+                camOz.assign(nSlots, 0.f);
                 eyePath.assign(nSlots, LUX_INVALID_PATH);
                 eyeDone.assign(nSlots, 0u);
                 nextLight.assign(nSlots, 0u);
@@ -125,6 +130,15 @@ namespace lux2
                 lightDoneFlat[size_t(s) * nT + j] = 1u;
             }
         };
+
+        // Sampled lens point for a sample row.
+        inline Point3fP LoadCamOrigin(const SampleTable &tbl,
+                                      const UInt32P &sample, const MaskP &m)
+        {
+            return Point3fP(enoki::gather<FloatP>(tbl.camOx.data(), sample, m),
+                            enoki::gather<FloatP>(tbl.camOy.data(), sample, m),
+                            enoki::gather<FloatP>(tbl.camOz.data(), sample, m));
+        }
 
         // L[s] += x for masked lanes.
         inline void AddToSample(float *L, const UInt32P &s, const FloatP &x,

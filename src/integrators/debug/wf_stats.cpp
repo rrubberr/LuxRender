@@ -37,7 +37,6 @@ namespace lux2
     {
         constexpr int DEPTH_BINS = 129; // nE/nL values 0..128
         constexpr int PROD_BINS = 10;   // log2 buckets of nE*nL
-        constexpr int TRIP_BINS = 66;   // iMax/jMax 0..64
         constexpr int STEP_BINS = 130;  // steps per Gen packet
         constexpr int FILL_BINS = 65;   // lanes 0..63
 
@@ -48,12 +47,6 @@ namespace lux2
             std::atomic<uint64_t> nLHist[DEPTH_BINS];
             std::atomic<uint64_t> prodHist[PROD_BINS];
             std::atomic<uint64_t> pairs{0};
-
-            // WeightPathV trip counts.
-            std::atomic<uint64_t> iMaxHist[TRIP_BINS];
-            std::atomic<uint64_t> jMaxHist[TRIP_BINS];
-            std::atomic<uint64_t> misCalls{0};
-            std::atomic<uint64_t> misIterSum{0}; // sum(iMax + jMax)
 
             // LoadVertex attribution.
             std::atomic<uint64_t> loadCalls[WF_LOAD_SITE_COUNT];
@@ -89,8 +82,7 @@ namespace lux2
             std::atomic<uint64_t> cenLightWalk{0}; // light path in flight
             std::atomic<uint64_t> cenPendOnly{0};  // all done, pending > 0
             std::atomic<uint64_t> cenRetireQ{0};
-            std::atomic<uint64_t> cenQNee{0}, cenQCamNee{0}, cenQGen{0},
-                cenQCam{0};
+            std::atomic<uint64_t> cenQGen{0};
 
             // Light refill kills of midflight lanes.
             std::atomic<uint64_t> lightKilledLanes{0};
@@ -114,9 +106,6 @@ namespace lux2
             // Bumped by any wavefront hook so the exit dump can be skipped.
             std::atomic<uint64_t> activity{0};
 
-            // MIS live lane totals.
-            std::atomic<uint64_t> misSumI{0}, misSumJ{0}, misAct{0};
-
             static int FillBin(int v)
             {
                 return v < 0 ? 0 : (v < FILL_BINS ? v : FILL_BINS - 1);
@@ -126,9 +115,9 @@ namespace lux2
             {
                 return v < 0 ? 0 : (v < DEPTH_BINS ? v : DEPTH_BINS - 1);
             }
-            static int TripBin(int v)
+            static int StepBin(int v)
             {
-                return v < 0 ? 0 : (v < TRIP_BINS ? v : TRIP_BINS - 1);
+                return v < 0 ? 0 : (v < STEP_BINS ? v : STEP_BINS - 1);
             }
             // log2 buckets: 0 -> 0, 1 -> 1, 2-3 -> 2, 4-7 -> 3, ...
             static int ProdBin(uint64_t p)
@@ -205,25 +194,6 @@ namespace lux2
         s.pairs.fetch_add(1, std::memory_order_relaxed);
     }
 
-    void WfStatMis(int iMax, int jMax, int sumI, int sumJ, int nAct)
-    {
-        WfStats &s = Stats();
-        s.iMaxHist[WfStats::TripBin(iMax)].fetch_add(1,
-                                                     std::memory_order_relaxed);
-        s.jMaxHist[WfStats::TripBin(jMax)].fetch_add(1,
-                                                     std::memory_order_relaxed);
-        s.misCalls.fetch_add(1, std::memory_order_relaxed);
-        s.misIterSum.fetch_add(uint64_t(iMax > 0 ? iMax : 0) +
-                                   uint64_t(jMax > 0 ? jMax : 0),
-                               std::memory_order_relaxed);
-        if (sumI >= 0 && nAct > 0)
-        {
-            s.misSumI.fetch_add(uint64_t(sumI), std::memory_order_relaxed);
-            s.misSumJ.fetch_add(uint64_t(sumJ), std::memory_order_relaxed);
-            s.misAct.fetch_add(uint64_t(nAct), std::memory_order_relaxed);
-        }
-    }
-
     namespace
     {
         double NowNs()
@@ -265,7 +235,7 @@ namespace lux2
     {
         WfStats &s = Stats();
         s.genPackets.fetch_add(1, std::memory_order_relaxed);
-        s.genPacketSteps[WfStats::TripBin(steps)]
+        s.genPacketSteps[WfStats::StepBin(steps)]
             .fetch_add(1, std::memory_order_relaxed);
     }
 
@@ -301,8 +271,7 @@ namespace lux2
     }
 
     void WfStatCensus(int freeSlots, int eyeWalk, int waitLight, int lightWalk,
-                      int pendOnly, int retireQ,
-                      int qNee, int qCamNee, int qGen, int qCam)
+                      int pendOnly, int retireQ, int qGen)
     {
         WfStats &s = Stats();
         s.censuses.fetch_add(1, std::memory_order_relaxed);
@@ -318,13 +287,7 @@ namespace lux2
                                 std::memory_order_relaxed);
         s.cenRetireQ.fetch_add(uint64_t(retireQ > 0 ? retireQ : 0),
                                std::memory_order_relaxed);
-        s.cenQNee.fetch_add(uint64_t(qNee > 0 ? qNee : 0),
-                            std::memory_order_relaxed);
-        s.cenQCamNee.fetch_add(uint64_t(qCamNee > 0 ? qCamNee : 0),
-                               std::memory_order_relaxed);
         s.cenQGen.fetch_add(uint64_t(qGen > 0 ? qGen : 0),
-                            std::memory_order_relaxed);
-        s.cenQCam.fetch_add(uint64_t(qCam > 0 ? qCam : 0),
                             std::memory_order_relaxed);
     }
 
@@ -373,36 +336,12 @@ namespace lux2
             return;
         dumped = true;
         fprintf(stderr, "[WFSTAT] ===== wavefront connection stats =====\n");
-        fprintf(stderr, "[WFSTAT] genPairs=%" PRIu64 " misCalls=%" PRIu64 " misIters/call=%.2f\n",
-                s.pairs.load(std::memory_order_relaxed),
-                s.misCalls.load(std::memory_order_relaxed),
-                double(s.misIterSum.load(std::memory_order_relaxed)) /
-                    double(s.misCalls.load(std::memory_order_relaxed) + 1));
-
-        {
-            // MIS trip-count spread: how far the per-call max sits above
-            // the live-lane mean. Large spread = lanes ragged in depth.
-            const uint64_t na = s.misAct.load(std::memory_order_relaxed);
-            if (na > 0)
-            {
-                const double mi =
-                    double(s.misSumI.load(std::memory_order_relaxed)) / double(na);
-                const double mj =
-                    double(s.misSumJ.load(std::memory_order_relaxed)) / double(na);
-                fprintf(stderr,
-                        "[WFSTAT] MIS live-lane mean i=%.2f j=%.2f "
-                        "(max-vs-mean waste ~%.0f%%)\n",
-                        mi, mj,
-                        100.0 * (double(s.misIterSum.load(std::memory_order_relaxed)) / double(2.0 * s.misCalls.load(std::memory_order_relaxed) + 1) - (mi + mj) / 2.0) /
-                            ((mi + mj) / 2.0 + 1e-9));
-            }
-        }
+        fprintf(stderr, "[WFSTAT] genPairs=%" PRIu64 "\n",
+                s.pairs.load(std::memory_order_relaxed));
 
         PrintHist("nE hist", s.nEHist, DEPTH_BINS);
         PrintHist("nL hist", s.nLHist, DEPTH_BINS);
         PrintHist("nE*nL hist (log2 buckets)", s.prodHist, PROD_BINS);
-        PrintHist("WeightPathV iMax hist", s.iMaxHist, TRIP_BINS);
-        PrintHist("WeightPathV jMax hist", s.jMaxHist, TRIP_BINS);
 
         for (int i = 0; i < WF_LOAD_SITE_COUNT; ++i)
         {
@@ -425,7 +364,7 @@ namespace lux2
                 double(laneSum) / double(steps + 1));
         PrintHist("gen steps/packet hist", s.genPacketSteps, STEP_BINS);
 
-        static const char *qn[WF_Q_COUNT] = {"NEE", "CamNee", "Gen", "Cam"};
+        static const char *qn[WF_Q_COUNT] = {"Gen"};
         for (int q = 0; q < WF_Q_COUNT; ++q)
         {
             const uint64_t pk = s.dispPackets[q].load(std::memory_order_relaxed);
@@ -475,8 +414,7 @@ namespace lux2
         fprintf(stderr,
                 "[WFSTAT] census n=%" PRIu64
                 " free=%.1f eyeWalk=%.1f waitLight=%.1f lightWalk=%.1f"
-                " pendOnly=%.1f retireQ=%.1f | qNee=%.1f qCamNee=%.1f"
-                " qGen=%.1f qCam=%.1f\n",
+                " pendOnly=%.1f retireQ=%.1f | qGen=%.1f\n",
                 s.censuses.load(std::memory_order_relaxed),
                 double(s.cenFreeSum.load(std::memory_order_relaxed)) / nc,
                 double(s.cenEyeWalk.load(std::memory_order_relaxed)) / nc,
@@ -484,10 +422,7 @@ namespace lux2
                 double(s.cenLightWalk.load(std::memory_order_relaxed)) / nc,
                 double(s.cenPendOnly.load(std::memory_order_relaxed)) / nc,
                 double(s.cenRetireQ.load(std::memory_order_relaxed)) / nc,
-                double(s.cenQNee.load(std::memory_order_relaxed)) / nc,
-                double(s.cenQCamNee.load(std::memory_order_relaxed)) / nc,
-                double(s.cenQGen.load(std::memory_order_relaxed)) / nc,
-                double(s.cenQCam.load(std::memory_order_relaxed)) / nc);
+                double(s.cenQGen.load(std::memory_order_relaxed)) / nc);
         fprintf(stderr,
                 "[WFSTAT] lightKilledLanes=%" PRIu64 " leakedSlots=%" PRIu64
                 " (both must be 0) splatted=%" PRIu64 "\n",
@@ -525,8 +460,7 @@ namespace lux2
         // Wall time.
         static const char *ph[WF_PH_COUNT] = {
             "eyeRefill", "eyeAdvance", "lightRefill", "lightAdvance",
-            "doneRoute", "retire", "Gen", "NEE",
-            "CamNee", "Cam", "SCHED", "LOOP(total)"};
+            "doneRoute", "retire", "Gen", "SCHED", "LOOP(total)"};
         double phaseSum = 0.0, loopNs = 0.0;
         for (int i = 0; i < WF_PH_COUNT; ++i)
         {

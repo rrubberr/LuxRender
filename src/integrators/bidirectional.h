@@ -28,6 +28,7 @@
 #include "integrators/wavefront/scheduler.h"
 #include "integrators/wavefront/types.h"
 
+#include <algorithm>
 #include <atomic>
 #include <memory>
 #include <string>
@@ -38,15 +39,6 @@ namespace lux2
 
     struct PluginContext;
     class Scene;
-
-    // Connection strategy identifiers.
-    enum class Strat : int
-    {
-        HitLight = 0, // eye subpath terminated on an emitter
-        NEE = 1,      // ConnectDirect (t>=2) / ConnectCameraDirect (t==1)
-        Origin = 2,   // ConnectGeneral with nL == 1
-        General = 3,  // ConnectGeneral with nL >= 2
-    };
 
     class BidirIntegrator : public SurfaceIntegrator
     {
@@ -60,7 +52,6 @@ namespace lux2
                         int wfHighWater = 0, int wfMinFill = -1)
             : m_eyeDepth(eyeDepth),
               m_lightDepth(lightDepth),
-              m_maxDepth(maxDepth),
               m_eyeRRThreshold(eyeRRThreshold),
               m_lightRRThreshold(lightRRThreshold),
               m_debug(debug),
@@ -72,10 +63,9 @@ namespace lux2
               m_wfHighWater(wfHighWater),
               m_wfMinFill(wfMinFill)
         {
-            // Total depth clamp.
-            if (m_maxDepth < 0)
-                m_maxDepth = m_eyeDepth + m_lightDepth;
-            m_binTable.Build(m_eyeDepth, m_lightDepth);
+            // Total vertex cap for the O(1) MIS recursion.
+            m_vMax = maxDepth >= 0 ? maxDepth
+                                   : std::max(m_eyeDepth, m_lightDepth) + 1;
         }
 
         ~BidirIntegrator() override;
@@ -101,7 +91,6 @@ namespace lux2
         // Accessors.
         int EyeDepth() const { return m_eyeDepth; }
         int LightDepth() const { return m_lightDepth; }
-        int MaxDepth() const { return m_maxDepth; }
         bool Debug() const { return m_debug; }
         const std::string &LightStrategy() const { return m_lightStrategy; }
         const std::string &LightPathStrategy() const
@@ -118,7 +107,6 @@ namespace lux2
 
         int m_eyeDepth;
         int m_lightDepth;
-        int m_maxDepth; // total s+t-2 clamp (derived if <0)
         float m_eyeRRThreshold;
         float m_lightRRThreshold;
         bool m_debug;
@@ -137,8 +125,8 @@ namespace lux2
         std::vector<LightsSamplingStrategy> m_lsD;
         std::vector<LightsSamplingStrategy> m_lsP;
 
-        // [t][s] -> MIS bin lookup.
-        wf::MisBinTable m_binTable;
+        // Total vertex cap.
+        int m_vMax = 9;
 
         const Scene *m_scene = nullptr;
         // So diagnostics cannot flood the log.

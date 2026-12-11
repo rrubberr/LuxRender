@@ -46,7 +46,7 @@ namespace lux2
 
         // Record tiles.
         constexpr uint32_t GEOM_TILE_WORDS = 32;
-        constexpr uint32_t MIS_TILE_WORDS = 16;
+        constexpr uint32_t MIS_TILE_WORDS = 8;
 
         // Vertex records per path slot. The stride is sized per render from the
         // configured bounce count.
@@ -208,12 +208,15 @@ namespace lux2
 // Empty pair list for records with no packed fields.
 #define LUX2_NO_PAIRS(X)
 
-// 8 words = 32 B.
-#define LUX2_MIS_FIELDS(X)                   \
-    X(F, dAW)                                \
-    X(F, dARW)                               \
-    X(F, rr) X(F, rrR) X(F, cosi) X(F, coso) \
-        X(F, d2) X(U, bits)
+// 8 words = 32 B. VCM-style O(1) MIS recursion state per vertex:
+//   A      "Ans": v_v * f / pw(pFwd), WITHOUT the vertex's own spec gate
+//   B      recursion carry term
+//   gPrev  cos(prev) / d2(prev, this)
+//   bits   bit0 = sampled continuation lobe was specular (diagnostic)
+#define LUX2_MIS_FIELDS(X) \
+    X(F, A)                \
+    X(F, B)                \
+    X(F, gPrev) X(U, bits)
 
 // Code generation.
 #define LUX2_CAT_(a, b) a##b
@@ -492,7 +495,7 @@ namespace lux2
 
         static_assert(GEOM_WORDS * 4 % 64 == 0,
                       "geom record must be cache-line aligned");
-        static_assert(MIS_WORDS * 4 == 64, "mis record must be 64 B");
+        static_assert(MIS_WORDS * 4 == 32, "mis record must be 32 B");
 
         // A mid record insertion fires this.
         static_assert(GeomTag::p::Word == 0 && GeomTag::n::Word == 3 &&
@@ -510,27 +513,17 @@ namespace lux2
                           GeomTag::medFront::Word == 31,
                       "geom tile-1 layout moved");
         // A mid record insertion fires this.
-        static_assert(MisTag::dAW::Word == 0 && MisTag::dARW::Word == 1 &&
-                          MisTag::rr::Word == 2 && MisTag::rrR::Word == 3 &&
-                          MisTag::cosi::Word == 4 && MisTag::coso::Word == 5 &&
-                          MisTag::d2::Word == 6 && MisTag::bits::Word == 7,
+        static_assert(MisTag::A::Word == 0 && MisTag::B::Word == 1 &&
+                          MisTag::gPrev::Word == 2 && MisTag::bits::Word == 3,
                       "mis layout moved");
-        static_assert(GEOM_WORDS == 32 && MIS_WORDS == 16,
+        static_assert(GEOM_WORDS == 32 && MIS_WORDS == 8,
                       "record word count changed");
-
-#ifdef LUX2_INTEGRATOR_DEBUG
-        // Glass diagnostic words.
-        constexpr uint32_t DIAG_WORDS = 8;
-#endif
 
         // Vertex arena.
         struct BlockArena
         {
             HugeVector<uint32_t> geomWords; // [nPaths * stride * GEOM_WORDS]
             HugeVector<uint32_t> misWords;  // [nPaths * stride * MIS_WORDS]
-#ifdef LUX2_INTEGRATOR_DEBUG
-            HugeVector<uint32_t> diagWords; // [nPaths * stride * DIAG_WORDS]
-#endif
             // Vertex records per path slot.
             uint32_t stride = PATH_STRIDE;
 
@@ -543,10 +536,6 @@ namespace lux2
                     geomWords.resize(recs * GEOM_WORDS);
                 if (misWords.size() != recs * MIS_WORDS || stride != s)
                     misWords.resize(recs * MIS_WORDS);
-#ifdef LUX2_INTEGRATOR_DEBUG
-                if (diagWords.size() != recs * DIAG_WORDS || stride != s)
-                    diagWords.resize(recs * DIAG_WORDS);
-#endif
                 stride = s;
             }
         };
@@ -558,7 +547,6 @@ namespace lux2
             std::vector<uint32_t> n;        // vertices written per path
             std::vector<uint32_t> owner;    // sample id
             std::vector<uint32_t> lightIdx; // lightPtrs index
-            std::vector<float> directPdf1, selPdf;
             std::vector<uint32_t> freePaths;
             // Light path -> its index j in the owning sample's light list.
             std::vector<uint32_t> lightSlot;
@@ -570,8 +558,6 @@ namespace lux2
                 n.assign(nPaths, 0u);
                 owner.assign(nPaths, 0u);
                 lightIdx.assign(nPaths, 0u);
-                directPdf1.assign(nPaths, 0.f);
-                selPdf.assign(nPaths, 0.f);
                 lightSlot.assign(nPaths, LUX_INVALID_PATH);
                 freePaths.clear();
                 for (uint32_t p = nPaths; p-- > 0;)

@@ -161,13 +161,13 @@ namespace lux2
             struct Key
             {
                 uint32_t ns, lightPool, nT;
-                int eyeD, lightD;
+                int eyeD, lightD, vMax;
                 bool operator==(const Key &) const = default;
             } key{};
             bool ready = false;
 
             // (Re)build the wavefront when pool sizing or task count changed.
-            void Prepare(const Key &k, const wf::MisBinTable &bins)
+            void Prepare(const Key &k)
             {
                 if (ready && key == k)
                 {
@@ -177,8 +177,8 @@ namespace lux2
                 psEye.Init(&arenaEye, k.ns, k.eyeD);
                 psLight.Init(&arenaLight, k.lightPool, k.lightD);
                 tbl.Init(k.ns, k.nT);
-                sched = std::make_unique<wf::Scheduler>(tbl, psEye, psLight,
-                                                        bins);
+                sched = std::make_unique<wf::Scheduler>(tbl, psEye, psLight);
+                sched->vMax = uint32_t(k.vMax);
                 key = k;
                 ready = true;
             }
@@ -228,8 +228,10 @@ namespace lux2
         // Medium of the camera origin (id 0 = ambient composite when
         // camera in vacuum).
         ctx.cameraMediumID = UInt32P(scene.CameraMediumID());
-        ctx.eyeDepth = m_eyeDepth;
-        ctx.lightDepth = m_lightDepth;
+        // Vmax convention == eyeDepth == Vmax, lightDepth == Vmax - 1.
+        ctx.eyeDepth = m_vMax;
+        ctx.lightDepth = m_vMax - 1;
+        ctx.vMax = m_vMax;
         ctx.eyeRR = FloatP(m_eyeRRThreshold);
         ctx.lightRR = FloatP(m_lightRRThreshold);
         // Accumulators merged into the store at run end.
@@ -272,29 +274,16 @@ namespace lux2
 
         // Build the wavefront once per pool/task key and reuse it across
         // pixels and passes.
-        state.Prepare({kNs, kLightPool, nT, m_eyeDepth, m_lightDepth},
-                      m_binTable);
+        state.Prepare({kNs, kLightPool, nT, m_vMax, m_vMax - 1, m_vMax});
         wf::PathStore &psEye = state.psEye;
         wf::PathStore &psLight = state.psLight;
         wf::SampleTable &tbl = state.tbl;
         wf::Scheduler &sched = *state.sched;
-        if (ctx.cfg.wfSortByPath)
-        {
-            sched.gen.SetSortByPath(true);
-            sched.nee.SetSortByPath(true);
-            sched.camNee.SetSortByPath(true);
-            sched.cam.SetSortByPath(true);
-        }
-        // The ready mask gates dispatch without scanning every bin.
-        sched.gen.SetMinFill(minFill);
-        sched.nee.SetMinFill(minFill);
-        sched.camNee.SetMinFill(minFill);
-        sched.cam.SetMinFill(minFill);
 
         // Starts every lane dead, so the wavefront
         // ramps up once and only drains when jobs runs dry.
         wf::BidirEyeConsumer eyeCons(ctx, &psEye, &tbl);
-        wf::BidirLightConsumer lightCons(ctx, &psLight);
+        wf::BidirLightConsumer lightCons(ctx, &psLight, &tbl, &dest);
 
         PixelBlockJobs jobs(src, spp);
 
@@ -371,78 +360,17 @@ namespace lux2
                 sched.CompleteItem(sA[i]);
         };
 
-        // Run one connector packet from a ready queue.
-        auto runNee = [&](uint32_t need, bool topUp) -> bool
+        // Pop up to a packet of (t,s) items from the FIFO.
+        auto runGen = [&](uint32_t need) -> bool
         {
-            UInt32P ePath, lPath, sample, slot;
-            Int32P t, s;
-            uint32_t n;
-            {
-                WfTimer st(WF_PH_SCHED);
-                const int bin = topUp ? sched.nee.FullestBin()
-                                      : sched.nee.FullestReadyBin();
-                if (bin < 0 || (!topUp && sched.nee.BinSize(bin) < need))
-                    return false;
-                n = sched.nee.Fill(bin, ePath, lPath, sample, slot, t, s, topUp);
-            }
-            if (n == 0)
+            if (sched.gen.Size() < need)
                 return false;
-            WfStatDispatch(WF_Q_NEE, int(n), n < uint32_t(PACKET_WIDTH));
-            WfTimer wt(WF_PH_NEE);
-            const MaskP act = fillMask(n);
-            wf::NeeConnector neeC(ctx, sampler, tbl, psEye);
-            neeC.ePath = ePath;
-            neeC.sample = sample;
-            neeC.nE =
-                enoki::gather<Int32P>(sched.eyeN.data(), ePath, act);
-            neeC.t = t;
-            neeC.alive = act && (neeC.nE >= Int32P(2));
-            neeC.Run();
-            completeItems(sample, n);
-            return true;
-        };
-
-        auto runCamNee = [&](uint32_t need, bool topUp) -> bool
-        {
             UInt32P ePath, lPath, sample, slot;
             Int32P t, s;
             uint32_t n;
             {
                 WfTimer st(WF_PH_SCHED);
-                const int bin = topUp ? sched.camNee.FullestBin()
-                                      : sched.camNee.FullestReadyBin();
-                if (bin < 0 || (!topUp && sched.camNee.BinSize(bin) < need))
-                    return false;
-                n =
-                    sched.camNee.Fill(bin, ePath, lPath, sample, slot, t, s, topUp);
-            }
-            if (n == 0)
-                return false;
-            WfStatDispatch(WF_Q_CAMNEE, int(n), n < uint32_t(PACKET_WIDTH));
-            WfTimer wt(WF_PH_CAMNEE);
-            const MaskP act = fillMask(n);
-            wf::CamNeeConnector cnee(ctx, sampler, tbl, psEye, &dest);
-            cnee.ePath = ePath;
-            cnee.sample = sample;
-            cnee.alive = act;
-            cnee.Run();
-            completeItems(sample, n);
-            return true;
-        };
-
-        // One Gen packet: lanes are (t,s) items from the fullest bin.
-        auto runGen = [&](uint32_t need, bool topUp) -> bool
-        {
-            UInt32P ePath, lPath, sample, slot;
-            Int32P t, s;
-            uint32_t n;
-            {
-                WfTimer st(WF_PH_SCHED);
-                const int bin = topUp ? sched.gen.FullestBin()
-                                      : sched.gen.FullestReadyBin();
-                if (bin < 0 || (!topUp && sched.gen.BinSize(bin) < need))
-                    return false;
-                n = sched.gen.Fill(bin, ePath, lPath, sample, slot, t, s, topUp);
+                n = sched.gen.Fill(ePath, lPath, sample, slot, t, s);
             }
             if (n == 0)
                 return false;
@@ -464,38 +392,6 @@ namespace lux2
             return true;
         };
 
-        auto runCam = [&](uint32_t need, bool topUp) -> bool
-        {
-            UInt32P ePath, lPath, sample, slot;
-            Int32P t, s;
-            uint32_t n;
-            {
-                WfTimer st(WF_PH_SCHED);
-                const int bin = topUp ? sched.cam.FullestBin()
-                                      : sched.cam.FullestReadyBin();
-                if (bin < 0 || (!topUp && sched.cam.BinSize(bin) < need))
-                    return false;
-                n = sched.cam.Fill(bin, ePath, lPath, sample, slot, t, s, topUp);
-            }
-            if (n == 0)
-                return false;
-            WfStatDispatch(WF_Q_CAM, int(n), n < uint32_t(PACKET_WIDTH));
-            WfTimer wt(WF_PH_CAM);
-            const MaskP act = fillMask(n);
-            wf::CamConnector cam(ctx, tbl, psEye, psLight, &dest);
-            // Cam items carry only the sample.
-            cam.ePath = enoki::gather<UInt32P>(tbl.eyePath.data(), sample, act);
-            cam.lPath = lPath;
-            cam.sample = sample;
-            cam.slot = slot;
-            cam.nL = enoki::gather<Int32P>(psLight.n.data(), lPath, act);
-            cam.s = s;
-            cam.alive = act && (cam.nL >= Int32P(1));
-            cam.Run();
-            completeItems(sample, n);
-            return true;
-        };
-
         // Alternate the walkers so neither starves.
         bool eyeFirst = true;
         auto stepWalkers = [&]() -> bool
@@ -504,7 +400,7 @@ namespace lux2
             {
                 const bool eye = (k == 0) == eyeFirst;
                 const bool ran =
-                    eye ? wf::StepEyeOnce(ctx, psEye, tbl, eyeCons, camera,
+                    eye ? wf::StepEyeOnce(ctx, psEye, tbl, eyeCons, camera, &dest,
                                           sampler, jobs, sampleBasis, sched, nT)
                         : wf::StepLightOnce(ctx, psLight, tbl, lightCons,
                                             sampler, 0u, sched);
@@ -517,35 +413,8 @@ namespace lux2
             return false;
         };
 
-        // Stall flush.
-        auto runLargest = [&]() -> bool
-        {
-            const uint32_t sz[4] = {sched.nee.Size(), sched.camNee.Size(),
-                                    sched.gen.Size(), sched.cam.Size()};
-            int best = -1;
-            uint32_t bestN = 0;
-            for (int q = 0; q < 4; ++q)
-            {
-                if (sz[q] > bestN)
-                {
-                    bestN = sz[q];
-                    best = q;
-                }
-            }
-            switch (best)
-            {
-            case 0:
-                return runNee(1, true);
-            case 1:
-                return runCamNee(1, true);
-            case 2:
-                return runGen(1, true);
-            case 3:
-                return runCam(1, true);
-            default:
-                return false;
-            }
-        };
+        // Drain the single FIFO even when it is not full.
+        auto runLargest = [&]() -> bool { return runGen(1); };
 
 #ifdef LUX2_INTEGRATOR_DEBUG
         // Classify every sample slot by lifecycle state.
@@ -575,8 +444,7 @@ namespace lux2
             }
             WfStatCensus(int(tbl.freeList.size()), eyeWalk, waitLight,
                          lightWalk, pendOnly, int(sched.retireQueue.size()),
-                         int(sched.nee.Size()), int(sched.camNee.Size()),
-                         int(sched.gen.Size()), int(sched.cam.Size()));
+                         int(sched.gen.Size()));
         };
         uint64_t loopIter = 0;
 #endif
@@ -596,9 +464,8 @@ namespace lux2
                 WfStatLoopStep(WF_LOOP_RETIRE);
                 continue;
             }
-            // Dispatch once a single bin holds minFill items.
-            if (runNee(minFill, false) || runCamNee(minFill, false) ||
-                runGen(minFill, false) || runCam(minFill, false))
+            // Dispatch once the FIFO holds minFill items.
+            if (runGen(minFill))
             {
                 WfStatLoopStep(WF_LOOP_DISPATCH);
                 continue;
@@ -627,9 +494,7 @@ namespace lux2
             const bool eyeLive = any(eyeCons.Tail().core.alive);
             const bool lightLive = any(lightCons.Tail().core.alive);
             const bool pendingWork =
-                !sched.nee.Empty() || !sched.camNee.Empty() ||
-                !sched.gen.Empty() || !sched.cam.Empty() ||
-                !sched.retireQueue.empty();
+                !sched.gen.Empty() || !sched.retireQueue.empty();
             if (!eyeLive && !lightLive && !pendingWork)
                 break;
             // Step the walkers regardless of `admit`.
@@ -675,7 +540,7 @@ namespace lux2
             eyeDepth = std::min(eyeDepth, MAX_DEPTH);
             lightDepth = std::min(lightDepth, MAX_DEPTH);
         }
-        const int maxDepth = params.FindOneInt("maxdepth", -1); // TODO: unused!
+        const int maxDepth = params.FindOneInt("maxdepth", -1);
         const float eyeRR = params.FindOneFloat("eyerrthreshold", 0.f);
         const float lightRR = params.FindOneFloat("lightrrthreshold", 0.f);
         const bool debug = params.FindOneBool("debug", false);
@@ -684,7 +549,6 @@ namespace lux2
         cfg.misPower = params.FindOneFloat("mispower", 2.f);
         cfg.diag = params.FindOneBool("diag", false);
         cfg.threshold = params.FindOneFloat("diagthreshold", 0.f);
-        cfg.wfSortByPath = params.FindOneBool("wf_sortpath", false);
         const std::string lightStrategy =
             params.FindOneString("lightstrategy", "one");
         const std::string lightPathStrategy =

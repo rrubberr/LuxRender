@@ -55,10 +55,14 @@ namespace lux2
             UInt32P slot; // sample slot
             Int32P v;     // vertices written
             FloatP alpha; // film coverage
-            FloatP prevPdfR, prevCosi, prevD2;
+            FloatP prevPdfR, prevCosi;
             Point3fP prevP;
             Normal3fP prevN;
             MaskP prevRecvHasN; // Pdf_L hemisphere test at the previous vertex
+            // O(1) MIS recursion state.
+            FloatP misAns, misB; // Ans,B of the last written vertex
+            FloatP misRevPrev;   // pw(pRev) of the vertex before the last one
+            MaskP specPrev;      // last vertex' sampled lobe was specular
 
             static EyeLanesT Fresh(const PixelPlan &plan)
             {
@@ -82,10 +86,13 @@ namespace lux2
                 s.alpha = FloatP(0.f);
                 s.prevPdfR = FloatP(0.f);
                 s.prevCosi = FloatP(0.f);
-                s.prevD2 = FloatP(0.f);
                 s.prevP = cam.o;
                 s.prevN = Normal3fP(0.f);
                 s.prevRecvHasN = MaskP(true);
+                s.misAns = FloatP(0.f);
+                s.misB = FloatP(0.f);
+                s.misRevPrev = FloatP(0.f);
+                s.specPrev = MaskP(false);
                 return s;
             }
         };
@@ -93,7 +100,8 @@ namespace lux2
         using EyeLanes = EyeLanesT<FloatP>;
 
         LUX2_BLEND_T(EyeLanesT, core, path, slot, v, alpha, prevPdfR, prevCosi,
-                     prevD2, prevP, prevN, prevRecvHasN)
+                     prevP, prevN, prevRecvHasN, misAns, misB,
+                     misRevPrev, specPrev)
 
         // Light subpath lane.
         template <typename Value>
@@ -112,9 +120,13 @@ namespace lux2
             UInt32P lpSlot; // light path index
             UInt32P loBase; // RNG origin dimension base
             Int32P v;       // vertices written
-            FloatP prevPdf, prevCoso, prevD2;
+            FloatP prevPdf, prevCoso;
             Point3fP prevP;
             Normal3fP prevN;
+            // O(1) MIS recursion state.
+            FloatP misAns, misB; // Ans,B of the last written vertex
+            FloatP misRevPrev;   // pw(pRev) of the vertex before the last one
+            MaskP specPrev;      // last vertex' sampled lobe was specular
 
             static LightLanesT Fresh()
             {
@@ -129,9 +141,12 @@ namespace lux2
                 s.v = Int32P(0);
                 s.prevPdf = FloatP(0.f);
                 s.prevCoso = FloatP(0.f);
-                s.prevD2 = FloatP(0.f);
                 s.prevP = Point3fP(0.f);
                 s.prevN = Normal3fP(0.f);
+                s.misAns = FloatP(0.f);
+                s.misB = FloatP(0.f);
+                s.misRevPrev = FloatP(0.f);
+                s.specPrev = MaskP(false);
                 return s;
             }
         };
@@ -139,7 +154,8 @@ namespace lux2
         using LightLanes = LightLanesT<FloatP>;
 
         LUX2_BLEND_T(LightLanesT, core, path, sample, lpSlot, loBase, v,
-                     prevPdf, prevCoso, prevD2, prevP, prevN)
+                     prevPdf, prevCoso, prevP, prevN, misAns, misB,
+                     misRevPrev, specPrev)
 
     } // namespace wf
 } // namespace lux2
@@ -148,8 +164,10 @@ namespace lux2
 // Enoki struct support.
 // ---------------------------------------------------------------------------
 ENOKI_STRUCT_SUPPORT(lux2::wf::EyeLanesT, core, path, slot, v, alpha, prevPdfR,
-                     prevCosi, prevD2, prevP, prevN, prevRecvHasN)
+                     prevCosi, prevP, prevN, prevRecvHasN, misAns, misB,
+                     misRevPrev, specPrev)
 ENOKI_STRUCT_SUPPORT(lux2::wf::LightLanesT, core, path, sample, lpSlot, loBase,
-                     v, prevPdf, prevCoso, prevD2, prevP, prevN)
+                     v, prevPdf, prevCoso, prevP, prevN, misAns, misB,
+                     misRevPrev, specPrev)
 
 #endif // LUX2_INTEGRATORS_WF_LANES_H

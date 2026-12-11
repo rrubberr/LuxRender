@@ -38,8 +38,6 @@ namespace lux2
         float misPower = 2.f;  // exponent p in the power heuristic (0,1,2)
         bool diag = false;     // enable DiagStore tallies and firefly recorder
         float threshold = 0.f; // firefly record threshold (0 = off)
-        // Reorder connection packets by path id for arena locality.
-        bool wfSortByPath = false;
     };
 
     // Bidirectional's estimator state and debug accumulator.
@@ -47,6 +45,9 @@ namespace lux2
     {
         const Camera *camera = nullptr;
         int eyeDepth = 8, lightDepth = 8;
+        // Total-vertex cap for the O(1) MIS recursion, so a connection (t,s) is
+        // emitted only when s + t <= vMax.
+        int vMax = 9;
         FloatP eyeRR, lightRR; // eyeThreshold, lightThreshold
         UInt32P cameraMediumID = UInt32P(LUX2_MEDIUM_CLEAR);
         // Verify that uniform area conversions of a solid angle
@@ -56,37 +57,6 @@ namespace lux2
         BidirDiagLocal *diag = nullptr;
         DiagConfig cfg;
     };
-
-    // Transient terms.
-    struct Transient
-    {
-        FloatP eAF_last;            // eye.dARWeight[nE-1]
-        FloatP eAR_last, eAR_prev;  // eye.dAWeight[nE-1], [nE-2]
-        FloatP eRR_last, eRRR_last; // eye.rr/rrR[nE-1]
-        FloatP lAR_last, lAR_prev;  // light.dARWeight[nL-1], [nL-2]
-        FloatP lRR_last, lRRR_last; // light.rr/rrR[nL-1]
-        FloatP pdfLightDirect;      // area measure including selection
-        bool isLightDirect = false;
-        // Connection vertices are non-specular.
-
-        Transient()
-            : eAF_last(0.f), eAR_last(0.f), eAR_prev(0.f), eRR_last(1.f),
-              eRRR_last(1.f), lAR_last(0.f), lAR_prev(0.f), lRR_last(1.f),
-              lRRR_last(1.f), pdfLightDirect(0.f) {}
-    };
-
-    // Copy the join-vertex densities out of a Transient for firefly logging.
-    inline TransientSnap MakeTransientSnap(const Transient &tr)
-    {
-        TransientSnap s;
-        s.eAF_last = tr.eAF_last;
-        s.eAR_last = tr.eAR_last;
-        s.eAR_prev = tr.eAR_prev;
-        s.lAR_last = tr.lAR_last;
-        s.lAR_prev = tr.lAR_prev;
-        s.pdfLightDirect = tr.pdfLightDirect;
-        return s;
-    }
 
 } // namespace lux2
 

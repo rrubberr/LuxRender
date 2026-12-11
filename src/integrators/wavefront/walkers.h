@@ -56,54 +56,43 @@ namespace lux2
             return enoki::load_unaligned<UInt32P>(pathA);
         }
 
-        // First free sequential dim.
+        // The dim bases live in lane/keys.h.
         inline uint32_t LensDimBase(const WalkCtx &c)
         {
-            const int lo = 2 + std::max(0, c.eyeDepth - 1) * 4;
-            const int nee = lo + 6 + std::max(0, c.lightDepth - 1) * 4;
-            const int camNee = nee + 4 * std::max(0, c.eyeDepth - 1);
-            return uint32_t(camNee + 4);
+#ifdef LUX2_INTEGRATOR_DEBUG
+            static const bool s_checked = []
+            {
+                for (int ed = 1; ed <= MAX_DEPTH; ++ed)
+                {
+                    for (int ld = 1; ld <= MAX_DEPTH; ++ld)
+                    {
+                        const int lo = 2 + std::max(0, ed - 1) * 4;
+                        const int nee = lo + 6 + std::max(0, ld - 1) * 4;
+                        const int camNee = nee + 4 * std::max(0, ed - 1);
+                        const int oldLens = camNee + 4;
+                        if (oldLens != LensDimBaseI(ed, ld) ||
+                            lo != LightOriginBaseI(ed) ||
+                            nee != NeeBaseI(lo, ld) ||
+                            camNee != CamNeeBaseI(nee, ed))
+                            fprintf(stderr,
+                                    "[WF] dim base mismatch ed=%d ld=%d\n", ed,
+                                    ld);
+                    }
+                }
+                return true;
+            }();
+            (void)s_checked;
+#endif
+            return uint32_t(LensDimBaseI(c.eyeDepth, c.lightDepth));
         }
 
-        // Write the camera vertex of a fresh eye path into the pool and
-        // set the sample table row.
+        // Set the sample table row for a fresh eye path.
         inline void WriteCameraVertex(PathStore &ps, const WalkCtx &c,
                                       SampleTable &tbl, const EyeLanes &lane,
                                       const MaskP &fill)
         {
-            const UInt32P rec0 = RecIdx(ps, lane.path, Int32P(0), fill);
-
-            VertexGeomP g;
-            g.p = lane.prevP; // camera origin
-            g.n = Normal3fP(0.f);
-            g.ng = Normal3fP(0.f);
-            g.wb = Vector3fP(0.f);
-            g.dp_du = Vector3fP(0.f);
-            g.dp_dv = Vector3fP(0.f);
-            g.dp_ds = Vector3fP(0.f);
-            g.dp_dt = Vector3fP(0.f);
-            g.uv = Point2fP(0.f);
-            g.flux = SWCSpectrumP(1.f);
-            g.k = FloatP(0.f);
-            g.footprint = FloatP(0.f);
-            g.spare0 = FloatP(0.f);
-            g.matID = UInt32P(0u);
-            // The camera vertex is a surface (aperture) vertex.
-            g.medID = UInt32P(LUX2_MEDIUM_CLEAR);
-            g.medFront = c.cameraMediumID;
-            g.medBack = c.cameraMediumID;
-            StoreGeom(ps.arena->geomWords.data(), g, rec0, fill);
-
-            VertexMisP mv;
-            mv.dAW = FloatP(0.f);
-            mv.dARW = FloatP(0.f);
-            mv.rr = FloatP(1.f);
-            mv.rrR = FloatP(1.f);
-            mv.cosi = FloatP(0.f);
-            mv.coso = FloatP(0.f);
-            mv.d2 = FloatP(0.f);
-            mv.bits = UInt32P(0u);
-            StoreMis(ps.arena->misWords.data(), mv, rec0, fill);
+            (void)ps;
+            (void)c;
 
             // Sample table row per lane (slot == lane index).
             alignas(64) float fillA[PACKET_WIDTH];
@@ -125,11 +114,74 @@ namespace lux2
             }
         }
 
+        // Direct light sampling from the camera vertex (s = 1, t = 1).
+        template <class SamplerT>
+        inline void CameraNeeInline(const WalkCtx &c, SampleTable &tbl, Film *film,
+                                    const EyeLanes &lane, const MaskP &fill,
+                                    const SamplerT &sampler)
+        {
+            const MaskP base = fill && (c.nLights > 0);
+            if (!any(base))
+                return;
+            const SamplerSource src{sampler, lane.core.seed, lane.core.sampleIdx};
+            const SpectrumWavelengthsP &sw = lane.core.sw;
+            const Point3fP E0p = lane.prevP; // sampled lens point
+
+            const int camNeeBase = CamNeeBaseI(
+                NeeBaseI(LightOriginBaseI(c.eyeDepth), c.lightDepth), c.eyeDepth);
+            const UInt32P nd = UInt32P(uint32_t(camNeeBase));
+            ForEachNeeLight(
+                c, src, base,
+                [&](uint32_t s) { return NEE_ALL_DIM + UInt32P(s) * UInt32P(2u); },
+                NeeOneDims{nd, nd + UInt32P(1u), nd + UInt32P(3u)},
+                [&](const auto &light, const UInt32P &lightIdx,
+                    const UInt32P &shadowKey, const FloatP &infF,
+                    const FloatP &pSel, const Point2fP &uPos, const FloatP &uComp,
+                    const MaskP &)
+                {
+                    // A camera vertex has no shading normal to test.
+                    const LiSample li =
+                        SampleLi(sw, light, infF, E0p, Normal3fP(0.f), MaskP(false),
+                                 pSel, uPos, uComp, base);
+                    const FloatP d2 = li.dist * li.dist;
+                    const Vector3fP &ewi = li.wi;
+
+                    FloatP px(0.f), py(0.f), We(0.f), cosCam(0.f);
+                    const MaskP inView = c.camera->Project(ewi, &px, &py, &We,
+                                                           &cosCam, li.ok, E0p);
+                    const MaskP tryVis =
+                        inView && (li.pdfL > FloatP(0.f)) && (We > FloatP(0.f));
+                    if (none(tryVis))
+                        return;
+
+                    const ShadowRng rng{lane.core.seed, lane.core.sampleIdx,
+                                        Int32P(1), Int32P(0), shadowKey,
+                                        SHADOW_SALT};
+                    const Occlusion oc = Occlude(c.shadow, E0p, ewi,
+                                                 c.cameraMediumID, li.tmax, sw, rng,
+                                                 tryVis);
+                    const MaskP cont = oc.ok;
+                    if (!any(cont))
+                        return;
+                    const SWCSpectrumP Lc =
+                        We * li.Le * oc.Tr * divp(FloatP(1.f), li.pdfL);
+
+                    const FloatP invD2 = divp(FloatP(1.f), d2);
+                    const FloatP cosLraw = dot(-li.wi, li.n);
+                    const FloatP cosL =
+                        select(cosLraw > FloatP(0.f), cosLraw, FloatP(0.f));
+                    const FloatP pE0 = We * cosL * invD2;
+                    const FloatP pD0 = ConvertDensity(E0p, li.pdfL, li.p, li.n);
+                    const FloatP w = WeightCamNee(c, pE0, pD0);
+                    film->SplatLight(px, py, Lc * w, sw, cont);
+                });
+        }
+
         // Acquire a free sample slot per filling lane.
         template <class SamplerT, class JobsT>
         inline bool RefillEyeSched(const WalkCtx &c, PathStore &ps, SampleTable &tbl,
                                    BidirEyeConsumer &cons, const Camera &camera,
-                                   const SamplerT &sampler, JobsT &jobs,
+                                   Film *film, const SamplerT &sampler, JobsT &jobs,
                                    uint64_t sampleBasis, uint32_t nT)
         {
             EyeLanes &lane = cons.Tail();
@@ -169,13 +221,21 @@ namespace lux2
 
             alignas(64) float xA[PACKET_WIDTH], yA[PACKET_WIDTH], wA[PACKET_WIDTH],
                 cwA[PACKET_WIDTH], pdfA[PACKET_WIDTH];
+            alignas(64) float oxA[PACKET_WIDTH], oyA[PACKET_WIDTH],
+                ozA[PACKET_WIDTH];
             enoki::store_unaligned(xA, plan.x);
             enoki::store_unaligned(yA, plan.y);
             enoki::store_unaligned(wA, plan.sw.w);
             enoki::store_unaligned(cwA, plan.camWeight);
             enoki::store_unaligned(pdfA, camPdf);
-            // NEE + one Gen per light task + CamNee + one Cam per light task.
-            const uint32_t pend = 2u + 2u * nT;
+            // The sampled lens point (eye vertex 0) for the inline light->camera
+            // and camera NEE connections.
+            enoki::store_unaligned(oxA, lane.prevP.x());
+            enoki::store_unaligned(oyA, lane.prevP.y());
+            enoki::store_unaligned(ozA, lane.prevP.z());
+            // One token per light task keeps the sample alive until
+            // its eye path is done.
+            const uint32_t pend = nT;
             for (size_t i = 0; i < PACKET_WIDTH; ++i)
             {
                 if (fillA[i] <= 0.f)
@@ -186,8 +246,14 @@ namespace lux2
                 tbl.w[s] = wA[i];
                 tbl.camWeight[s] = cwA[i];
                 tbl.camPdfR0[s] = pdfA[i];
+                tbl.camOx[s] = oxA[i];
+                tbl.camOy[s] = oyA[i];
+                tbl.camOz[s] = ozA[i];
                 tbl.pending[s] = pend;
             }
+
+            // Direct light sampling from the camera vertex (s = 1, t = 1).
+            CameraNeeInline(c, tbl, film, lane, fill, sampler);
             return true;
         }
 
@@ -220,7 +286,7 @@ namespace lux2
         template <class SamplerT, class JobsT>
         inline bool StepEyeOnce(const WalkCtx &c, PathStore &ps, SampleTable &tbl,
                                 BidirEyeConsumer &cons, const Camera &camera,
-                                const SamplerT &sampler, JobsT &jobs,
+                                Film *film, const SamplerT &sampler, JobsT &jobs,
                                 uint64_t sampleBasis, Scheduler &sched,
                                 uint32_t nT)
         {
@@ -229,8 +295,8 @@ namespace lux2
             if (tbl.HasFreeSlot())
             {
                 WfTimer t(WF_PH_EYE_REFILL);
-                RefillEyeSched(c, ps, tbl, cons, camera, sampler, jobs, sampleBasis,
-                               nT);
+                RefillEyeSched(c, ps, tbl, cons, camera, film, sampler, jobs,
+                               sampleBasis, nT);
             }
             const MaskP before = lane.core.alive;
             if (!any(before))
@@ -260,7 +326,7 @@ namespace lux2
         // RNG origin base for a light subpath.
         inline uint32_t LightOriginBase(const WalkCtx &c)
         {
-            return uint32_t(2 + std::max(0, c.eyeDepth - 1) * 4);
+            return uint32_t(LightOriginBaseI(c.eyeDepth));
         }
         inline uint32_t AllLightBase(const WalkCtx &c, uint32_t slot)
         {
@@ -361,12 +427,11 @@ namespace lux2
             WfStatLightKill(int(enoki::count(aliveBefore && !lane.core.alive)));
 #endif
 
-            // Path selPdf, owner sample, list index j; and bump sample's nextLight.
+            // Path owner sample, list index j; and bump sample's nextLight.
             {
-                alignas(64) float okA[PACKET_WIDTH], pdfA[PACKET_WIDTH];
+                alignas(64) float okA[PACKET_WIDTH];
                 alignas(64) uint32_t pathA[PACKET_WIDTH], sA[PACKET_WIDTH];
                 enoki::store_unaligned(okA, select(ok, FloatP(1.f), FloatP(0.f)));
-                enoki::store_unaligned(pdfA, lp.pSel);
                 enoki::store_unaligned(pathA, lane.path);
                 enoki::store_unaligned(sA, lane.sample);
                 alignas(64) float fillA[PACKET_WIDTH];
@@ -379,7 +444,6 @@ namespace lux2
                     if (okA[i] > 0.f)
                     {
                         const uint32_t p = pathA[i];
-                        ps.selPdf[p] = pdfA[i];
                         ps.owner[p] = s;
                         const uint32_t j = tbl.nextLight[s];
                         ps.lightSlot[p] = j;

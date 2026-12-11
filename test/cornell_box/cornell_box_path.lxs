@@ -3,7 +3,7 @@
 Renderer "sampler"
 
 Sampler "lowdiscrepancy"
-	"integer pixelsamples" [512]
+	"integer pixelsamples" [64]
 	"string pixelsampler" ["hilbert"]
 
 Accelerator "embree"
@@ -59,7 +59,7 @@ Film "fleximage"
 	"integer displayinterval" [10]
 	"integer writeinterval" [180]
 	"integer flmwriteinterval" [900]
-	"integer haltspp" [1024]
+	"integer haltspp" [8192]
 	"integer tilecount" [0]
 	"string tonemapkernel" ["autolinear"]
 

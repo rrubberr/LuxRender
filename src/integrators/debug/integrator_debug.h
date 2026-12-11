@@ -37,37 +37,6 @@ namespace lux2
     template <typename Value> struct BSDFEval;
     using BSDFEvalP = BSDFEval<FloatP>;
 
-    // Optional WeightPath with term split of the MIS denominator.
-    struct Breakdown
-    {
-        FloatP base, directOrigin, hitLightAlt, lightExt, eyeExt, directPath;
-        MaskP okLight, okEye;
-        Breakdown()
-            : base(0.f), directOrigin(0.f), hitLightAlt(0.f),
-              lightExt(0.f), eyeExt(0.f), directPath(0.f) {}
-    };
-
-    // Join vertex density snapshot for firefly diagnosis.
-    struct TransientSnap
-    {
-        FloatP eAF_last, eAR_last, eAR_prev;
-        FloatP lAR_last, lAR_prev;
-        FloatP pdfLightDirect;
-    };
-
-    // Vertex chain snapshot for firefly diagnosis.
-    struct LightChainSnap
-    {
-        static constexpr int kMax = 16;
-        FloatP flux[kMax];   // per vertex throughput luma (beta.Y())
-        UInt32P matID[kMax]; // material id at each vertex
-        UInt32P spec[kMax];  // sampled lobe specular/delta bit
-        // Glass diagnostic terms captured at specular samples.
-        FloatP cosi[kMax], cost[kMax], nng[kMax], st[kMax], wsel[kMax],
-            fval[kMax];
-        Int32P len; // per-lane chain length (== s)
-    };
-
 #ifdef LUX2_INTEGRATOR_DEBUG
 
     // One (nE,nL) ghost connection cell.
@@ -89,26 +58,6 @@ namespace lux2
         {
             float lcw = 0.f, lc = 0.f, w = 0.f, d2 = 0.f;
             int s = 0, t = 0, px = 0, py = 0;
-            // WeightPath denominator split.
-            float base = 0.f, directOrigin = 0.f, hitLightAlt = 0.f;
-            float lightExt = 0.f, eyeExt = 0.f, directPath = 0.f;
-            bool okLight = false, okEye = false;
-            // Join-vertex densities forward/reverse area pdfs at
-            // the vertices adjacent to the join.
-            float eAF_last = 0.f, eAR_last = 0.f, eAR_prev = 0.f;
-            float lAR_last = 0.f, lAR_prev = 0.f, pdfLightDirect = 0.f;
-            // Per light vertex chain the join factors split out and
-            // the lightpath flux/matID/specular sequence that produced Lc.
-            static constexpr int kMaxChain = 16;
-            float lfv = 0.f, we = 0.f;
-            float fluxSeq[kMaxChain] = {};
-            uint16_t matSeq[kMaxChain] = {};
-            uint8_t specSeq[kMaxChain] = {};
-            // Per vertex glass terms at specular samples (0 elsewhere).
-            float cosiSeq[kMaxChain] = {}, costSeq[kMaxChain] = {};
-            float nngSeq[kMaxChain] = {}, stSeq[kMaxChain] = {};
-            float wSeq[kMaxChain] = {}, fSeq[kMaxChain] = {};
-            int chainLen = 0;
         };
         // Min heap on lcw.
         std::vector<Firefly> top;
@@ -150,11 +99,7 @@ namespace lux2
     void BidirRecordFirefly(BidirDiagLocal *dl, float threshold,
                             const FloatP &x, const FloatP &y, MaskP cont,
                             const SWCSpectrumP &Lc, const FloatP &w,
-                            const FloatP &d2, const Int32P &s, const Int32P &t,
-                            const Breakdown *bd, const TransientSnap *ts,
-                            const FloatP &lfv = FloatP(0.f),
-                            const FloatP &we = FloatP(0.f),
-                            const LightChainSnap *chain = nullptr);
+                            const FloatP &d2, const Int32P &s, const Int32P &t);
 
     // Flush the store's tallies and firefly heap to the log.
     void BidirEndDump(const BidirDiagStore &store, float threshold);
@@ -185,9 +130,6 @@ namespace lux2
 
     // A Gen pair was admitted, histogram nE, nL and the product.
     void WfStatPair(uint32_t nE, uint32_t nL);
-    // One WeightPathV call.
-    void WfStatMis(int iMax, int jMax, int sumI = -1, int sumJ = -1,
-                   int nAct = 0);
     // One LoadVertex from `site`, with `lanes` active lanes.
     void WfStatLoad(WfLoadSite site, int lanes);
     // One GenConnector::Step iteration with `liveLanes` alive.
@@ -197,10 +139,7 @@ namespace lux2
 
     enum WfQueue
     {
-        WF_Q_NEE = 0,
-        WF_Q_CAMNEE,
-        WF_Q_GEN,
-        WF_Q_CAM,
+        WF_Q_GEN = 0,
         WF_Q_COUNT
     };
     enum WfWalker
@@ -228,8 +167,7 @@ namespace lux2
 
     // Periodic slot census.
     void WfStatCensus(int freeSlots, int eyeWalk, int waitLight, int lightWalk,
-                      int pendOnly, int retireQ,
-                      int qNee, int qCamNee, int qGen, int qCam);
+                      int pendOnly, int retireQ, int qGen);
     // Lanes killed by a light refill that were midlight.
     void WfStatLightKill(int killedLanes);
     // Samples still pending when the tile loop exits.
@@ -249,9 +187,6 @@ namespace lux2
         WF_PH_DONE,   // EyeDone/LightDone scheduler routing
         WF_PH_RETIRE, // flushRetire (splat + slot free)
         WF_PH_GEN,
-        WF_PH_NEE,
-        WF_PH_CAMNEE,
-        WF_PH_CAM,
         WF_PH_SCHED, // dispatch checks + item completion (main loop)
         WF_PH_LOOP,  // whole tile loop wall time
         WF_PH_COUNT
@@ -295,10 +230,7 @@ namespace lux2
     inline void BidirRecordFirefly(BidirDiagLocal *, float, const FloatP &,
                                    const FloatP &, MaskP, const SWCSpectrumP &,
                                    const FloatP &, const FloatP &, const Int32P &,
-                                   const Int32P &, const Breakdown *,
-                                   const TransientSnap *, const FloatP & = FloatP(0.f),
-                                   const FloatP & = FloatP(0.f),
-                                   const LightChainSnap * = nullptr)
+                                   const Int32P &)
     {
     }
     inline void BidirEndDump(const BidirDiagStore &, float) {}
@@ -318,16 +250,12 @@ namespace lux2
         WF_LOAD_SITE_COUNT
     };
     inline void WfStatPair(uint32_t, uint32_t) {}
-    inline void WfStatMis(int, int, int, int, int) {}
     inline void WfStatLoad(WfLoadSite, int) {}
     inline void WfStatGenStep(int) {}
     inline void WfStatGenPacket(int) {}
     enum WfQueue
     {
-        WF_Q_NEE = 0,
-        WF_Q_CAMNEE,
-        WF_Q_GEN,
-        WF_Q_CAM,
+        WF_Q_GEN = 0,
         WF_Q_COUNT
     };
     enum WfWalker
@@ -348,7 +276,7 @@ namespace lux2
         WF_LOOP_COUNT
     };
     inline void WfStatLoopStep(WfLoopStep) {}
-    inline void WfStatCensus(int, int, int, int, int, int, int, int, int, int) {}
+    inline void WfStatCensus(int, int, int, int, int, int, int) {}
     inline void WfStatLightKill(int) {}
     inline void WfStatLeakedSlots(int) {}
     inline void WfStatSplatted(int) {}
@@ -362,9 +290,6 @@ namespace lux2
         WF_PH_DONE,
         WF_PH_RETIRE,
         WF_PH_GEN,
-        WF_PH_NEE,
-        WF_PH_CAMNEE,
-        WF_PH_CAM,
         WF_PH_SCHED,
         WF_PH_LOOP,
         WF_PH_COUNT

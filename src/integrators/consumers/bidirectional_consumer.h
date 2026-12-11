@@ -26,10 +26,13 @@
 
 #include "integrators/core/vertex.h"
 #include "integrators/wavefront/lane/advance.h"
+#include "integrators/wavefront/lane/direct.h"
 #include "integrators/wavefront/lane/geom.h"
 #include "integrators/wavefront/lane/jobs.h"
+#include "integrators/wavefront/lane/keys.h"
 #include "integrators/wavefront/lane/lane_core.h"
 #include "integrators/wavefront/lane/math.h"
+#include "integrators/wavefront/lane/occlusion.h"
 #include "integrators/wavefront/lane/sampler_source.h"
 #include "integrators/wavefront/lanes.h"
 #include "integrators/wavefront/mis.h"
@@ -38,6 +41,7 @@
 #include "integrators/wavefront/types.h"
 
 #include "core/camera.h"
+#include "core/film.h"
 #include "core/light.h"
 #include "core/light_call.h"
 #include "core/math/math.h"
@@ -149,40 +153,33 @@ namespace lux2
                     enoki::gather<FloatP>(m_c.areaById.data(), h.lightID, cont);
                 const FloatP emitPdf = abs(dot(wo, dg.n)) * INVPI; // v.pdf
 
-                Transient tr;
-                // prevPdfR is camera-seeded at refill, so v==1 carries the
-                // camera arrival density.
-                tr.eAF_last = mL.prevPdfR * cB * invD2;
+                // O(1) MIS, s = 0.
+                HitLightPdf hp;
+                hp.pE0 = mL.prevPdfR * cB * invD2;
                 // pdfLightDirect uses lsD (the direct strategy's selection);
                 // the light-path term uses lsP.
                 const FloatP pLP = enoki::gather<FloatP>(m_c.lsP->areaPSel.data(),
                                                          h.lightID, cont);
-                tr.eAR_last = pLP * divp(FloatP(1.f), area);
-                tr.eAR_prev = emitPdf * mL.prevCosi * invD2;
-                tr.eRR_last = FloatP(1.f);
-                tr.eRRR_last = FloatP(1.f);
+                hp.pL0 = pLP * divp(FloatP(1.f), area);
+                hp.pL1 = emitPdf * mL.prevCosi * invD2;
                 const FloatP pD = enoki::gather<FloatP>(m_c.lsD->areaPSel.data(),
                                                         h.lightID, cont);
                 const FloatP pdfSolid =
                     al->Pdf_L(mL.prevP, mL.prevN, h.p, dg.n, mL.prevRecvHasN,
                               cont) *
                     pD;
-                tr.pdfLightDirect = ConvertDensity(mL.prevP, pdfSolid, h.p, h.ngeo);
-                tr.isLightDirect = false;
+                hp.pD0 = ConvertDensity(mL.prevP, pdfSolid, h.p, h.ngeo);
 
-                const PoolView eye{m_ps, mL.path};
-                const NullView light{};
                 const FloatP w =
-                    divp(FloatP(1.f),
-                         WeightPathV(m_c, eye, nE, light, Int32P(0), tr, cont));
+                    WeightHitLight(m_c, mL.misAns, mL.misB, mL.misRevPrev,
+                                   mL.specPrev, hp);
 #ifdef LUX2_INTEGRATOR_DEBUG
                 {
-                    TransientSnap snap = MakeTransientSnap(tr);
                     BidirRecordFirefly(
                         m_c.diag, m_c.cfg.threshold,
                         enoki::gather<FloatP>(m_tbl->x.data(), mL.slot, cont),
                         enoki::gather<FloatP>(m_tbl->y.data(), mL.slot, cont),
-                        cont, Lc, w, d2, Int32P(0), nE, nullptr, &snap);
+                        cont, Lc, w, d2, Int32P(0), nE);
                 }
 #endif
                 AddToSample(m_tbl->L.data(), mL.slot, Lc * w, cont);
@@ -238,27 +235,11 @@ namespace lux2
                 const UInt32P rec = RecIdx(*m_ps, mL.path, mL.v, writeV);
                 StoreGeom(m_ps->arena->geomWords.data(), g, rec, writeV);
 
-                // dARW[v] = pdfR[v-1] * cB / d2. prevPdfR is camera seeded at
-                // refill, so v==1 stores the camera-arrival density.
-                VertexMisP mv;
-                mv.dAW = FloatP(0.f); // patched at step v+1
-                mv.dARW = select(writeV,
-                                 mL.prevPdfR * cB * divp(FloatP(1.f), d2), FloatP(0.f));
-                mv.cosi = FloatP(0.f); // set after sampling
-                mv.coso = cB;
-                mv.d2 = d2;
-                mv.rr = FloatP(1.f);
-                mv.rrR = FloatP(1.f);
-                mv.bits = UInt32P(0u);
-                StoreMis(m_ps->arena->misWords.data(), mv, rec, writeV);
-
-                // Patch previous vertex-1 d2 now; dAW after sampling.
-                const MaskP hasPrevIdx = writeV && (mL.v >= Int32P(1));
-                const UInt32P recPrev =
-                    RecIdx(*m_ps, mL.path, mL.v - Int32P(1), hasPrevIdx);
-                StoreWord(m_ps->arena->misWords.data(),
-                          reinterpret_array<UInt32P>(d2),
-                          RecWord<MIS_WORDS>(recPrev, MisTag::d2::Word), hasPrevIdx);
+                const FloatP invD2 = divp(FloatP(1.f), d2);
+                // gPrev[v] = cos_out(v-1) / dist(v-1, v). prevCosi carries
+                // cos_out(v-1); GenConnector reads this back as the endpoint's
+                // previous-vertex density.
+                const FloatP gPrev = mL.prevCosi * invD2;
 
                 // Lanes that continue, only when v+1 < depth.
                 const MaskP sampleV = writeV && ((mL.v + Int32P(1)) < Int32P(m_c.eyeDepth));
@@ -296,31 +277,31 @@ namespace lux2
                 const FloatP cN = select(mediumEvent, FloatP(1.f),
                                          abs(dot(m_sample.wi, ev.dg.ng)));
 
-                // Patch prev vertex dAW[v-1] = pdf[v] * cosi[v-1] / d2 (sampOk).
-                StoreWord(m_ps->arena->misWords.data(),
-                          reinterpret_array<UInt32P>(
-                              select(sampOk, pdf * mL.prevCosi * divp(FloatP(1.f), d2),
-                                     FloatP(0.f))),
-                          RecWord<MIS_WORDS>(recPrev, MisTag::dAW::Word),
-                          hasPrevIdx && (mL.v >= Int32P(2)));
-
-                // rr/rrR/cosi/spec for vertex v; write into the MIS record stored.
                 const FloatP f = m_sample.f;
-                const FloatP rr =
-                    min(FloatP(1.f), max(m_c.lightRR, f * cB * divp(FloatP(1.f), cN)));
+                const MaskP specNow = sampleV && specular;
+
+                // O(1) MIS recursion step for vertex v. pFwd is the forward
+                // arrival density; revPrev is the reverse density of v-1.
+                const FloatP pFwd = mL.prevPdfR * cB * invD2;
+                const FloatP revPrev =
+                    select(sampOk, pdf * mL.prevCosi * invD2, FloatP(0.f));
+                FloatP Ans, B;
+                MisStep<EyeLanes>::Run(m_c, mL, writeV, pFwd, specNow, revPrev,
+                                       FloatP(1.f), &Ans, &B);
+
+                // Inline NEE at this vertex (s = 1, t = v+1).
+                NeeInline(src, core, ev, sampleV, hitMask, mediumEvent, pNew, wo,
+                          Ans, B, gPrev);
+
+                // Store the vertex MIS record {A, B, gPrev, bits}.
+                VertexMisP mv;
+                mv.A = Ans;
+                mv.B = B;
+                mv.gPrev = gPrev;
+                mv.bits = select(specNow, UInt32P(1u), UInt32P(0u));
+                StoreMis(m_ps->arena->misWords.data(), mv, rec, writeV);
+
                 const FloatP rrR = min(FloatP(1.f), max(m_c.eyeRR, f));
-                StoreWord(m_ps->arena->misWords.data(),
-                          reinterpret_array<UInt32P>(rr),
-                          RecWord<MIS_WORDS>(rec, MisTag::rr::Word), sampleV);
-                StoreWord(m_ps->arena->misWords.data(),
-                          reinterpret_array<UInt32P>(rrR),
-                          RecWord<MIS_WORDS>(rec, MisTag::rrR::Word), sampleV);
-                StoreWord(m_ps->arena->misWords.data(),
-                          reinterpret_array<UInt32P>(cN),
-                          RecWord<MIS_WORDS>(rec, MisTag::cosi::Word), sampleV);
-                StoreWord(m_ps->arena->misWords.data(),
-                          select(specular, UInt32P(1u), UInt32P(0u)),
-                          RecWord<MIS_WORDS>(rec, MisTag::bits::Word), sampleV);
 
                 // Russian roulette.
                 const MaskP rrActive = sampleV && ((mL.v + Int32P(1)) > Int32P(RR_START));
@@ -378,6 +359,93 @@ namespace lux2
             void SetTail(const EyeLanes &t) { mL = t; }
 
         private:
+            // Inline NEE at the vertex being written (s = 1, t = v+1).
+            void NeeInline(const SamplerSource &src, LaneCore &core,
+                           const Event &ev, const MaskP &neeMask,
+                           const MaskP &hitMask, const MaskP &mediumEvent,
+                           const Point3fP &pNew, const Vector3fP &wo,
+                           const FloatP &Ans, const FloatP &B,
+                           const FloatP &gPrev)
+            {
+                if (!any(neeMask) || m_c.nLights == 0)
+                    return;
+                const MaskP base = neeMask;
+
+                VertexP evx;
+                evx.valid = base;
+                evx.isMedium = mediumEvent;
+                evx.p = pNew;
+                evx.dg = ev.dg;
+                evx.wo = wo;
+                evx.k = ev.k;
+                evx.bsdf = ev.bsdf;
+                evx.med = ev.med;
+                const MaskP recvHasN = RecvHasNormal(hitMask, ev.bsdf);
+                const UInt32P seed = src.seed, sidx = src.sidx;
+                const int neeBase =
+                    NeeBaseI(LightOriginBaseI(m_c.eyeDepth), m_c.lightDepth);
+                const Int32P ei = mL.v; // eye vertex index; t = v + 1
+                const UInt32P nd = NeeDim(neeBase, ei);
+
+                ForEachNeeLight(
+                    m_c, src, base,
+                    [&](uint32_t s)
+                    {
+                        return NEE_ALL_DIM +
+                               (UInt32P(ei) * UInt32P(m_c.lsD->TaskCount()) +
+                                UInt32P(s)) *
+                                   UInt32P(2u);
+                    },
+                    NeeOneDims{nd, nd + UInt32P(1u), nd + UInt32P(3u)},
+                    [&](const auto &light, const UInt32P &lightIdx,
+                        const UInt32P &shadowKey, const FloatP &infF,
+                        const FloatP &pSel, const Point2fP &uPos,
+                        const FloatP &uComp, const MaskP &)
+                    {
+                        const LiSample li =
+                            SampleLi(core.sw, light, infF, pNew, ev.dg.n,
+                                     recvHasN, pSel, uPos, uComp, base);
+                        const FloatP invD2l =
+                            divp(FloatP(1.f), li.dist * li.dist);
+                        const ShadowRng rng{seed, sidx, ei + Int32P(1),
+                                            Int32P(0), shadowKey, SHADOW_SALT};
+                        const DirectEval de = ShadeDirect(
+                            m_c.shadow, evx, core.sw, li, rng,
+                            [&](const Vector3fP &wiL)
+                            {
+                                return select(
+                                    mediumEvent, core.medium,
+                                    select(hitMask,
+                                           SwapMedium(ev.hit, wiL), core.medium));
+                            });
+                        const MaskP cont = de.ok;
+                        if (!any(cont))
+                            return;
+                        const BSDFEvalP &ef = de.ev;
+                        const FloatP ecosi =
+                            select(mediumEvent, FloatP(1.f),
+                                   abs(dot(li.wi, ev.dg.ng)));
+                        const SWCSpectrumP Lc = core.beta * ef.f * li.Le *
+                                                de.Tr * divp(FloatP(1.f), li.pdfL);
+
+                        const FloatP cosLraw = dot(-li.wi, li.n);
+                        const FloatP cosL = select(cosLraw > FloatP(0.f), cosLraw,
+                                                   FloatP(0.f));
+                        const FloatP area = enoki::gather<FloatP>(
+                            m_c.areaByIdx.data(), lightIdx, cont);
+                        const FloatP pLP = enoki::gather<FloatP>(
+                            m_c.lsP->pSel.data(), lightIdx, cont);
+                        NeeArea n;
+                        n.pE0 = ef.pdf * cosL * invD2l;
+                        n.pD0 = ConvertDensity(pNew, li.pdfL, li.p, li.n);
+                        n.pL0 = pLP * divp(FloatP(1.f), area);
+                        n.pL1 = (cosL * INVPI) * ecosi * invD2l;
+                        n.pL2 = ef.pdfRev * gPrev;
+                        const FloatP w = WeightNee(m_c, Ans, B, n);
+                        AddToSample(m_tbl->L.data(), mL.slot, Lc * w, cont);
+                    });
+            }
+
             const WalkCtx &m_c;
             PathStore *m_ps;
             SampleTable *m_tbl;
@@ -394,8 +462,9 @@ namespace lux2
         public:
             using Lanes = LightLanes;
 
-            BidirLightConsumer(const WalkCtx &c, PathStore *ps)
-                : m_c(c), m_ps(ps)
+            BidirLightConsumer(const WalkCtx &c, PathStore *ps, SampleTable *tbl,
+                               Film *film)
+                : m_c(c), m_ps(ps), m_tbl(tbl), m_film(film)
             {
                 mL = LightLanes::Fresh();
                 mL.core.alive = MaskP(false);
@@ -483,17 +552,21 @@ namespace lux2
                 const UInt32P rec0 = RecIdx(*m_ps, mL.path, Int32P(0), ok);
                 StoreGeom(m_ps->arena->geomWords.data(), g, rec0, ok);
 
+                // Origin record {A, B, gPrev, bits}. A[0] = 1/pw(pL0) is the
+                // seed the O(1) recursion reads at vertex 1 (f = pw(pD0)*A[0]);
+                // the origin is non-specular so Ans == A. gPrev is unused at
+                // the origin (no previous vertex).
+                const float k = m_c.cfg.misPower;
                 VertexMisP mv;
-                mv.dAW = select(ok, aF0, FloatP(0.f));
-                mv.dARW = mv.dAW; // overwritten when vertex 1 samples
-                mv.cosi = cosi0;
-                mv.coso = coso0;
-                mv.d2 = FloatP(0.f);
-                mv.rr = min(FloatP(1.f), max(m_c.lightRR, f0));
-                mv.rrR = min(FloatP(1.f),
-                             max(m_c.eyeRR, f0 * cosi0 * divp(FloatP(1.f), coso0)));
+                mv.A = select(ok, divp(FloatP(1.f), pw(aF0, k)), FloatP(0.f));
+                mv.B = FloatP(0.f);
+                mv.gPrev = FloatP(0.f);
                 mv.bits = UInt32P(0u);
                 StoreMis(m_ps->arena->misWords.data(), mv, rec0, ok);
+
+                // Seed the recursion: A[0] becomes the running Ans so vertex 1
+                // folds f = pw(pD0) * A[0] into its own record.
+                mL.misAns = select(ok, mv.A, mL.misAns);
 
                 // Record the selected light index.
                 {
@@ -542,8 +615,11 @@ namespace lux2
                 const Point3fP pNew = ev.hit.p;
                 const Vector3fP dv = pNew - mL.prevP;
                 const FloatP d2 = dot(dv, dv);
+                const FloatP invD2 = divp(FloatP(1.f), d2);
                 const FloatP cB = select(mediumEvent, FloatP(1.f),
                                          abs(dot(wi, ev.dg.ng))); // v.cosi
+                // gPrev[v] = cos_out(v-1) / dist(v-1, v).
+                const FloatP gPrev = mL.prevCoso * invD2;
 
                 // Write vertex.
                 VertexGeomP g = BuildGeom(ev, writeV, core.beta);
@@ -554,31 +630,11 @@ namespace lux2
                 const UInt32P rec = RecIdx(*m_ps, mL.path, mL.v, writeV);
                 StoreGeom(m_ps->arena->geomWords.data(), g, rec, writeV);
 
-                // dAW[v] = pdf[v-1] * cosi / d2.
-                VertexMisP mv;
-                mv.dAW = select(writeV, mL.prevPdf * cB * divp(FloatP(1.f), d2),
-                                FloatP(0.f));
-                mv.dARW = FloatP(0.f); // patched at step v+1
-                mv.cosi = cB;
-                mv.coso = FloatP(0.f); // set after sampling
-                mv.d2 = d2;
-                mv.rr = FloatP(1.f);
-                mv.rrR = FloatP(1.f);
-                mv.bits = UInt32P(0u);
-                StoreMis(m_ps->arena->misWords.data(), mv, rec, writeV);
-
-                // Patch previous vertex d2 now; dARW after sampling.
-                const MaskP hasPrevIdx = writeV && (mL.v >= Int32P(1));
-                const UInt32P recPrev =
-                    RecIdx(*m_ps, mL.path, mL.v - Int32P(1), hasPrevIdx);
-                StoreWord(m_ps->arena->misWords.data(),
-                          reinterpret_array<UInt32P>(d2),
-                          RecWord<MIS_WORDS>(recPrev, MisTag::d2::Word), hasPrevIdx);
-
                 // directPdf1 at vertex 1: direct sampling of light[0] from vertex 1.
                 const MaskP v1 = writeV && eq(mL.v, Int32P(1));
+                FloatP directPdf1(0.f);
                 if (any(v1))
-                    PatchDirectPdf1(src, ev, v1);
+                    directPdf1 = PatchDirectPdf1(src, ev, v1);
 
                 const MaskP sampleV =
                     writeV && ((mL.v + Int32P(1)) < Int32P(m_c.lightDepth));
@@ -617,55 +673,39 @@ namespace lux2
                 const FloatP cN = select(mediumEvent, FloatP(1.f),
                                          abs(dot(m_sample.wi, ev.dg.ng))); // v.coso
 
-                // Patch prev vertex dARW[v-1] = pdfR[v] * coso[v-1] / d2 (sampOk).
-                StoreWord(m_ps->arena->misWords.data(),
-                          reinterpret_array<UInt32P>(
-                              select(sampOk, pdfR * mL.prevCoso * divp(FloatP(1.f), d2),
-                                     FloatP(0.f))),
-                          RecWord<MIS_WORDS>(recPrev, MisTag::dARW::Word), hasPrevIdx);
-
                 const FloatP f = m_sample.f;
+                const MaskP specNow = sampleV && specular;
+
+                // O(1) MIS recursion step. pFwd is the forward arrival density
+                // (legacy dAW[v]); revPrev the reverse density of v-1.
+                // At vertex 1 the f factor folds the direct density against
+                // the origin seed: f = pw(pD0) * A[0], where A[0] is the carried misAns.
+                const float k = m_c.cfg.misPower;
+                const FloatP pFwd = mL.prevPdf * cB * invD2;
+                const FloatP revPrev =
+                    select(sampOk, pdfR * mL.prevCoso * invD2, FloatP(0.f));
+                const FloatP f1 =
+                    select(v1, pw(directPdf1, k) * mL.misAns, FloatP(1.f));
+                FloatP Ans, B;
+                MisStep<LightLanes>::Run(m_c, mL, writeV, pFwd, specNow, revPrev,
+                                         f1, &Ans, &B);
+
+                // Store the vertex MIS record {A, B, gPrev, bits}.
+                VertexMisP mv;
+                mv.A = Ans;
+                mv.B = B;
+                mv.gPrev = gPrev;
+                mv.bits = select(specNow, UInt32P(1u), UInt32P(0u));
+                StoreMis(m_ps->arena->misWords.data(), mv, rec, writeV);
+
+                // Light vertex -> camera (t = 1, s = v+1). The origin vertex
+                // (v == 0) is handled by camera NEE.
+                LightVertexToCamera(src, core, ev, writeV && (mL.v >= Int32P(1)),
+                                    vtx, core.beta, Ans, B, gPrev);
+
                 const FloatP rrR = min(
                     FloatP(1.f), max(m_c.eyeRR, f * cB * divp(FloatP(1.f), cN)));
                 const FloatP rr = min(FloatP(1.f), max(m_c.lightRR, f));
-                StoreWord(m_ps->arena->misWords.data(),
-                          reinterpret_array<UInt32P>(rr),
-                          RecWord<MIS_WORDS>(rec, MisTag::rr::Word), sampleV);
-                StoreWord(m_ps->arena->misWords.data(),
-                          reinterpret_array<UInt32P>(rrR),
-                          RecWord<MIS_WORDS>(rec, MisTag::rrR::Word), sampleV);
-                StoreWord(m_ps->arena->misWords.data(),
-                          reinterpret_array<UInt32P>(cN),
-                          RecWord<MIS_WORDS>(rec, MisTag::coso::Word), sampleV);
-                StoreWord(m_ps->arena->misWords.data(),
-                          select(specular, UInt32P(1u), UInt32P(0u)),
-                          RecWord<MIS_WORDS>(rec, MisTag::bits::Word), sampleV);
-
-#ifdef LUX2_INTEGRATOR_DEBUG
-                // Glass diagnostic.
-                {
-                    const FloatP cosiS = dot(wi, ev.dg.n);
-                    const FloatP costS = dot(m_sample.wi, ev.dg.n);
-                    const FloatP nng = dot(ev.dg.n, ev.dg.ng);
-                    const FloatP gIn = dot(wi, ev.dg.ng);
-                    const FloatP stv =
-                        divp(dot(m_sample.wi, ev.dg.ng), gIn);
-                    uint32_t *db = m_ps->arena->diagWords.data();
-                    const MaskP dw = sampleV && hitMask;
-                    StoreWord(db, reinterpret_array<UInt32P>(cosiS),
-                              RecWord<DIAG_WORDS>(rec, 0u), dw);
-                    StoreWord(db, reinterpret_array<UInt32P>(costS),
-                              RecWord<DIAG_WORDS>(rec, 1u), dw);
-                    StoreWord(db, reinterpret_array<UInt32P>(nng),
-                              RecWord<DIAG_WORDS>(rec, 2u), dw);
-                    StoreWord(db, reinterpret_array<UInt32P>(stv),
-                              RecWord<DIAG_WORDS>(rec, 3u), dw);
-                    StoreWord(db, reinterpret_array<UInt32P>(m_sample.pdf),
-                              RecWord<DIAG_WORDS>(rec, 4u), dw);
-                    StoreWord(db, reinterpret_array<UInt32P>(m_sample.f),
-                              RecWord<DIAG_WORDS>(rec, 5u), dw);
-                }
-#endif
 
                 // Russian roulette uses light.rr (forward).
                 const MaskP rrActive = sampleV && ((mL.v + Int32P(1)) > Int32P(RR_START));
@@ -710,10 +750,69 @@ namespace lux2
             void SetTail(const LightLanes &t) { mL = t; }
 
         private:
+            // Light vertex -> camera (t = 1, s = v+1). The eye extension is
+            // empty (the t=0 "light hits the lens" strategy is not implemented),
+            // so wc = 0 and w = 1 / (pw(pE_m) * (Ans + pw(pE_mm1) * B) + 1).
+            void LightVertexToCamera(const SamplerSource &src, LaneCore &core,
+                                     const Event &ev, const MaskP &gate,
+                                     const VertexP &vtx,
+                                     const SWCSpectrumP &flux, const FloatP &Ans,
+                                     const FloatP &B, const FloatP &gPrev)
+            {
+                if (!any(gate))
+                    return;
+                const UInt32P sample = mL.sample;
+                const Point3fP E0 = LoadCamOrigin(*m_tbl, sample, gate);
+                const Vector3fP dRaw = vtx.p - E0;
+                const FloatP d2 = dot(dRaw, dRaw);
+                const Vector3fP ewi = dRaw * enoki::sqrt(divp(FloatP(1.f), d2));
+                const Vector3fP lwi = -ewi;
+
+                FloatP px(0.f), py(0.f), We(0.f), cosCam(0.f);
+                const MaskP inView = m_c.camera->Project(ewi, &px, &py, &We,
+                                                         &cosCam, gate, E0);
+                if (!any(inView))
+                    return;
+
+                BSDFEvalP lf = ZeroEval();
+                FloatP lcosV(0.f);
+                EvalVertex(vtx, core.sw, lwi, &lf, &lcosV, inView,
+                           TransportMode::Importance);
+
+                const SWCSpectrumP Lc0 = flux * lf.f * We;
+                const MaskP pre = inView && (d2 > FloatP(EPS_DENOM)) &&
+                                  (Lc0 > SWCSpectrumP(0.f));
+                if (!any(pre))
+                    return;
+                const FloatP dist = enoki::sqrt(d2);
+                const FloatP tmax =
+                    dist - enoki::max(FloatP(EPS_SHADOW_GAP),
+                                      FloatP(EPS_SHADOW_GAP) * dist);
+                const ShadowRng rng{src.seed, src.sidx, Int32P(0), Int32P(0),
+                                    ConnKey(mL.lpSlot, Int32P(1),
+                                            mL.v + Int32P(1)),
+                                    BDPT_CONN_SALT};
+                const Occlusion oc = Occlude(m_c.shadow, E0, ewi,
+                                             m_c.cameraMediumID, tmax, core.sw,
+                                             rng, pre);
+                const MaskP cont = oc.ok && (tmax > FloatP(0.f));
+                if (!any(cont))
+                    return;
+                const SWCSpectrumP Lc = Lc0 * divp(FloatP(1.f), d2) * oc.Tr;
+
+                const FloatP invD2c = divp(FloatP(1.f), d2);
+                const FloatP lcoso =
+                    select(vtx.isMedium, FloatP(1.f), abs(dot(lwi, vtx.dg.ng)));
+                const FloatP pE_m = We * lcoso * invD2c;
+                const FloatP pE_mm1 = lf.pdf * gPrev;
+                const FloatP w = WeightLightCam(m_c, Ans, B, pE_m, pE_mm1);
+                m_film->SplatLight(px, py, Lc * w, core.sw, cont);
+            }
+
             // directPdf1 = area-measure density of light[0] seen from vertex 1,
-            // including the lsD selection pdf.
-            void PatchDirectPdf1(const SamplerSource &, const Event &ev,
-                                 const MaskP &v1)
+            // including the lsD selection pdf. Feeds f at the light vertex 1.
+            FloatP PatchDirectPdf1(const SamplerSource &, const Event &ev,
+                                   const MaskP &v1)
             {
                 // Origin position/normal and the selected light index.
                 // Only p/n/ng of the emitter vertex are used.
@@ -738,22 +837,13 @@ namespace lux2
                 const FloatP pdfSolid =
                     selLight->Pdf_L(ev.hit.p, ev.dg.n, o.p, o.dg.n, recvHasN,
                                     v1) * pD;
-                const FloatP directPdf1 =
-                    ConvertDensity(ev.hit.p, pdfSolid, o.p, o.dg.ng);
-                {
-                    float dA[PACKET_WIDTH];
-                    uint32_t mkA[PACKET_WIDTH], pathA[PACKET_WIDTH];
-                    enoki::store_unaligned(dA, directPdf1);
-                    enoki::store_unaligned(mkA, select(v1, FloatP(1.f), FloatP(0.f)));
-                    enoki::store_unaligned(pathA, mL.path);
-                    for (size_t i = 0; i < PACKET_WIDTH; ++i)
-                        if (mkA[i] > 0.f)
-                            m_ps->directPdf1[pathA[i]] = dA[i];
-                }
+                return ConvertDensity(ev.hit.p, pdfSolid, o.p, o.dg.ng);
             }
 
             const WalkCtx &m_c;
             PathStore *m_ps;
+            SampleTable *m_tbl;
+            Film *m_film;
             LightLanes mL;
             MaskP m_mediumEvent = MaskP(false);
             MaskP m_wrote = MaskP(false);

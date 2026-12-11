@@ -59,39 +59,14 @@ namespace lux2
             MediumPtr med;
             SWCSpectrumP flux;
             FloatP k;
-            FloatP dAW, dARW, rr, rrR, cosi, coso, d2;
             MaskP spec, isMed, recvHasN;
             UInt32P medID, medFrontID, medBackID;
 
-            ENOKI_STRUCT(VertexDataT, p, wb, dg, bsdf, med, flux, k, dAW, dARW,
-                         rr, rrR, cosi, coso, d2, spec, isMed, recvHasN, medID,
-                         medFrontID, medBackID)
+            ENOKI_STRUCT(VertexDataT, p, wb, dg, bsdf, med, flux, k, spec,
+                         isMed, recvHasN, medID, medFrontID, medBackID)
         };
 
         using VertexData = VertexDataT<FloatP>;
-
-        // Three MIS words for the previous vertex term.
-        template <typename Value>
-        struct MisPairT
-        {
-            using FloatP = Value;
-
-            FloatP cosi, coso, d2;
-
-            ENOKI_STRUCT(MisPairT, cosi, coso, d2)
-        };
-        using MisPair = MisPairT<FloatP>;
-        inline MisPair LoadMisPair(const PathStore &ps, const UInt32P &path,
-                                   const Int32P &idx, const MaskP &act)
-        {
-            const uint32_t *base = ps.arena->misWords.data();
-            const UInt32P rec = RecIdx(ps, path, idx, act);
-            MisPair r;
-            r.cosi = LoadField<MisTag::cosi>(base, rec, act);
-            r.coso = LoadField<MisTag::coso>(base, rec, act);
-            r.d2 = LoadField<MisTag::d2>(base, rec, act);
-            return r;
-        }
 
         // Emitter vertex 0 needs position and normals only.
         template <typename Value>
@@ -170,13 +145,6 @@ namespace lux2
                 c.mediumTable->GatherNonVacuum(g.medID, act) && act;
             v.med = c.mediumTable->Gather(g.medID, inMed);
 
-            v.dAW = mv.dAW;
-            v.dARW = mv.dARW;
-            v.rr = mv.rr;
-            v.rrR = mv.rrR;
-            v.cosi = mv.cosi;
-            v.coso = mv.coso;
-            v.d2 = mv.d2;
             v.spec = neq(mv.bits & UInt32P(1u), UInt32P(0u)) && act;
             v.medID = g.medID;
             v.medFrontID = g.medFront;
@@ -186,50 +154,6 @@ namespace lux2
             v.recvHasN = RecvHasNormal(surf, v.bsdf);
             return v;
         }
-
- #ifdef LUX2_INTEGRATOR_DEBUG
-        // Gather the per light vertex flux-luma / matID / specular-bit chain
-        // for firefly diagnosis.
-        inline LightChainSnap LoadDiagLightChain(const PathStore &ps,
-                                                 const UInt32P &path,
-                                                 const Int32P &len,
-                                                 const MaskP &act)
-        {
-            LightChainSnap snap;
-            snap.len = len;
-            const uint32_t *gb = ps.arena->geomWords.data();
-            const uint32_t *mb = ps.arena->misWords.data();
-            const uint32_t *db = ps.arena->diagWords.data();
-            for (int v = 0; v < LightChainSnap::kMax; ++v)
-            {
-                const MaskP vm = act && (Int32P(v) < len);
-                const UInt32P rec = RecIdx(ps, path, Int32P(v), vm);
-                snap.cosi[v] = reinterpret_array<FloatP>(
-                    LoadWord(db, RecWord<DIAG_WORDS>(rec, 0u), vm));
-                snap.cost[v] = reinterpret_array<FloatP>(
-                    LoadWord(db, RecWord<DIAG_WORDS>(rec, 1u), vm));
-                snap.nng[v] = reinterpret_array<FloatP>(
-                    LoadWord(db, RecWord<DIAG_WORDS>(rec, 2u), vm));
-                snap.st[v] = reinterpret_array<FloatP>(
-                    LoadWord(db, RecWord<DIAG_WORDS>(rec, 3u), vm));
-                snap.wsel[v] = reinterpret_array<FloatP>(
-                    LoadWord(db, RecWord<DIAG_WORDS>(rec, 4u), vm));
-                snap.fval[v] = reinterpret_array<FloatP>(
-                    LoadWord(db, RecWord<DIAG_WORDS>(rec, 5u), vm));
-                // flux is a single scalar throughput word; read it directly.
-                snap.flux[v] =
-                    select(vm, LoadField<GeomTag::flux>(gb, rec, vm),
-                           FloatP(0.f));
-                snap.matID[v] =
-                    LoadWord(gb, RecWord<GEOM_WORDS>(rec, GeomTag::matID::Word), vm) &
-                    UInt32P(0xFFFFu);
-                snap.spec[v] =
-                    LoadWord(mb, RecWord<MIS_WORDS>(rec, MisTag::bits::Word), vm) &
-                    UInt32P(1u);
-            }
-            return snap;
-        }
-#endif
 
         // Medium a ray leaves vertex v into, given the leaving direction.
         inline UInt32P StartMedium(const VertexData &v, const Vector3fP &dir)
@@ -245,10 +169,8 @@ namespace lux2
 // ---------------------------------------------------------------------------
 // Enoki struct support.
 // ---------------------------------------------------------------------------
-ENOKI_STRUCT_SUPPORT(lux2::wf::VertexDataT, p, wb, dg, bsdf, med, flux, k, dAW,
-                     dARW, rr, rrR, cosi, coso, d2, spec, isMed, recvHasN,
-                     medID, medFrontID, medBackID)
-ENOKI_STRUCT_SUPPORT(lux2::wf::MisPairT, cosi, coso, d2)
+ENOKI_STRUCT_SUPPORT(lux2::wf::VertexDataT, p, wb, dg, bsdf, med, flux, k, spec,
+                     isMed, recvHasN, medID, medFrontID, medBackID)
 ENOKI_STRUCT_SUPPORT(lux2::wf::EmitVertexDataT, p, dg)
 
 #endif // LUX2_INTEGRATORS_WF_POOL_VIEW_H

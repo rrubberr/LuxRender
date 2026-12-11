@@ -19,17 +19,31 @@
  *   This project is based on PBRT; see <http://www.pbrt.org>              *
  ***************************************************************************/
 
-// Wavefront vector MIS.
+// Wavefront vector MIS VCM-style recursion.
+//
+// Math. Vertices y_0 (light origin) .. y_k (camera). Strategy i = #light
+// vertices. pL[j]/pE[j] are the area densities of y_j from the light/eye walk;
+// pD0 the density of y_0 when sampled directly from y_1 (NEE). Mis(x) = x^k is
+// applied to EVERY pdf (not to sums) via pw().
+//
+//   1/w(s,t) = wLight + 1 + wCam
+//   light endpoint m = s-1 :  wLight = Mis(pE_m) * (A[m] + Mis(pE_{m-1}) * B[m])
+//   eye   endpoint   s     :  wCam   = Mis(pL_s) * (AE[s] + Mis(pL_{s+1}) * BE[s])
+//
+// Per vertex, built while the walk proceeds (v = vertex being written):
+//   A[v] = gate(v-1) * f / Mis(pFwd[v])   f = Mis(pD0)/Mis(pL0) at light v==1, else 1
+//   B[v] = (A[v-1]*gate(v-1) + Mis(pRev[v-2]) * B[v-1]) / Mis(pFwd[v])
+// A is stored without the specular gate ("Ans").
 
 #ifndef LUX2_INTEGRATORS_WF_MIS_H
 #define LUX2_INTEGRATORS_WF_MIS_H
 
 #include "integrators/debug/integrator_debug.h"
+#include "integrators/wavefront/lane/math.h"
 #include "integrators/wavefront/storage.h"
 #include "integrators/wavefront/types.h"
-#include "integrators/wavefront/lane/math.h"
 
-#include "core/math/math.h" // RR_START
+#include "core/math/math.h"
 
 #include <enoki/array.h>
 
@@ -37,285 +51,164 @@ namespace lux2
 {
     namespace wf
     {
-        // Read one MIS float word of record `rec`.
-        inline FloatP MisF(const PathStore &ps, const UInt32P &rec, uint32_t w,
-                           const MaskP &m)
+        // Per-vertex recursion step.
+        template <class Lanes>
+        struct MisStep
         {
-            return reinterpret_array<FloatP>(
-                LoadWord(ps.arena->misWords.data(), RecWord<MIS_WORDS>(rec, w), m));
+            static void Run(const WalkCtx &c, Lanes &L, const MaskP &writeV,
+                            const FloatP &pFwdArea, const MaskP &specNow,
+                            const FloatP &revPrevArea, const FloatP &f,
+                            FloatP *outAns, FloatP *outB)
+            {
+                const float k = c.cfg.misPower;
+                const FloatP inv = divp(FloatP(1.f), pw(pFwdArea, k));
+                // Gate of vertex v-1.
+                const FloatP gatePrev =
+                    select(L.specPrev, FloatP(0.f), FloatP(1.f));
+                const FloatP Ans = gatePrev * f * inv;
+                // B(v) needs A(v-1) with its gate. Same register.
+                const FloatP B =
+                    (L.misAns * gatePrev + L.misRevPrev * L.misB) * inv;
+                *outAns = Ans;
+                *outB = B;
+                L.misAns = select(writeV, Ans, L.misAns);
+                L.misB = select(writeV, B, L.misB);
+                L.misRevPrev = select(writeV, pw(revPrevArea, k), L.misRevPrev);
+                L.specPrev = select(writeV, specNow, L.specPrev);
+            }
+        };
+
+        // One connection endpoint read from MIS record.
+        struct MisEnd
+        {
+            FloatP Ans, B, gPrev;
+            MaskP bitSpec;
+        };
+
+        // Load the endpoint MIS record.
+        inline MisEnd LoadMisEnd(const PathStore &ps, const UInt32P &path,
+                                 const Int32P &idx, const MaskP &m)
+        {
+            const UInt32P rec = RecIdx(ps, path, idx, m);
+            const uint32_t *w = ps.arena->misWords.data();
+            MisEnd e;
+            e.Ans = reinterpret_array<FloatP>(
+                LoadWord(w, RecWord<MIS_WORDS>(rec, MisTag::A::Word), m));
+            e.B = reinterpret_array<FloatP>(
+                LoadWord(w, RecWord<MIS_WORDS>(rec, MisTag::B::Word), m));
+            e.gPrev = reinterpret_array<FloatP>(
+                LoadWord(w, RecWord<MIS_WORDS>(rec, MisTag::gPrev::Word), m));
+            e.bitSpec = neq(LoadWord(w, RecWord<MIS_WORDS>(rec,
+                                                           MisTag::bits::Word),
+                                     m) &
+                                UInt32P(1u),
+                            UInt32P(0u));
+            return e;
         }
 
-        // A view exposes five MIS fields for WeightPathV, indexed by
-        // vector vertex index and validity mask.
-        struct PoolView
+        // The four connection densities for a general join.
+        //   pE_m   = ef.pdf    * lcoso * invD2   (extend light toward eye)
+        //   pE_mm1 = lpdfR     * L.gPrev
+        //   pL_s   = lpdf      * ecosi * invD2   (extend eye toward light)
+        //   pL_sp1 = ef.pdfRev * E.gPrev
+        struct Trans4
         {
-            const PathStore *ps = nullptr;
-            UInt32P path; // path slot per lane
-
-            FloatP dAW(const Int32P &i, const MaskP &m) const
-            {
-                return MisF(*ps, RecIdx(*ps, path, i, m), MisTag::dAW::Word, m);
-            }
-            FloatP dARW(const Int32P &i, const MaskP &m) const
-            {
-                return MisF(*ps, RecIdx(*ps, path, i, m), MisTag::dARW::Word, m);
-            }
-            FloatP rr(const Int32P &i, const MaskP &m) const
-            {
-                return MisF(*ps, RecIdx(*ps, path, i, m), MisTag::rr::Word, m);
-            }
-            FloatP rrR(const Int32P &i, const MaskP &m) const
-            {
-                return MisF(*ps, RecIdx(*ps, path, i, m), MisTag::rrR::Word, m);
-            }
-            MaskP spec(const Int32P &i, const MaskP &m) const
-            {
-                const UInt32P bits = LoadWord(
-                    ps->arena->misWords.data(),
-                    RecWord<MIS_WORDS>(RecIdx(*ps, path, i, m), MisTag::bits::Word), m);
-                return neq(bits & UInt32P(1u), UInt32P(0u));
-            }
+            FloatP pE_m, pE_mm1, pL_s, pL_sp1;
         };
 
-        struct Virtual1
+        // General connection weight (s >= 2, t >= 2).
+        inline FloatP WeightGen(const WalkCtx &c, const MisEnd &L,
+                                const MisEnd &E, const Trans4 &t)
         {
-            FloatP aF; // dAW(0) every other field neutral
-            FloatP dAW(const Int32P &i, const MaskP &) const
-            {
-                return select(eq(i, Int32P(0)), aF, FloatP(0.f));
-            }
-            FloatP dARW(const Int32P &, const MaskP &) const
-            {
-                return FloatP(0.f);
-            }
-            FloatP rr(const Int32P &, const MaskP &) const { return FloatP(1.f); }
-            FloatP rrR(const Int32P &, const MaskP &) const { return FloatP(1.f); }
-            MaskP spec(const Int32P &, const MaskP &) const
-            {
-                return MaskP(false);
-            }
+            if (c.cfg.noMis)
+                return FloatP(1.f);
+            const float k = c.cfg.misPower;
+            const FloatP wl = pw(t.pE_m, k) * (L.Ans + pw(t.pE_mm1, k) * L.B);
+            const FloatP wc = pw(t.pL_s, k) * (E.Ans + pw(t.pL_sp1, k) * E.B);
+            return divp(FloatP(1.f), wl + FloatP(1.f) + wc);
+        }
+
+        // NEE at an eye vertex (s = 1, t >= 2). The light side is the virtual
+        // direct sampled origin.
+        //   pE0 = ef.pdf * cosL * invD2
+        //   pD0 = ConvertDensity(vertex, li.pdfL, li.p, li.n)
+        //   pL0 = pLP / area
+        //   pL1 = (cosL * INVPI) * ecosi * invD2
+        //   pL2 = ef.pdfRev * gPrev
+        struct NeeArea
+        {
+            FloatP pE0, pD0, pL0, pL1, pL2;
         };
-
-        struct NullView
+        inline FloatP WeightNee(const WalkCtx &c, const FloatP &Ans,
+                                const FloatP &B, const NeeArea &n)
         {
-            FloatP dAW(const Int32P &, const MaskP &) const
-            {
-                return FloatP(0.f);
-            }
-            FloatP dARW(const Int32P &, const MaskP &) const
-            {
-                return FloatP(0.f);
-            }
-            FloatP rr(const Int32P &, const MaskP &) const { return FloatP(1.f); }
-            FloatP rrR(const Int32P &, const MaskP &) const { return FloatP(1.f); }
-            MaskP spec(const Int32P &, const MaskP &) const
-            {
-                return MaskP(false);
-            }
+            if (c.cfg.noMis)
+                return FloatP(1.f);
+            const float k = c.cfg.misPower;
+            const FloatP pwD0 = pw(n.pD0, k);
+            const FloatP wl = divp(pw(n.pE0, k), pwD0);
+            const FloatP tail = pw(n.pL1, k) * (Ans + pw(n.pL2, k) * B);
+            const FloatP wc = divp(pw(n.pL0, k), pwD0) * tail;
+            return divp(FloatP(1.f), wl + FloatP(1.f) + wc);
+        }
+
+        // Camera-vertex NEE (s = 1, t = 1).
+        //   pE0 = We * cosL * invD2
+        //   pD0 = ConvertDensity(E0, li.pdfL, li.p, li.n)
+        inline FloatP WeightCamNee(const WalkCtx &c, const FloatP &pE0,
+                                   const FloatP &pD0)
+        {
+            if (c.cfg.noMis)
+                return FloatP(1.f);
+            const float k = c.cfg.misPower;
+            return divp(FloatP(1.f),
+                        divp(pw(pE0, k), pw(pD0, k)) + FloatP(1.f));
+        }
+
+        // Light vertex to camera (t = 1, s >= 2). TODO: The eye extension is empty
+        // (the t=0 strategy is not implemented), so wc=0.
+        //   pE_m   = We * lcoso * invD2
+        //   pE_mm1 = lf.pdf * gPrev
+        inline FloatP WeightLightCam(const WalkCtx &c, const FloatP &Ans,
+                                     const FloatP &B, const FloatP &pE_m,
+                                     const FloatP &pE_mm1)
+        {
+            if (c.cfg.noMis)
+                return FloatP(1.f);
+            const float k = c.cfg.misPower;
+            const FloatP wl = pw(pE_m, k) * (Ans + pw(pE_mm1, k) * B);
+            return divp(FloatP(1.f), wl + FloatP(1.f));
+        }
+
+        // s = 0 the eye path terminated on an emitter. The lane registers
+        // describe the last written eye vertex y_1.
+        //   pE0 = prevPdfR * cB / d2
+        //   pD0 = pdfLightDirect
+        //   pL0 = pLP / area
+        //   pL1 = emitPdf * prevCosi / d2
+        struct HitLightPdf
+        {
+            FloatP pE0, pD0, pL0, pL1;
         };
-
-        template <class EyeV, class LightV>
-        inline FloatP WeightPathV(const WalkCtx &ctx, const EyeV &eye,
-                                  const Int32P &nE, const LightV &light,
-                                  const Int32P &nL, const Transient &tr,
-                                  const MaskP &act, Breakdown *bd = nullptr)
+        inline FloatP WeightHitLight(const WalkCtx &c, const FloatP &misAns,
+                                     const FloatP &misB,
+                                     const FloatP &misRevPrev,
+                                     const MaskP &specPrev,
+                                     const HitLightPdf &n)
         {
-            if (ctx.cfg.noMis)
-                return FloatP(1.f); // scalar early out
-
-            const float k = ctx.cfg.misPower;
-            const Int32P one(1), zero(0);
-
-            // Optional denominator split: buckets sum to the returned weight.
-            // Skipped entirely when bd is null (production).
-            Breakdown b;
-
-            // Transient overrides apply at idx == nE-1 / nL-1 (and nE-2 / nL-2).
-            auto eAF = [&](const Int32P &i, const MaskP &m)
-            {
-                return select(eq(i, nE - one), tr.eAF_last, eye.dARW(i, m));
-            };
-            auto eAR = [&](const Int32P &i, const MaskP &m)
-            {
-                return select(eq(i, nE - one), tr.eAR_last,
-                              select(eq(i, nE - (one + one)), tr.eAR_prev,
-                                     eye.dAW(i, m)));
-            };
-            auto eRR = [&](const Int32P &i, const MaskP &m)
-            {
-                return select(eq(i, nE - one), tr.eRR_last, eye.rr(i, m));
-            };
-            auto eRRR = [&](const Int32P &i, const MaskP &m)
-            {
-                return select(eq(i, nE - one), tr.eRRR_last, eye.rrR(i, m));
-            };
-            auto eSpec = [&](const Int32P &i, const MaskP &m)
-            {
-                return select(eq(i, nE - one), MaskP(false), eye.spec(i, m));
-            };
-            auto lAF = [&](const Int32P &i, const MaskP &m)
-            {
-                return light.dAW(i, m);
-            };
-            auto lAR = [&](const Int32P &i, const MaskP &m)
-            {
-                return select(eq(i, nL - one), tr.lAR_last,
-                              select(eq(i, nL - (one + one)), tr.lAR_prev,
-                                     light.dARW(i, m)));
-            };
-            auto lRR = [&](const Int32P &i, const MaskP &m)
-            {
-                return select(eq(i, nL - one), tr.lRR_last, light.rr(i, m));
-            };
-            auto lRRR = [&](const Int32P &i, const MaskP &m)
-            {
-                return select(eq(i, nL - one), tr.lRRR_last, light.rrR(i, m));
-            };
-            auto lSpec = [&](const Int32P &i, const MaskP &m)
-            {
-                return select(eq(i, nL - one), MaskP(false), light.spec(i, m));
-            };
-
-            const MaskP nl1 = eq(nL, one);
-            const MaskP nl0 = eq(nL, zero);
-            const MaskP hasL = nL >= one;
-            const FloatP aF0 =
-                select(hasL, light.dAW(zero, act && hasL), FloatP(0.f));
-            const MaskP isLD = MaskP(tr.isLightDirect);
-            const FloatP pBase =
-                select(nl1 && isLD, divp(aF0, tr.pdfLightDirect), FloatP(1.f));
-            FloatP weight(1.f), p = pBase;
-            if (bd)
-                b.base = FloatP(1.f);
-
-            // nL == 1 direct origin term.
-            {
-                const MaskP m = aF0 > FloatP(0.f);
-                if (ctx.lightDepth > 0)
-                {
-                    const MaskP add = nl1 && isLD && m;
-                    const FloatP term = pw(pBase, k);
-                    weight = select(add, weight + term, weight);
-                    if (bd)
-                        b.directOrigin = select(add, b.directOrigin + term, b.directOrigin);
-                }
-                const FloatP pDirect = divp(tr.pdfLightDirect, aF0);
-                {
-                    const MaskP add = nl1 && (!isLD) && m;
-                    const FloatP term = pw(pDirect, k);
-                    weight = select(add, weight + term, weight);
-                    if (bd)
-                        b.directOrigin = select(add, b.directOrigin + term, b.directOrigin);
-                }
-            }
-
-            // nL == 0 when eye path hit a light (OnPassThrough always has nE >= 2).
-            {
-                const MaskP cond = act && nl0;
-                const MaskP wide = cond && (nE >= (one + one));
-                FloatP pDirect = divp(tr.pdfLightDirect, eAF(nE - one, cond));
-                const MaskP rrOn = cond && (nE > Int32P(RR_START + 1));
-                pDirect = select(rrOn, divp(pDirect, eye.rrR(nE - (one + one), rrOn)),
-                                 pDirect);
-                const MaskP m = !eSpec(nE - (one + one), wide);
-                const MaskP add = cond && m;
-                const FloatP term = pw(pDirect, k);
-                weight = select(add, weight + term, weight);
-                if (bd)
-                    b.hitLightAlt = select(add, b.hitLightAlt + term, b.hitLightAlt);
-            }
-
-            // Extend the light path toward the eye path. The eye path's first
-            // vertex is a surface hit.
-            constexpr int minEye = 1;
-            const Int32P nLightExt =
-                enoki::min(nE - Int32P(minEye),
-                           Int32P(ctx.lightDepth) -
-                               enoki::min(Int32P(ctx.lightDepth), nL));
-            const int iMax = enoki::hmax(select(act, nLightExt, zero));
-            MaskP ok = act;
-            for (int i = 1; i <= iMax; ++i)
-            {
-                const MaskP live = act && (nLightExt >= Int32P(i));
-                const Int32P idx = nE - Int32P(i); // >= minEye >= 1 on live
-                ok = ok && (eAR(idx, live) > FloatP(0.f)) &&
-                     (eAF(idx, live) > FloatP(0.f));
-                FloatP pn = p * divp(eAR(idx, live), eAF(idx, live));
-                const MaskP rrDiv = live && (idx > Int32P(RR_START));
-                pn = select(rrDiv, divp(pn, eye.rrR(idx - one, rrDiv)), pn);
-                const MaskP rrOn =
-                    live && ((nL + Int32P(i)) > Int32P(RR_START + 1));
-                pn = select(rrOn,
-                            pn * (i == 1 ? lRR(nL - one, rrOn)
-                                         : eRR(idx + one, rrOn)),
-                            pn);
-                p = select(live, pn, p);
-                const MaskP prevValid = live && (idx > zero);
-                const MaskP specPrev =
-                    select(prevValid, !eSpec(idx - one, prevValid), MaskP(true));
-                const MaskP specOk = !eSpec(idx, live) && specPrev;
-                const MaskP add = live && ok && specOk;
-                const FloatP term = pw(p, k);
-                weight = select(add, weight + term, weight);
-                if (bd)
-                    b.lightExt = select(add, b.lightExt + term, b.lightExt);
-            }
-
-            // Extend the eye path toward the light path.
-            p = pBase;
-            const Int32P nEyeExt =
-                enoki::min(nL,
-                           Int32P(ctx.eyeDepth) -
-                               enoki::min(Int32P(ctx.eyeDepth), nE));
-            const int jMax = enoki::hmax(select(act, nEyeExt, zero));
-            ok = act;
-            for (int i = 1; i <= jMax; ++i)
-            {
-                const MaskP live = act && (nEyeExt >= Int32P(i));
-                const Int32P idx = nL - Int32P(i);
-                ok = ok && (lAR(idx, live) > FloatP(0.f)) &&
-                     (lAF(idx, live) > FloatP(0.f));
-                FloatP pn = p * divp(lAR(idx, live), lAF(idx, live));
-                const MaskP rrDiv = live && (idx > Int32P(RR_START));
-                pn = select(rrDiv, divp(pn, lRR(idx - one, rrDiv)), pn);
-                const MaskP rrOn =
-                    live && ((nE + Int32P(i)) > Int32P(RR_START + 1));
-                pn = select(rrOn,
-                            pn * (i == 1 ? eRRR(nE - one, rrOn)
-                                         : lRRR(idx + one, rrOn)),
-                            pn);
-                p = select(live, pn, p);
-                const MaskP prevValid = live && (idx > zero);
-                const MaskP specPrev =
-                    select(prevValid, !lSpec(idx - one, prevValid), MaskP(true));
-                const MaskP specOk = !lSpec(idx, live) && specPrev;
-                const MaskP add = live && ok && specOk;
-                const FloatP term = pw(p, k);
-                weight = select(add, weight + term, weight);
-                if (bd)
-                    b.eyeExt = select(add, b.eyeExt + term, b.eyeExt);
-                // Direct path's second vertex must be non-specular (i == nL - 1).
-                const MaskP dm = ok && live && eq(Int32P(i), nL - one) &&
-                                 !lSpec(one, live) && (aF0 > FloatP(0.f));
-                const FloatP pDirect = p * divp(tr.pdfLightDirect, aF0);
-                {
-                    const FloatP dterm = pw(pDirect, k);
-                    weight = select(dm, weight + dterm, weight);
-                    if (bd)
-                        b.directPath = select(dm, b.directPath + dterm, b.directPath);
-                }
-            }
-            if (bd)
-            {
-                b.okLight = act && (nL >= one);
-                b.okEye = act && (nE >= one);
-                *bd = b;
-            }
-            WfStatMis(iMax, jMax,
-                      enoki::hsum(select(act, nLightExt, zero)),
-                      enoki::hsum(select(act, nEyeExt, zero)),
-                      enoki::count(act));
-            return weight;
+            if (c.cfg.noMis)
+                return FloatP(1.f);
+            const float k = c.cfg.misPower;
+            const FloatP gatePrev =
+                select(specPrev, FloatP(0.f), FloatP(1.f));
+            const FloatP pwE0 = pw(n.pE0, k);
+            const FloatP pwL0 = pw(n.pL0, k);
+            // f = Mis(pD0)/Mis(pL0) applies only at the camera vertex.
+            const FloatP AE0 = gatePrev * divp(pw(n.pD0, k), pwL0) / pwE0;
+            const FloatP BE0 =
+                (misAns * gatePrev + misRevPrev * misB) / pwE0;
+            return divp(FloatP(1.f),
+                        FloatP(1.f) + pwL0 * (AE0 + pw(n.pL1, k) * BE0));
         }
 
     } // namespace wf

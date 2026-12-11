@@ -56,81 +56,6 @@ namespace lux2
             int32_t t, s;
         };
 
-        // Quantize an MIS loop trip count into levels.
-        constexpr int kMisLevels = 8;
-        inline int MisLevel(int v)
-        {
-            if (v <= 0)
-                return 0;
-            if (v <= 4)
-                return v; // 1,2,3,4 exact
-            if (v <= 6)
-                return 5;
-            if (v <= 9)
-                return 6;
-            return 7;
-        }
-
-        // Per-tile [t][s] -> bin lookup.
-        struct MisBinTable
-        {
-            static constexpr int kBins = kMisLevels * kMisLevels; // 64
-            uint8_t bin[(MAX_DEPTH + 1) * (MAX_DEPTH + 1)];
-            // neigh[b] lists all bins ordered by distance in
-            // (level_i, level_j), b first.
-            uint8_t neigh[kBins][kBins];
-
-            void Build(int eyeDepth, int lightDepth)
-            {
-                constexpr int minEye = 1;
-                for (int t = 0; t <= MAX_DEPTH; ++t)
-                {
-                    for (int s = 0; s <= MAX_DEPTH; ++s)
-                    {
-                        const int iMax = std::min(
-                            t - minEye, lightDepth - std::min(lightDepth, s));
-                        const int jMax =
-                            std::min(s, eyeDepth - std::min(eyeDepth, t));
-                        bin[t * (MAX_DEPTH + 1) + s] =
-                            uint8_t(MisLevel(iMax) * kMisLevels +
-                                    MisLevel(jMax));
-                    }
-                }
-                for (int b = 0; b < kBins; ++b)
-                {
-                    const int bi = b / kMisLevels, bj = b % kMisLevels;
-                    // Sort bin indices by distance to b.
-                    uint8_t *ord = neigh[b];
-                    for (int k = 0; k < kBins; ++k)
-                        ord[k] = uint8_t(k);
-                    std::sort(ord, ord + kBins, [&](uint8_t x, uint8_t y)
-                              {
-                                  const int dx =
-                                      std::abs(x / kMisLevels - bi) +
-                                      std::abs(x % kMisLevels - bj);
-                                  const int dy =
-                                      std::abs(y / kMisLevels - bi) +
-                                      std::abs(y % kMisLevels - bj);
-                                  if (dx != dy)
-                                      return dx < dy;
-                                  return x < y; });
-                }
-            }
-
-            int At(int t, int s) const
-            {
-                if (t < 0)
-                    t = 0;
-                if (t > MAX_DEPTH)
-                    t = MAX_DEPTH;
-                if (s < 0)
-                    s = 0;
-                if (s > MAX_DEPTH)
-                    s = MAX_DEPTH;
-                return bin[t * (MAX_DEPTH + 1) + s];
-            }
-        };
-
         // Pow2 ring buffer.
         template <class T>
         class Ring
@@ -170,130 +95,45 @@ namespace lux2
             uint32_t head = 0u, n = 0u;
         };
 
+
         // Ready queue.
-        class ConnQueues
+        class ConnFifo
         {
         public:
-            static constexpr int kBins = MisBinTable::kBins;
-            static_assert(kBins == 64, "ready mask is a uint64_t");
-
-            explicit ConnQueues(const MisBinTable *tbl) : m_tbl(tbl) {}
-
-            // Reorder each filled packet by (ePath, lPath).
-            void SetSortByPath(bool on) { m_sortByPath = on; }
-
-            // A bin is "ready" once it holds at least minFill items.
-            void SetMinFill(uint32_t m) { m_minFill = m; }
-
             void Push(const ConnItem &it)
             {
-                const int b = m_tbl->At(it.t, it.s);
-                m_bins[b].push(it);
-                if (++m_binN[b] >= m_minFill)
-                    m_ready |= 1ull << b;
+                m_q.push(it);
                 ++m_items;
             }
 
             bool Empty() const { return m_items == 0u; }
             uint32_t Size() const { return m_items; }
-            uint32_t BinSize(int b) const { return m_binN[b]; }
-
-            // Bin with the most items.
-            int FullestBin() const
+            void Clear()
             {
-                int best = -1;
-                uint32_t bestN = 0;
-                for (int b = 0; b < kBins; ++b)
-                    if (m_binN[b] > bestN)
-                    {
-                        bestN = m_binN[b];
-                        best = b;
-                    }
-                return best;
+                m_q.clear();
+                m_items = 0u;
             }
 
-            // Fullest bin among those with >= minFill items.
-            int FullestReadyBin() const
-            {
-                int best = -1;
-                uint32_t bestN = 0;
-                for (uint64_t m = m_ready; m; m &= m - 1)
-                {
-                    const int b = __builtin_ctzll(m);
-                    if (m_binN[b] > bestN)
-                    {
-                        bestN = m_binN[b];
-                        best = b;
-                    }
-                }
-                return best;
-            }
-
-            // Fill up to PACKET_WIDTH items into the packet arrays.
-            uint32_t Fill(int primary, UInt32P &ePath, UInt32P &lPath,
-                          UInt32P &sample, UInt32P &slot, Int32P &t, Int32P &s,
-                          bool topUp)
+            // Pop up to PACKET_WIDTH items in FIFO order into the arrays.
+            uint32_t Fill(UInt32P &ePath, UInt32P &lPath, UInt32P &sample,
+                          UInt32P &slot, Int32P &t, Int32P &s)
             {
                 alignas(64) uint32_t eA[PACKET_WIDTH], lA[PACKET_WIDTH],
                     sA[PACKET_WIDTH], slA[PACKET_WIDTH];
                 alignas(64) int32_t tA[PACKET_WIDTH], stA[PACKET_WIDTH];
-                const int nOrd = topUp ? kBins : 1;
-                const uint8_t *ord = m_tbl->neigh[primary];
                 uint32_t k = 0;
-                for (int oi = 0; oi < nOrd && k < PACKET_WIDTH; ++oi)
+                while (!m_q.empty() && k < PACKET_WIDTH)
                 {
-                    const int b = ord[oi];
-                    Ring<ConnItem> &q = m_bins[b];
-                    uint32_t popped = 0u;
-                    while (!q.empty() && k < PACKET_WIDTH)
-                    {
-                        const ConnItem it = q.pop();
-                        eA[k] = it.ePath;
-                        lA[k] = it.lPath;
-                        sA[k] = it.sample;
-                        slA[k] = it.slot;
-                        tA[k] = it.t;
-                        stA[k] = it.s;
-                        ++k;
-                        ++popped;
-                    }
-                    if (popped)
-                        SetSize(b, q.size());
+                    const ConnItem it = m_q.pop();
+                    eA[k] = it.ePath;
+                    lA[k] = it.lPath;
+                    sA[k] = it.sample;
+                    slA[k] = it.slot;
+                    tA[k] = it.t;
+                    stA[k] = it.s;
+                    ++k;
                 }
                 m_items -= k;
-                if (m_sortByPath && k > 1u)
-                {
-                    uint32_t ord[PACKET_WIDTH];
-                    for (uint32_t i = 0; i < k; ++i)
-                        ord[i] = i;
-                    std::sort(ord, ord + k, [&](uint32_t a, uint32_t b)
-                              {
-                                  return eA[a] != eA[b] ? eA[a] < eA[b]
-                                                        : lA[a] < lA[b];
-                              });
-                    alignas(64) uint32_t eT[PACKET_WIDTH], lT[PACKET_WIDTH],
-                        sT[PACKET_WIDTH], slT[PACKET_WIDTH];
-                    alignas(64) int32_t tT[PACKET_WIDTH], stT[PACKET_WIDTH];
-                    for (uint32_t i = 0; i < k; ++i)
-                    {
-                        const uint32_t j = ord[i];
-                        eT[i] = eA[j];
-                        lT[i] = lA[j];
-                        sT[i] = sA[j];
-                        slT[i] = slA[j];
-                        tT[i] = tA[j];
-                        stT[i] = stA[j];
-                    }
-                    for (uint32_t i = 0; i < k; ++i)
-                    {
-                        eA[i] = eT[i];
-                        lA[i] = lT[i];
-                        sA[i] = sT[i];
-                        slA[i] = slT[i];
-                        tA[i] = tT[i];
-                        stA[i] = stT[i];
-                    }
-                }
                 for (uint32_t i = k; i < PACKET_WIDTH; ++i)
                 {
                     eA[i] = lA[i] = sA[i] = slA[i] = 0u;
@@ -309,25 +149,8 @@ namespace lux2
             }
 
         private:
-            // Record that bin `b` now holds `n` items and refresh its ready bit.
-            void SetSize(int b, uint32_t n)
-            {
-                m_binN[b] = n;
-                if (n >= m_minFill)
-                    m_ready |= 1ull << b;
-                else
-                    m_ready &= ~(1ull << b);
-            }
-
-            Ring<ConnItem> m_bins[kBins];
-            const MisBinTable *m_tbl = nullptr;
-            bool m_sortByPath = false;
+            Ring<ConnItem> m_q;
             uint32_t m_items = 0u;
-            // Bin occupancy.
-            uint32_t m_binN[kBins] = {0u};
-            // Bit b set while bin b holds >= m_minFill items.
-            uint64_t m_ready = 0ull;
-            uint32_t m_minFill = uint32_t(PACKET_WIDTH);
         };
 
         // Sample/path lifecycle.
@@ -337,8 +160,10 @@ namespace lux2
             const PathStore &eyePs;
             const PathStore &lightPs;
 
-            const MisBinTable &bins;
-            ConnQueues gen, nee, camNee, cam;
+            ConnFifo gen;
+
+            // Only (t,s) with s + t <= vMax are queued.
+            uint32_t vMax = 9u;
 
             // Vertex count per path.
             std::vector<uint32_t> eyeN;
@@ -351,11 +176,8 @@ namespace lux2
             // (nextLight < nT).
             Ring<uint32_t> lightReady;
 
-            Scheduler(SampleTable &t, const PathStore &ePs, const PathStore &lPs,
-                      const MisBinTable &bins_)
-                : tbl(t), eyePs(ePs), lightPs(lPs),
-                  bins(bins_), gen(&bins_), nee(&bins_), camNee(&bins_),
-                  cam(&bins_)
+            Scheduler(SampleTable &t, const PathStore &ePs, const PathStore &lPs)
+                : tbl(t), eyePs(ePs), lightPs(lPs)
             {
                 eyeN.assign(ePs.n.size(), 0u);
                 queuedCount.assign(tbl.x.size(), 0u);
@@ -374,15 +196,6 @@ namespace lux2
                 if (tbl.nextLight[sample] < tbl.nT)
                     lightReady.push(sample);
 
-                // NEE instance.
-                const uint32_t nCnt = nE >= 2u ? (nE - 1u) : 0u;
-                ReserveItems(sample, nCnt);
-                for (uint32_t k = 0; k < nCnt; ++k)
-                    PushItem(nee, {path, 0u, sample, 0u, int32_t(2 + k), 1});
-
-                // Direct light sampling from the camera vertex.
-                PushItem(camNee, {path, 0u, sample, 0u, 1, 1});
-
                 for (uint32_t j = 0; j < tbl.nT; ++j)
                 {
                     if (!tbl.LightDone(sample, j))
@@ -400,22 +213,14 @@ namespace lux2
             void CancelLight(uint32_t sample, uint32_t j)
             {
                 tbl.SetLightDone(sample, j);
-                // Settle Gen and Cam tokens.
-                CompleteWork(sample, 2u);
+                // Settle the Gen token.
+                CompleteWork(sample, 1u);
             }
 
             void OnLightDone(uint32_t sample, uint32_t path, uint32_t j)
             {
                 tbl.SetLightDone(sample, j);
                 const uint32_t nL = lightPs.n[path];
-
-                // Connect each light vertex to the camera.
-                {
-                    const uint32_t cCnt = nL >= 1u ? nL : 0u;
-                    ReserveItems(sample, cCnt);
-                    for (uint32_t k = 0; k < cCnt; ++k)
-                        PushItem(cam, {0u, path, sample, 0u, 1, int32_t(1 + k)});
-                }
 
                 if (tbl.eyeDone[sample])
                     EmitGen(sample, tbl.eyePath[sample], path, j,
@@ -471,28 +276,41 @@ namespace lux2
                     tbl.pending[sample] += count - 1u;
             }
 
-            void PushItem(ConnQueues &q, const ConnItem &it)
+            void PushItem(ConnFifo &q, const ConnItem &it)
             {
                 q.Push(it);
                 if (queuedCount[it.sample]++ == 0u)
                     ++gateSamples;
             }
 
-            // Enqueue the (nE-1)*nL general connections of one pair.
+            // Enqueue the general connections of one pair: t >= 2, s >= 2,
+            // s + t <= vMax.
             void EmitGen(uint32_t sample, uint32_t ePath, uint32_t lPath,
                          uint32_t j, uint32_t nE, uint32_t nL)
             {
-                const bool ok = nE >= 2u && nL >= 1u;
-                const uint32_t cnt = ok ? (nE - 1u) * nL : 0u;
+                const uint32_t tMax = std::min<uint32_t>(nE, vMax - 2u);
+                const bool ok = nE >= 2u && nL >= 2u && tMax >= 2u;
+                uint32_t cnt = 0u;
+                if (ok)
+                    for (uint32_t t = 2; t <= tMax; ++t)
+                    {
+                        const uint32_t sMax =
+                            std::min<uint32_t>(nL, vMax - t);
+                        if (sMax >= 2u)
+                            cnt += sMax - 1u;
+                    }
                 WfStatPair(nE, nL);
                 ReserveItems(sample, cnt);
                 if (!ok)
                     return;
                 const uint32_t sl = slotOf(sample, j);
-                for (uint32_t t = 2; t <= nE; ++t)
-                    for (uint32_t s = 1; s <= nL; ++s)
+                for (uint32_t t = 2; t <= tMax; ++t)
+                {
+                    const uint32_t sMax = std::min<uint32_t>(nL, vMax - t);
+                    for (uint32_t s = 2; s <= sMax; ++s)
                         PushItem(gen, {ePath, lPath, sample, sl, int32_t(t),
                                        int32_t(s)});
+                }
             }
 
             // The light slot stored for list entry j.

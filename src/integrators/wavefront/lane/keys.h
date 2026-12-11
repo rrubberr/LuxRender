@@ -24,6 +24,8 @@
 
 #include "core/math/vecp.h"
 
+#include <algorithm>
+
 namespace lux2
 {
 
@@ -41,6 +43,33 @@ namespace lux2
         constexpr uint32_t S = uint32_t(MAX_DEPTH) + 1u;
         return (lightSlot * UInt32P(S) + UInt32P(nE)) * UInt32P(S) +
                UInt32P(nL);
+    }
+
+    // ---------------------------------------------------------------------
+    // RNG dimension bases
+    // ---------------------------------------------------------------------
+    inline int LightOriginBaseI(int eyeDepth)
+    {
+        return 2 + std::max(0, eyeDepth - 1) * 4;
+    }
+    inline int NeeBaseI(int loBase, int lightDepth)
+    {
+        return loBase + 6 + std::max(0, lightDepth - 1) * 4;
+    }
+    inline UInt32P NeeDim(int neeBase, const Int32P &ei)
+    {
+        return UInt32P(uint32_t(neeBase)) +
+               (UInt32P(ei) - UInt32P(1u)) * UInt32P(4u);
+    }
+    inline int CamNeeBaseI(int neeBase, int eyeDepth)
+    {
+        return neeBase + 4 * std::max(0, eyeDepth - 1);
+    }
+    // First free sequential dim past cam-NEE.
+    inline int LensDimBaseI(int eyeDepth, int lightDepth)
+    {
+        return CamNeeBaseI(NeeBaseI(LightOriginBaseI(eyeDepth), lightDepth),
+                           eyeDepth) + 4;
     }
 
 } // namespace lux2
