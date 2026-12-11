@@ -1,0 +1,89 @@
+# Geometry File
+
+AttributeBegin #  "Volume"
+
+Transform [1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 2.000000000000000 1.000000000000000]
+
+NamedMaterial "Null"
+
+Interior  "Fog"
+
+Exterior  "Air"
+
+Shape "plymesh"
+	"string filename" ["environment/Scene/00001/Volume_0000_m000.ply"]
+	"bool generatetangents" ["false"]
+	"bool generatequadrilaterals" ["false"]
+	"string name" ["Volume"]
+
+AttributeEnd # ""
+
+AttributeBegin #  "Icosphere"
+
+Transform [0.800000011920929 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.800000011920929 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.800000011920929 0.000000000000000 0.399999976158142 1.000000000000000 0.800000011920929 1.000000000000000]
+
+NamedMaterial "Glass"
+
+Shape "plymesh"
+	"string filename" ["environment/Scene/00001/Icosphere_0000_m000.ply"]
+	"bool generatetangents" ["false"]
+	"bool generatequadrilaterals" ["false"]
+	"string name" ["Icosphere"]
+
+AttributeEnd # ""
+
+AttributeBegin #  "Beveled-Cube"
+
+Transform [1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 0.000000000000000 -0.800000011920929 -0.800000011920929 0.800000011920929 1.000000000000000]
+
+NamedMaterial "Mirror"
+
+Shape "plymesh"
+	"string filename" ["environment/Scene/00001/Beveled-Cube_0000_m000.ply"]
+	"bool generatetangents" ["false"]
+	"bool generatequadrilaterals" ["false"]
+	"string name" ["Beveled-Cube"]
+
+AttributeEnd # ""
+
+AttributeBegin #  "Box"
+
+Transform [1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 2.000000000000000 1.000000000000000]
+
+AttributeBegin #  ""
+
+NamedMaterial "White-Matte"
+
+Shape "plymesh"
+	"string filename" ["environment/Scene/00001/Box_0000_m000.ply"]
+	"bool generatetangents" ["false"]
+	"bool generatequadrilaterals" ["false"]
+	"string name" ["Box"]
+
+AttributeEnd # ""
+
+AttributeBegin #  ""
+
+NamedMaterial "Red-Matte"
+
+Shape "plymesh"
+	"string filename" ["environment/Scene/00001/Box_0000_m001.ply"]
+	"bool generatetangents" ["false"]
+	"bool generatequadrilaterals" ["false"]
+	"string name" ["Box"]
+
+AttributeEnd # ""
+
+AttributeBegin #  ""
+
+NamedMaterial "Green-Matte"
+
+Shape "plymesh"
+	"string filename" ["environment/Scene/00001/Box_0000_m002.ply"]
+	"bool generatetangents" ["false"]
+	"bool generatequadrilaterals" ["false"]
+	"string name" ["Box"]
+
+AttributeEnd # ""
+
+AttributeEnd # ""

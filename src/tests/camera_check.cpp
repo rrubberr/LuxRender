@@ -13,6 +13,7 @@
 
 // Verifies the perspective camera.
 
+#include "cameras/environment.h"
 #include "cameras/orthographic.h"
 #include "cameras/perspective.h"
 #include "core/math/ray.h"
@@ -165,6 +166,55 @@ int main() {
         // Recovered pixel coords match the generated (25.5-ish) sample.
         const bool pxOk = std::abs(float(px[0]) - 25.f) < 1.5f;
         Check(pxOk, "ortho Project recovers film x");
+    }
+
+    // ---- Environment camera ---------------------------------------------
+    std::cout << "\nlux2 environment camera_check" << std::endl;
+    {
+        EnvironmentCamera ec(Transform(), 1e-3f, 1e30f, 0.f, 100, 100);
+
+        Check(ec.PixelWidth() == 100 && ec.PixelHeight() == 100,
+              "env resolution 100x100");
+        Check(ec.SampleDimensionCount() == 0, "env has no lens dims");
+
+        Point3f origin;
+        Check(ec.OriginPoint(&origin) && std::abs(origin.x()) < 1e-5f &&
+                  std::abs(origin.z()) < 1e-5f,
+              "env origin at camera position");
+
+        // Top row (y=0) -> +Y pole; bottom row (y=yRes) -> -Y pole.
+        RayP top, bot, mid;
+        FloatP w;
+        ec.GenerateRay(FloatP(50.f), FloatP(0.f), FloatP(0.f), &top, &w);
+        ec.GenerateRay(FloatP(50.f), FloatP(100.f), FloatP(0.f), &bot, &w);
+        Check(top.d.y()[0] > 0.999f, "env top row points +Y");
+        Check(bot.d.y()[0] < -0.999f, "env bottom row points -Y");
+
+        // All rays share the single origin.
+        ec.GenerateRay(FloatP(10.f), FloatP(70.f), FloatP(0.f), &mid, &w);
+        const bool sameOrigin =
+            std::abs(float(mid.o.x()[0]) - float(top.o.x()[0])) < 1e-5f &&
+            std::abs(float(mid.o.z()[0]) - float(top.o.z()[0])) < 1e-5f;
+        Check(sameOrigin, "env rays share one origin");
+
+        // Pdf == 1/(2*pi^2*sin(theta)). At y=50 -> theta=pi/2 -> sin=1.
+        RayP eq;
+        ec.GenerateRay(FloatP(50.f), FloatP(50.f), FloatP(0.f), &eq, &w);
+        const float expPdf = 1.f / (2.f * 3.14159265358979f *
+                                    3.14159265358979f * 1.f);
+        Check(std::abs(float(ec.Pdf(eq)[0]) - expPdf) < 1e-4f,
+              "env Pdf == 1/(2*pi^2*sin(theta)) at equator");
+
+        // Project round-trips an interior pixel's film coordinates.
+        RayP g;
+        ec.GenerateRay(FloatP(25.f), FloatP(30.f), FloatP(0.f), &g, &w);
+        FloatP px(0.f), py(0.f), We(0.f), cosCam(0.f);
+        const MaskP ok =
+            ec.Project(g.d, &px, &py, &We, &cosCam, MaskP(true), g.o);
+        Check(bool(ok[0]), "env Project accepts interior direction");
+        const bool rtX = std::abs(float(px[0]) - 25.f) < 1.5f;
+        const bool rtY = std::abs(float(py[0]) - 30.f) < 1.5f;
+        Check(rtX && rtY, "env Project round-trips film coords");
     }
 
     std::cout << (g_failures == 0 ? "ALL PASSED" : "FAILURES")

@@ -1,0 +1,173 @@
+# Main Scene File
+
+Renderer "sppm"
+
+Sampler "metropolis"
+
+Accelerator "embree"
+	"bool highquality" ["true"]
+	"bool robust" ["false"]
+
+SurfaceIntegrator "sppm"
+	"integer maxeyedepth" [16]
+	"integer maxphotondepth" [8]
+	"integer photonperpass" [1000000]
+	"integer hitpointperpass" [0]
+	"float startradius" [2.000000000000000]
+	"float alpha" [0.949999988079071]
+	"bool includeenvironment" ["false"]
+	"bool directlightsampling" ["false"]
+	"bool storeglossy" ["false"]
+	"bool useproba" ["true"]
+	"integer wavelengthstratificationpasses" [8]
+	"string lookupaccel" ["parallelhashgrid"]
+	"float parallelhashgridspare" [1.000000000000000]
+	"integer schedulerblocksize" [1000]
+	"float photonpowerclamp" [0.000000000000000]
+	"float photonemissionclamp" [0.000000000000000]
+	"string pixelsampler" ["hilbert"]
+	"string photonsampler" ["halton"]
+
+VolumeIntegrator "multi"
+
+PixelFilter "gaussian"
+	"float xwidth" [3.299999952316284]
+	"float ywidth" [3.299999952316284]
+	"float alpha" [1.000000000000000]
+
+LookAt 0.000000 0.000000 2.000000 -0.500000 -0.000000 2.000000 0.000000 -0.000000 0.500000
+
+Camera "environment"
+	"float screenwindow" [-1.000000000000000 1.000000000000000 -0.500000000000000 0.500000000000000]
+	"bool autofocus" ["false"]
+	"float shutteropen" [0.000000000000000]
+	"float shutterclose" [0.008000000379980]
+
+Film "fleximage"
+	"integer xresolution" [1024]
+	"integer yresolution" [512]
+	"float gamma" [2.200000000000000]
+	"float colorspace_white" [0.314275000000000 0.329411000000000]
+	"float colorspace_red" [0.630000000000000 0.340000000000000]
+	"float colorspace_green" [0.310000000000000 0.595000000000000]
+	"float colorspace_blue" [0.155000000000000 0.070000000000000]
+	"string filename" ["environment.Scene.00001"]
+	"bool write_resume_flm" ["false"]
+	"bool restart_resume_flm" ["false"]
+	"bool write_flm_direct" ["false"]
+	"bool write_exr_halftype" ["false"]
+	"bool write_exr_applyimaging" ["true"]
+	"bool write_exr_ZBuf" ["false"]
+	"string write_exr_compressiontype" ["PIZ (lossless)"]
+	"string write_exr_zbuf_normalizationtype" ["None"]
+	"bool write_exr" ["false"]
+	"string write_exr_channels" ["RGB"]
+	"bool write_png" ["true"]
+	"string write_png_channels" ["RGB"]
+	"bool write_png_16bit" ["false"]
+	"bool write_tga" ["false"]
+	"string write_tga_channels" ["RGB"]
+	"string ldr_clamp_method" ["hue"]
+	"integer displayinterval" [10]
+	"integer writeinterval" [180]
+	"integer flmwriteinterval" [900]
+	"integer haltspp" [2048]
+	"integer variancerejection_k" [10]
+	"integer variancerejectionwarmup" [0]
+	"integer tilecount" [0]
+	"string tonemapkernel" ["linear"]
+	"float linear_sensitivity" [800.000000000000000]
+	"float linear_exposure" [0.008000000379980]
+	"float linear_fstop" [2.799999952316284]
+	"float linear_gamma" [2.200000000000000]
+
+WorldBegin
+
+Include "environment/Scene/00001/LuxRender-Materials.lxm"
+
+Include "environment/Scene/00001/LuxRender-Geometry.lxo"
+
+AttributeBegin #  "Blue-Area"
+
+Transform [1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 0.000000000000000 -0.800000011920929 -0.800000011920929 4.200000286102295 1.000000000000000]
+
+LightGroup "default"
+
+AreaLightSource "area"
+	"float importance" [1.000000000000000]
+	"float power" [100.000000000000000]
+	"float efficacy" [17.000000000000000]
+	"color L" [0.21404101 0.44798833 1.00000000]
+	"integer nsamples" [1]
+	"float gain" [1.000000000000000]
+
+Shape "trianglemesh"
+	"integer indices" [0 1 2 0 2 3]
+	"point P" [-0.375000000000000 0.375000000000000 0.000000000000000 0.375000000000000 0.375000000000000 0.000000000000000 0.375000000000000 -0.375000000000000 0.000000000000000 -0.375000000000000 -0.375000000000000 0.000000000000000]
+	"string name" ["Blue"]
+
+AttributeEnd # ""
+
+AttributeBegin #  "Green-Area"
+
+Transform [1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 0.000000000000000 0.800000011920929 0.800000011920929 4.200000286102295 1.000000000000000]
+
+LightGroup "default"
+
+AreaLightSource "area"
+	"float importance" [1.000000000000000]
+	"float power" [100.000000000000000]
+	"float efficacy" [17.000000000000000]
+	"color L" [0.31854653 1.00000000 0.21404094]
+	"integer nsamples" [1]
+	"float gain" [1.000000000000000]
+
+Shape "trianglemesh"
+	"integer indices" [0 1 2 0 2 3]
+	"point P" [-0.375000000000000 0.375000000000000 0.000000000000000 0.375000000000000 0.375000000000000 0.000000000000000 0.375000000000000 -0.375000000000000 0.000000000000000 -0.375000000000000 -0.375000000000000 0.000000000000000]
+	"string name" ["Green"]
+
+AttributeEnd # ""
+
+AttributeBegin #  "Red-Area"
+
+Transform [1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 0.000000000000000 -0.800000011920929 0.800000011920929 4.200000286102295 1.000000000000000]
+
+LightGroup "default"
+
+AreaLightSource "area"
+	"float importance" [1.000000000000000]
+	"float power" [100.000000000000000]
+	"float efficacy" [17.000000000000000]
+	"color L" [1.00000000 0.21404094 0.21404094]
+	"integer nsamples" [1]
+	"float gain" [1.000000000000000]
+
+Shape "trianglemesh"
+	"integer indices" [0 1 2 0 2 3]
+	"point P" [-0.375000000000000 0.375000000000000 0.000000000000000 0.375000000000000 0.375000000000000 0.000000000000000 0.375000000000000 -0.375000000000000 0.000000000000000 -0.375000000000000 -0.375000000000000 0.000000000000000]
+	"string name" ["Red"]
+
+AttributeEnd # ""
+
+AttributeBegin #  "White-Area"
+
+Transform [1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 0.000000000000000 0.800000011920929 -0.800000011920929 4.200000286102295 1.000000000000000]
+
+LightGroup "default"
+
+AreaLightSource "area"
+	"float importance" [1.000000000000000]
+	"float power" [100.000000000000000]
+	"float efficacy" [17.000000000000000]
+	"color L" [1.00000000 1.00000000 1.00000000]
+	"integer nsamples" [1]
+	"float gain" [1.000000000000000]
+
+Shape "trianglemesh"
+	"integer indices" [0 1 2 0 2 3]
+	"point P" [-0.375000000000000 0.375000000000000 0.000000000000000 0.375000000000000 0.375000000000000 0.000000000000000 0.375000000000000 -0.375000000000000 0.000000000000000 -0.375000000000000 -0.375000000000000 0.000000000000000]
+	"string name" ["White"]
+
+AttributeEnd # ""
+WorldEnd
