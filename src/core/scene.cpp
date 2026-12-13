@@ -33,6 +33,7 @@
 #include "media/homogeneous.h"
 #include "media/regionset.h"
 
+#include <functional>
 #include <map>
 #include <set>
 #include <string>
@@ -151,6 +152,13 @@ namespace lux2
         // Material instantiation.
         auto &matReg = DynamicLoader::registeredMaterials();
 
+        // Named material table. Composition materials (mix, glossycoating)
+        // resolve their base materials through this.
+        std::map<std::string, std::shared_ptr<Material>> namedMatTable;
+
+        // Forward declared so instantiateMaterial can hand it to (mix, glossycoating).
+        std::function<std::shared_ptr<Material>(const std::string &)> resolveNamed;
+
         // Instantiate a material from its ParamSet.
         auto instantiateMaterial = [&](const ParamSet &params)
             -> std::shared_ptr<Material>
@@ -168,6 +176,8 @@ namespace lux2
             pctx.colorTextures = &colorTexTable;
             pctx.floatTextures = &floatTexTable;
             pctx.fresnelTextures = &fresnelTexTable;
+            pctx.namedMaterials = &namedMatTable;
+            pctx.resolveNamedMaterial = resolveNamed;
             auto mat = it->second(pctx);
             if (!mat)
             {
@@ -175,6 +185,34 @@ namespace lux2
                     << "Material plugin '" << type << "' returned null";
                 return std::make_shared<NullMaterial>();
             }
+            return mat;
+        };
+
+        // Resolve a named material, instantiating it on first use.
+        std::set<std::string> matInFlight;
+        resolveNamed = [&](const std::string &name)
+            -> std::shared_ptr<Material>
+        {
+            auto it = namedMatTable.find(name);
+            if (it != namedMatTable.end())
+                return it->second;
+            auto descIt = desc.namedMaterials.find(name);
+            if (descIt == desc.namedMaterials.end())
+            {
+                LOG(LUX_ERROR, LUX_BADHANDLE)
+                    << "Material references unknown named material '" << name
+                    << "'";
+                return std::make_shared<NullMaterial>();
+            }
+            if (!matInFlight.insert(name).second)
+            {
+                LOG(LUX_ERROR, LUX_SYNTAX)
+                    << "Cyclic named material reference '" << name << "'";
+                return std::make_shared<NullMaterial>();
+            }
+            auto mat = instantiateMaterial(descIt->second);
+            matInFlight.erase(name);
+            namedMatTable[name] = mat;
             return mat;
         };
 
@@ -188,11 +226,12 @@ namespace lux2
             m_bsdfTable.ptrs.push_back(defaultMat->GetBSDF(DifferentialGeometryP{}));
         }
 
-        // Instantiate named materials.
+        // Instantiate named materials. resolveNamed recursively instantiates
+        // dependencies, but every entry is pushed here in map order.
         for (const auto &kv : desc.namedMaterials)
         {
             m_summary.namedMaterialCount++;
-            auto mat = instantiateMaterial(kv.second);
+            auto mat = resolveNamed(kv.first);
             const std::uint32_t id = static_cast<std::uint32_t>(desc.materials.size());
             desc.materials.push_back(mat);
             m_bsdfTable.ptrs.push_back(mat->GetBSDF(DifferentialGeometryP{}));

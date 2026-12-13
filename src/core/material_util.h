@@ -68,6 +68,26 @@ namespace lux2
             RGBColorP(FloatP(rgb.r()), FloatP(rgb.g()), FloatP(rgb.b())));
     }
 
+    // Resolve a named material reference (mix, glossycoating, ...).
+    inline std::shared_ptr<Material> getNamedMaterial(const PluginContext &ctx,
+                                                      const char *name)
+    {
+        const std::string matName =
+            ctx.Params().FindOneString(name, std::string());
+        if (matName.empty())
+            return nullptr;
+        // Instantiate a not yet built named material.
+        if (ctx.resolveNamedMaterial)
+            return ctx.resolveNamedMaterial(matName);
+        if (ctx.namedMaterials)
+        {
+            auto it = ctx.namedMaterials->find(matName);
+            if (it != ctx.namedMaterials->end())
+                return it->second;
+        }
+        return nullptr;
+    }
+
     // Resolve a named fresnel texture or fall back to a constant eta with
     // k == 0 (model Auto).
     inline std::shared_ptr<FresnelTexture> getFresnelTex(

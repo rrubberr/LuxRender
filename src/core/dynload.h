@@ -36,6 +36,7 @@
 #include "core/renderer.h"
 #include "core/math/transform.h"
 
+#include <functional>
 #include <map>
 #include <string>
 #include <memory>
@@ -60,8 +61,10 @@ namespace lux2
         const std::map<std::string, std::shared_ptr<ColorTexture>> *colorTextures = nullptr;
         const std::map<std::string, std::shared_ptr<FresnelTexture>> *fresnelTextures = nullptr;
 
-        // Named material table.
+        // Named material table. Composition materials (mix, glossycoating)
+        // may reference a named material that has not been instantiated yet.
         const std::map<std::string, std::shared_ptr<Material>> *namedMaterials = nullptr;
+        std::function<std::shared_ptr<Material>(const std::string &)> resolveNamedMaterial;
 
         // Downstream dependencies wired by the parser.
         Film *film = nullptr;
@@ -70,8 +73,7 @@ namespace lux2
         // The Film's parameters.
         const ParamSet *filmParams = nullptr;
 
-        // Null-safe view of params: an empty set when unset, so plugin
-        // factories can read by reference without per-parameter guards.
+        // View of params so plugin factories can read without guards.
         const ParamSet &Params() const;
     };
 
