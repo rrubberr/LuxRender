@@ -32,22 +32,34 @@ namespace lux2
 
     class PluginContext;
 
-    // Owner of the cached MIPMap and the gain/gamma correction.
+    // Legacy UVMapping2D: s = su * u + du, t = sv * v + dv.
+    struct UVTransform
+    {
+        float su = 1.f, sv = 1.f;
+        float du = 0.f, dv = 0.f;
+    };
+
+    // Owner of the cached MIPMap, the UV transform and the gain/gamma correction.
     class ImageTextureBase
     {
     public:
         ImageTextureBase(const std::shared_ptr<MIPMap> &mipmap, float gain,
-                         float gamma)
-            : m_mipmap(mipmap), m_gain(gain), m_gamma(gamma)
+                         float gamma, const UVTransform &uvt = UVTransform())
+            : m_mipmap(mipmap), m_gain(gain), m_gamma(gamma), m_uvt(uvt)
         {
         }
 
         const MIPMap *GetMIPMap() const { return m_mipmap.get(); }
 
     protected:
+        // Per-lane texture coordinates and filter width.
+        void MapUV(const DifferentialGeometryP &dg, float *s, float *t,
+                   float *width) const;
+
         std::shared_ptr<MIPMap> m_mipmap;
         float m_gain;
         float m_gamma;
+        UVTransform m_uvt;
     };
 
     // Reconstruct a spectrum from the filtered RGB texel via Smits.
@@ -55,8 +67,10 @@ namespace lux2
     {
     public:
         ImageColorTexture(const std::shared_ptr<MIPMap> &mipmap, float gain,
-                          float gamma, bool isIlluminant)
-            : ImageTextureBase(mipmap, gain, gamma), m_isIlluminant(isIlluminant)
+                          float gamma, bool isIlluminant,
+                          const UVTransform &uvt = UVTransform())
+            : ImageTextureBase(mipmap, gain, gamma, uvt),
+              m_isIlluminant(isIlluminant)
         {
         }
 
@@ -78,8 +92,9 @@ namespace lux2
     {
     public:
         ImageFloatTexture(const std::shared_ptr<MIPMap> &mipmap, float gain,
-                          float gamma, TexChannel channel)
-            : ImageTextureBase(mipmap, gain, gamma), m_channel(channel)
+                          float gamma, TexChannel channel,
+                          const UVTransform &uvt = UVTransform())
+            : ImageTextureBase(mipmap, gain, gamma, uvt), m_channel(channel)
         {
         }
 
@@ -100,8 +115,8 @@ namespace lux2
     {
     public:
         NormalMapTexture(const std::shared_ptr<MIPMap> &mipmap, float gain,
-                         float gamma)
-            : ImageTextureBase(mipmap, gain, gamma)
+                         float gamma, const UVTransform &uvt = UVTransform())
+            : ImageTextureBase(mipmap, gain, gamma, uvt)
         {
         }
 

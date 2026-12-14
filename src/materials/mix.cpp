@@ -57,6 +57,15 @@ namespace lux2
             w.total = w.w1 + w.w2;
             return w;
         }
+
+        // Eval only writes its active lanes (and returns early if there are
+        // none), so every output must start at zero.
+        inline void clearEval(BSDFEvalP &e)
+        {
+            e.f = SWCSpectrumP(0.f);
+            e.pdf = FloatP(0.f);
+            e.pdfRev = FloatP(0.f);
+        }
     } // namespace
 
     void MixMaterial::SampleF(const SpectrumWavelengthsP &sw,
@@ -99,9 +108,14 @@ namespace lux2
 
         // Legacy mixture correction branch.
         BSDFEvalP o1, o2;
+        clearEval(o1);
+        clearEval(o2);
         const MaskP corr = active && !specular;
-        b1->Eval(sw, wi, wo, dg, mode, &o1, typeMask, corr && pick1);
-        b2->Eval(sw, wi, wo, dg, mode, &o2, typeMask, corr && (!pick1));
+        // Evaluate the component that was NOT picked in each lane.
+        b1->Eval(sw, wi, wo, dg, mode, &o1, typeMask,
+                 corr && (!pick1) && (w.w1 > FloatP(0.f)));
+        b2->Eval(sw, wi, wo, dg, mode, &o2, typeMask,
+                 corr && pick1 && (w.w2 > FloatP(0.f)));
 
         // pick1 -> other is mat2 (weight w2, Eval o2); pick2 -> mat1 (w1, o1).
         const SWCSpectrumP f =
@@ -164,6 +178,8 @@ namespace lux2
 
         // Legacy MixBSDF::F = (w1*F1 + w2*F2) / totalWeight.
         BSDFEvalP e1, e2;
+        clearEval(e1);
+        clearEval(e2);
         b1->Eval(sw, wi, wo, dg, mode, &e1, typeMask,
                  active && (w.w1 > FloatP(0.f)));
         b2->Eval(sw, wi, wo, dg, mode, &e2, typeMask,

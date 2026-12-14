@@ -132,7 +132,10 @@ namespace lux2
                 uint32_t lid[PACKET_WIDTH];
                 uint32_t mm[PACKET_WIDTH];
                 enoki::store_unaligned(lid, h.lightID);
-                enoki::store_unaligned(mm, m);
+                // A raw KMask store writes only 2 bytes on AVX-512.
+                enoki::store_unaligned(mm,
+                                       enoki::select(m, UInt32P(1u),
+                                                     UInt32P(0u)));
                 for (size_t i = 0; i < PACKET_WIDTH; ++i)
                     if (mm[i])
                         std::cerr << "[passthru] lightID=" << lid[i]
@@ -204,10 +207,12 @@ namespace lux2
                         FloatP envW(1.f);
                         if (m_cfg.FULL_MIS && m_cfg.NEE)
                         {
+                            // Direction-aware density: Pdf_L cannot see the
+                            // escape direction (no light position), so env
+                            // lights expose it via Pdf_Escape.
                             const FloatP pdfLdir =
-                                light->Pdf_L(mL.prevP, mL.prevN, Point3fP(0.f),
-                                             Normal3fP(0.f), mL.prevRecvHasN,
-                                             la) *
+                                light->Pdf_Escape(mL.prevP, mL.prevN, core.d,
+                                                  mL.prevRecvHasN, la) *
                                 FloatP(m_c.lsD->pSel[k]);
                             envW = select(mL.specularBounce || eq(depth, Int32P(0)),
                                           FloatP(1.f),

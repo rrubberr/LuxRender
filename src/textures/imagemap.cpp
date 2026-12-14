@@ -22,11 +22,13 @@
 #include "textures/imagemap.h"
 
 #include "core/dynload.h"
+#include "core/error.h"
 #include "core/paramset.h"
 #include "core/register.h"
 #include "core/color/color.h"
 #include "core/imageio/readimage.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace lux2
@@ -44,6 +46,7 @@ namespace lux2
             float gamma;
             std::string filename;
             int discardmm;
+            UVTransform uvt;
         };
 
         ImageParams ParseImageParams(const PluginContext &ctx)
@@ -77,9 +80,30 @@ namespace lux2
             p.filename = params.FindOneString("filename", "");
             p.discardmm = params.FindOneInt("discardmipmaps", 0);
 
+            // Only the "uv" 2D mapping is implemented here.
+            const std::string sMapping = params.FindOneString("mapping", "uv");
+            if (sMapping != "uv")
+                LOG(LUX_WARNING, LUX_BADTOKEN)
+                    << "Imagemap mapping '" << sMapping
+                    << "' is not supported, using 'uv'";
+            p.uvt.su = params.FindOneFloat("uscale", 1.f);
+            p.uvt.sv = params.FindOneFloat("vscale", 1.f);
+            p.uvt.du = params.FindOneFloat("udelta", 0.f);
+            p.uvt.dv = params.FindOneFloat("vdelta", 0.f);
+
             return p;
         }
     } // namespace
+
+    void ImageTextureBase::MapUV(const DifferentialGeometryP &dg, float *s,
+                                 float *t, float *width) const
+    {
+        const float widthScale =
+            std::max(std::fabs(m_uvt.su), std::fabs(m_uvt.sv));
+        enoki::store_unaligned(s, FloatP(dg.uv_u * m_uvt.su + m_uvt.du));
+        enoki::store_unaligned(t, FloatP(dg.uv_v * m_uvt.sv + m_uvt.dv));
+        enoki::store_unaligned(width, FloatP(dg.footprint * widthScale));
+    }
 
     // =========================================================================
     // ImageColorTexture
@@ -89,12 +113,10 @@ namespace lux2
                                              const SpectrumWavelengthsP &sw,
                                              MaskP active) const
     {
-        // Extract per-lane UV and footprint. footprint=0 selects the finest.
+        // Extract per-lane mapped UV and footprint. footprint=0 selects the finest.
         alignas(64) float uArr[PACKET_WIDTH], vArr[PACKET_WIDTH];
         alignas(64) float wArr[PACKET_WIDTH];
-        enoki::store_unaligned(uArr, dg.uv_u);
-        enoki::store_unaligned(vArr, dg.uv_v);
-        enoki::store_unaligned(wArr, dg.footprint);
+        MapUV(dg, uArr, vArr, wArr);
 
         alignas(64) float rArr[PACKET_WIDTH], gArr[PACKET_WIDTH], bArr[PACKET_WIDTH];
         for (size_t i = 0; i < PACKET_WIDTH; ++i)
@@ -119,7 +141,7 @@ namespace lux2
         ImageParams p = ParseImageParams(ctx);
         auto mipmap = GetCachedMIPMap(
             TexInfo{p.filterType, p.filename, p.discardmm, p.maxAniso, p.wrapMode});
-        return std::make_shared<ImageColorTexture>(mipmap, p.gain, p.gamma, false);
+        return std::make_shared<ImageColorTexture>(mipmap, p.gain, p.gamma, false, p.uvt);
     }
 
     // =========================================================================
@@ -132,9 +154,7 @@ namespace lux2
     {
         alignas(64) float uArr[PACKET_WIDTH], vArr[PACKET_WIDTH];
         alignas(64) float wArr[PACKET_WIDTH];
-        enoki::store_unaligned(uArr, dg.uv_u);
-        enoki::store_unaligned(vArr, dg.uv_v);
-        enoki::store_unaligned(wArr, dg.footprint);
+        MapUV(dg, uArr, vArr, wArr);
 
         alignas(64) float out[PACKET_WIDTH];
         for (size_t i = 0; i < PACKET_WIDTH; ++i)
@@ -167,7 +187,7 @@ namespace lux2
 
         auto mipmap = GetCachedMIPMap(
             TexInfo{p.filterType, p.filename, p.discardmm, p.maxAniso, p.wrapMode});
-        return std::make_shared<ImageFloatTexture>(mipmap, p.gain, p.gamma, ch);
+        return std::make_shared<ImageFloatTexture>(mipmap, p.gain, p.gamma, ch, p.uvt);
     }
 
     // =========================================================================
@@ -179,9 +199,7 @@ namespace lux2
     {
         alignas(64) float uArr[PACKET_WIDTH], vArr[PACKET_WIDTH];
         alignas(64) float wArr[PACKET_WIDTH];
-        enoki::store_unaligned(uArr, dg.uv_u);
-        enoki::store_unaligned(vArr, dg.uv_v);
-        enoki::store_unaligned(wArr, dg.footprint);
+        MapUV(dg, uArr, vArr, wArr);
 
         // Extract shading frame components per lane.
         alignas(64) float dsx[PACKET_WIDTH], dsy[PACKET_WIDTH], dsz[PACKET_WIDTH];
@@ -253,7 +271,7 @@ namespace lux2
         ImageParams p = ParseImageParams(ctx);
         auto mipmap = GetCachedMIPMap(
             TexInfo{p.filterType, p.filename, p.discardmm, p.maxAniso, p.wrapMode});
-        return std::make_shared<NormalMapTexture>(mipmap, p.gain, p.gamma);
+        return std::make_shared<NormalMapTexture>(mipmap, p.gain, p.gamma, p.uvt);
     }
 
     // =========================================================================

@@ -99,6 +99,24 @@ namespace lux2
                              MaskP receiverHasNormal = MaskP(true),
                              MaskP active = MaskP(true)) const = 0;
 
+        // Solid-angle density of an escape/BSDF-sampled direction wi toward
+        // this infinite light, seen from p with shading normal n. Pdf_L cannot
+        // express a direction-dependent env density (the escape MIS call has no
+        // light position), so infinite lights override this. Default 0 for
+        // non-env lights.
+        //
+        // WARNING: `active` MUST be the final parameter (lane activity mask).
+        virtual FloatP Pdf_Escape(const Point3fP &p, const Normal3fP &n,
+                                  const Vector3fP &wi, MaskP recvHasN,
+                                  MaskP active) const
+        {
+            (void)p;
+            (void)n;
+            (void)wi;
+            (void)recvHasN;
+            return enoki::select(active, FloatP(0.f), FloatP(0.f));
+        }
+
         // A representative world-space emission point.
         virtual bool OriginPoint(Point3f * /*out*/) const { return false; }
 

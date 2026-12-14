@@ -95,7 +95,7 @@ int main() {
     // ---- 3. unknown non-area light plugin is skipped gracefully ---------
     {
         SceneDescription desc;
-        LightDesc ld; ld.name = "infinite"; ld.toWorld = Transform();
+        LightDesc ld; ld.name = "nosuchlight"; ld.toWorld = Transform();
         desc.lights.push_back(ld);
 
         Scene scene;

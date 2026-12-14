@@ -23,6 +23,7 @@
 
 #include "core/error.h"
 #include "core/imageio/exrio.h"
+#include "core/imageio/hdrio.h"
 #include "core/imageio/jpegio.h"
 #include "core/imageio/pngio.h"
 #include "core/imageio/tiffio.h"
@@ -80,6 +81,8 @@ namespace lux2
             return ReadJpegImage(name, out);
         if (ext == "tif" || ext == "tiff")
             return ReadTiffImage(name, out);
+        if (ext == "hdr" || ext == "rgbe")
+            return ReadHdrImage(name, out);
 
         LOG(LUX_ERROR, LUX_BADFILE)
             << "Unsupported image extension '" << ext << "' for '" << name << "'";

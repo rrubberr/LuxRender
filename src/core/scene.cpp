@@ -27,12 +27,14 @@
 #include "core/bsdf_type.h"
 #include "core/texture.h"
 #include "lights/area.h"
+#include "lights/infinite.h"
 #include "materials/matte.h"
 #include "materials/null.h"
 #include "textures/constant.h"
 #include "media/homogeneous.h"
 #include "media/regionset.h"
 
+#include <cmath>
 #include <functional>
 #include <map>
 #include <set>
@@ -615,6 +617,20 @@ namespace lux2
                 m_groupLights[g].push_back(l.get());
                 m_groupInf[g].push_back(l->IsInfinite() ? 1.f : 0.f);
             }
+        }
+
+        // Inject the world bounding-sphere radius into infinite lights so
+        // Power()'s env-sphere area term is correct (legacy derives R from
+        // Scene::WorldBound().BoundingSphere()).
+        if (m_worldBound.IsValid())
+        {
+            const Vector3f diag = m_worldBound.Diagonal();
+            const float worldRadius =
+                0.5f * std::sqrt(enoki::dot(diag, diag));
+            for (const auto &l : m_lights)
+                if (l->IsInfinite())
+                    if (auto *env = dynamic_cast<InfiniteLight *>(l.get()))
+                        env->SetWorldRadius(worldRadius);
         }
 
         // Sampler/filter/camera.

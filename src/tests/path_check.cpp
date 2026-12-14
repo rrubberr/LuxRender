@@ -13,9 +13,9 @@
 
 // Stage 2: statistical validation of the per-packet path walk. Builds small
 // scenes programmatically and checks a luminance-probe film's accumulated
-// luminance against analytic expectations: black scene, and a direct emitter
-// (maxdepth=0). Environment cases were dropped along with InfiniteLight.
-// Also checks termination and finiteness.
+// luminance against analytic expectations: black scene, a direct emitter
+// (maxdepth=0), and a uniform environment escape (InfiniteLight). Also checks
+// termination and finiteness.
 
 #include "core/color/color.h"
 #include "core/dynload.h"
@@ -93,7 +93,9 @@ public:
         float lumArr[PACKET_WIDTH];
         uint32_t actArr[PACKET_WIDTH];
         enoki::store_unaligned(lumArr, lum);
-        enoki::store_unaligned(actArr, active);
+        // A raw KMask store writes only 2 bytes on AVX-512; expand to uint32.
+        enoki::store_unaligned(actArr,
+                               enoki::select(active, UInt32P(1u), UInt32P(0u)));
 
         for (size_t i = 0; i < PACKET_WIDTH; ++i) {
             if (actArr[i] != 0u && enoki::isfinite(lumArr[i])) {
@@ -276,6 +278,51 @@ std::unique_ptr<Scene> MakeTwoGroupScene(double leA, double leB, int spp,
     return scene;
 }
 
+// A matte sphere (albedo `kd`) filling the frame, lit only by a uniform
+// InfiniteLight of radiance `le`. No area light, so with NEE off the only
+// contribution is escape-to-environment after a surface bounce. Used to check
+// that the env escape path is wired and gated by includeenvironment.
+std::unique_ptr<Scene> MakeEnvScene(double le, float kd, int spp) {
+    SceneDescription d;
+    const int xr = 16, yr = 16;
+    d.filmParams.AddInt("xresolution", &xr, 1);
+    d.filmParams.AddInt("yresolution", &yr, 1);
+    d.samplerParams.AddInt("pixelsamples", &spp, 1);
+
+    d.cameraName = "perspective";
+    d.cameraTransform =
+        Transform::look_at(Point3f(0.f, 0.f, 4.f), Point3f(0.f, 0.f, 0.f),
+                           Vector3f(0.f, 1.f, 0.f));
+
+    ParamSet matte;
+    const std::string mt = "matte";
+    matte.AddString("type", &mt, 1);
+    const RGBColor kdRGB(kd, kd, kd);
+    matte.AddRGBColor("Kd", &kdRGB, 1);
+    d.namedMaterials["m"] = matte;
+
+    ShapeDesc sd;
+    sd.name = "sphere";
+    sd.toWorld = Transform();
+    float r = 3.f; // large enough to fill the frame
+    sd.params.AddFloat("radius", &r, 1);
+    sd.material.isNamed = true;
+    sd.material.namedRef = "m";
+    d.shapes.push_back(sd);
+
+    // Uniform environment: constant tint L == le, no map.
+    LightDesc ld;
+    ld.name = "infinite";
+    ld.toWorld = Transform();
+    const RGBColor leRGB = RGBColor(Float(le), Float(le), Float(le));
+    ld.params.AddRGBColor("L", &leRGB, 1);
+    d.lights.push_back(ld);
+
+    auto scene = std::make_unique<Scene>();
+    scene->Commit(d);
+    return scene;
+}
+
 std::shared_ptr<SurfaceIntegrator> MakeIntegrator(int maxdepth, bool nee,
                                                   bool includeEnv) {
     auto &siReg = DynamicLoader::registeredSurfaceIntegrators();
@@ -353,9 +400,25 @@ int main() {
                  Close(mean2, expected2, 0.15));
     }
 
-    // ---- 4. environment cases: DROPPED --------------------------------
-    // The uniform-environment NEE and enclosed-shell cases required
-    // InfiniteLight, which is out of the tree pending its return.
+    // ---- 4. uniform environment escape (InfiniteLight) -----------------
+    // A matte sphere lit only by a uniform env, NEE off: escape rays after a
+    // surface bounce carry the env radiance, so the frame is non-black. The
+    // exact level depends on the hemisphere integral and albedo, so instead of
+    // an absolute value we check that doubling the env radiance doubles the
+    // accumulated luminance (same geometry/sampler -> deterministic ratio).
+    {
+        auto integ = MakeIntegrator(4, /*nee=*/false, /*includeEnv=*/true);
+
+        auto scene1 = MakeEnvScene(1.0, 0.5f, 256);
+        const double mean1 = RunPass(*integ, *scene1);
+        Check(std::isfinite(mean1), "env escape: finite");
+        CheckNum("env escape: non-black", mean1, 0.0, mean1 > 1e-4);
+
+        auto scene2 = MakeEnvScene(2.0, 0.5f, 256);
+        const double mean2 = RunPass(*integ, *scene2);
+        CheckNum("env escape: Le=2 doubles the luminance", mean2 / mean1, 2.0,
+                 Close(mean2 / mean1, 2.0, 0.05));
+    }
 
     // ---- 5. furnace: DEFERRED ------------------------------------------
     // A closed emissive cavity with albedo 1 has no equilibrium: L diverges

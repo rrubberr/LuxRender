@@ -16,8 +16,10 @@
 
 #include "core/color/colorsystem.h"
 #include "core/imageio/exrio.h"
+#include "core/imageio/hdrio.h"
 #include "core/imageio/jpegio.h"
 #include "core/imageio/pngio.h"
+#include "core/imageio/readimage.h"
 #include "core/imageio/tiffio.h"
 
 #include <algorithm>
@@ -579,6 +581,119 @@ namespace
         }
     }
 
+    // ---------------------------------------------------------------------------
+    // HDR (Radiance RGBE)
+    // ---------------------------------------------------------------------------
+
+    // RGBE quantizes each component to ~8 bits against a shared per-pixel
+    // exponent, so round-trips are close but not exact. Relative tolerance
+    // covers the worst-case quantization step (~1/128 of the pixel max).
+    void CheckHdrRoundTrip(int w, int h, const char *what)
+    {
+        std::vector<RGBColor> pixels(size_t(w) * h);
+        for (int i = 0; i < w * h; ++i)
+        {
+            const float t = float(i) / float(w * h - 1);
+            // Include values above 1.0 to exercise the exponent byte.
+            pixels[i] = RGBColor(4.f * t, 2.f * t, 0.5f * t);
+        }
+        Check(WriteHdrImage("rt.hdr", pixels, w, h, w, h, 0, 0), what);
+
+        ImageData img;
+        Check(ReadHdrImage("rt.hdr", &img) && img.Width() == w &&
+                  img.Height() == h && img.Channels() == 3 &&
+                  img.Type() == ImageData::FLOAT_TYPE,
+              "HDR read back (3 channels, float)");
+        if (img.Width() == w && img.Height() == h && img.Channels() == 3)
+        {
+            bool px = true;
+            for (int y = 0; y < h && px; ++y)
+                for (int x = 0; x < w && px; ++x)
+                {
+                    const RGBColor &want = pixels[y * w + x];
+                    px = px && RelClose(img.GetFloat(x, y, 0), want[0], 0.02f) &&
+                         RelClose(img.GetFloat(x, y, 1), want[1], 0.02f) &&
+                         RelClose(img.GetFloat(x, y, 2), want[2], 0.02f);
+                }
+            Check(px, "HDR pixel round-trip within RGBE tolerance");
+        }
+        std::remove("rt.hdr");
+    }
+
+    void CheckHdrFlatAndRle()
+    {
+        // Width < 8 forces the flat (non-RLE) path; width >= 8 uses RLE.
+        CheckHdrRoundTrip(7, 5, "HDR write flat path (width < 8)");
+        CheckHdrRoundTrip(16, 5, "HDR write RLE path (width >= 8)");
+    }
+
+    void CheckHdrUniformRuns()
+    {
+        // A constant image produces long runs in every channel plane.
+        const int w = 64, h = 3;
+        std::vector<RGBColor> pixels(size_t(w) * h, RGBColor(0.5f, 0.25f, 2.f));
+        Check(WriteHdrImage("runs.hdr", pixels, w, h, w, h, 0, 0),
+              "HDR write uniform image");
+        ImageData img;
+        Check(ReadHdrImage("runs.hdr", &img) && img.Width() == w &&
+                  img.Height() == h,
+              "HDR read uniform image");
+        if (img.Width() == w && img.Height() == h)
+        {
+            bool px = true;
+            for (int i = 0; i < w * h && px; ++i)
+                px = RelClose(img.GetFloat(i % w, i / w, 0), 0.5f, 0.02f) &&
+                     RelClose(img.GetFloat(i % w, i / w, 1), 0.25f, 0.02f) &&
+                     RelClose(img.GetFloat(i % w, i / w, 2), 2.f, 0.02f);
+            Check(px, "HDR uniform run-length round-trip");
+        }
+        std::remove("runs.hdr");
+    }
+
+    void CheckHdrCrop()
+    {
+        const int W = 10, H = 8;
+        const int cw = 4, ch = 3, x0 = 3, y0 = 2;
+        std::vector<RGBColor> pixels(size_t(cw) * ch, RGBColor(1.f, 0.5f, 0.25f));
+        Check(WriteHdrImage("crop.hdr", pixels, cw, ch, W, H, x0, y0),
+              "HDR cropped write");
+        ImageData img;
+        Check(ReadHdrImage("crop.hdr", &img) && img.Width() == W &&
+                  img.Height() == H,
+              "HDR crop preserves full canvas size");
+        if (img.Width() == W && img.Height() == H)
+        {
+            bool inside = true, outside = true;
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x)
+                {
+                    const bool inCrop = x >= x0 && x < x0 + cw &&
+                                        y >= y0 && y < y0 + ch;
+                    const float v = img.GetFloat(x, y, 0);
+                    if (inCrop)
+                        inside = inside && RelClose(v, 1.f, 0.02f);
+                    else
+                        outside = outside && v == 0.f;
+                }
+            Check(inside, "HDR crop band contains the written pixels");
+            Check(outside, "HDR zero band outside the crop");
+        }
+        std::remove("crop.hdr");
+    }
+
+    void CheckHdrDispatch()
+    {
+        const int w = 12, h = 4;
+        std::vector<RGBColor> pixels(size_t(w) * h, RGBColor(0.75f));
+        Check(WriteHdrImage("dispatch.hdr", pixels, w, h, w, h, 0, 0),
+              "HDR write for dispatch test");
+        ImageData img;
+        Check(ReadImageByExtension("dispatch.hdr", &img) &&
+                  img.Channels() == 3,
+              "ReadImageByExtension dispatches .hdr");
+        std::remove("dispatch.hdr");
+    }
+
     void CheckErrorPaths()
     {
         ImageData img;
@@ -590,6 +705,8 @@ namespace
               "JPEG read missing file returns false");
         Check(!ReadTiffImage("no_such_file.tif", &img),
               "TIFF read missing file returns false");
+        Check(!ReadHdrImage("no_such_file.hdr", &img),
+              "HDR read missing file returns false");
 
         // Corrupt files: wrong magic bytes.
         {
@@ -605,6 +722,9 @@ namespace
             f = fopen("corrupt.tif", "wb");
             fputs("not a tiff at all", f);
             fclose(f);
+            f = fopen("corrupt.hdr", "wb");
+            fputs("not an hdr at all", f);
+            fclose(f);
         }
         Check(!ReadOpenEXRImage("corrupt.exr", &img),
               "EXR read corrupt file returns false without crashing");
@@ -614,11 +734,24 @@ namespace
               "JPEG read corrupt file returns false without crashing");
         Check(!ReadTiffImage("corrupt.tif", &img),
               "TIFF read corrupt file returns false without crashing");
+        Check(!ReadHdrImage("corrupt.hdr", &img),
+              "HDR read corrupt file returns false without crashing");
+
+        // Valid magic but no FORMAT specifier.
+        {
+            FILE *f = fopen("noformat.hdr", "wb");
+            fputs("#?RADIANCE\nGAMMA=1.0\n\n-Y 4 +X 4\n", f);
+            fclose(f);
+        }
+        Check(!ReadHdrImage("noformat.hdr", &img),
+              "HDR read without FORMAT specifier fails");
+        std::remove("noformat.hdr");
 
         std::remove("corrupt.exr");
         std::remove("corrupt.png");
         std::remove("corrupt.jpg");
         std::remove("corrupt.tif");
+        std::remove("corrupt.hdr");
     }
 
     // Multi-channel named-plane writer + general reader helpers.
@@ -704,6 +837,10 @@ namespace
         std::remove("y.tif");
         std::remove("ya.tif");
         std::remove("crop.tif");
+        std::remove("rt.hdr");
+        std::remove("runs.hdr");
+        std::remove("crop.hdr");
+        std::remove("dispatch.hdr");
     }
 
 } // namespace
@@ -725,6 +862,10 @@ int main()
     CheckJpegCrop();
     CheckTiffRoundTrip();
     CheckTiffCrop();
+    CheckHdrFlatAndRle();
+    CheckHdrUniformRuns();
+    CheckHdrCrop();
+    CheckHdrDispatch();
     CheckErrorPaths();
 
     Cleanup();

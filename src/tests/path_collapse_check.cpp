@@ -76,7 +76,9 @@ class LuminanceProbe : public Film
         float lumArr[PACKET_WIDTH];
         uint32_t actArr[PACKET_WIDTH];
         enoki::store_unaligned(lumArr, lum);
-        enoki::store_unaligned(actArr, active);
+        // A raw KMask store writes only 2 bytes on AVX-512; expand to uint32.
+        enoki::store_unaligned(actArr,
+                               enoki::select(active, UInt32P(1u), UInt32P(0u)));
         for (size_t i = 0; i < PACKET_WIDTH; ++i)
             if (actArr[i] != 0u && enoki::isfinite(lumArr[i]))
             {

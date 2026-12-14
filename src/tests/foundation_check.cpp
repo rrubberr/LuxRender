@@ -111,8 +111,8 @@ void CheckRecorder(const std::string &plyPath) {
 	ctx.Shape("sphere", FloatParam("radius", 0.1f));
 	ctx.AttributeEnd();
 
-	// A non-area light source. "infinite" is out of the tree; Commit must
-	// skip the unregistered plugin without derailing the rest.
+	// A non-area light source. "infinite" is registered in-tree; Commit must
+	// instantiate it alongside the area light.
 	{
 		const float power = 50.f;
 		ParamSet env;
@@ -151,6 +151,15 @@ void CheckRecorder(const std::string &plyPath) {
 	Check(scene.GetSummary().areaLightShapeCount == 1, "summary area-light count");
 	Check(scene.GetSummary().lightCount == 1, "summary light count");
 	Check(scene.GetSummary().namedMaterialCount == 1, "summary named-material count");
+
+	// The "infinite" plugin is registered in-tree: Commit instantiates it
+	// alongside the area light (2 lights total, one of them infinite).
+	Check(scene.GetLights().size() == 2, "both lights instantiated at Commit");
+	int infCount = 0;
+	for (const auto &l : scene.GetLights())
+		if (l->IsInfinite())
+			++infCount;
+	Check(infCount == 1, "exactly one infinite light instantiated");
 }
 
 // Verify the state machine rejects out-of-order statements.
@@ -559,7 +568,7 @@ void CheckLightGroups(const std::string &plyPath) {
 
 	// A light before any LightGroup statement: resolves to a lazily created
 	// "default" at index 0 (legacy first-use ordering). Uses an area light so
-	// it also instantiates at Commit ("infinite" is not registered in-tree).
+	// it also instantiates at Commit.
 	ctx.AttributeBegin();
 	{
 		const RGBColor L(1.f, 1.f, 1.f);
