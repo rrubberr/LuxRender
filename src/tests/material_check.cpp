@@ -32,9 +32,12 @@
 #include "materials/glass.h"
 #include "materials/carpaint.h"
 #include "materials/cloth.h"
+#include "materials/scatter.h"
+#include "core/phase.h"
 #include "textures/constant.h"
 #include "textures/fresnelcolor.h"
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <memory>
@@ -742,11 +745,244 @@ void CheckClothMaskReject() {
     Check(pdfEvalZero, "cloth Pdf() is zero without a reflection type");
 }
 
+// -----------------------------------------------------------------------
+// D.6 scatter (full-sphere Schlick phase on a surface).
+//
+// Legacy SchlickScatter derives from BSDF directly: no side test, no ng
+// Jacobian, no hemisphere gate, mode-independent. The folded SampleF
+// multiplier equals R exactly and Eval.f is the raw phase value.
+// -----------------------------------------------------------------------
+std::shared_ptr<ScatterMaterial> MakeScatter(float g) {
+    auto kd = std::make_shared<ConstantColorTexture>(
+        RGBColorP(FloatP(0.8f), FloatP(0.8f), FloatP(0.8f)));
+    auto gg = std::make_shared<ConstantFloatTexture>(FloatP(g));
+    return std::make_shared<ScatterMaterial>(kd, gg);
+}
+
+// A deterministic pseudo-random scalar in [0,1) so the checks are stable.
+// 64-bit LCG: a float-state LCG loses precision and correlates samples.
+float Lcg(uint64_t &state) {
+    state = state * 6364136223846793005ULL + 1442695040888963407ULL;
+    return float((state >> 11) * (1.0 / 9007199254740992.0));
+}
+
+// Kd evaluated as a spectrum at the test SW; the constant RGB is not exactly
+// 0.8 after spectral conversion, so compare against this rather than 0.8f.
+SWCSpectrumP ScatterKd(const DifferentialGeometryP &dg,
+                       const SpectrumWavelengthsP &sw) {
+    ConstantColorTexture kd(
+        RGBColorP(FloatP(0.8f), FloatP(0.8f), FloatP(0.8f)));
+    return kd.Evaluate(dg, sw, MaskP(true));
+}
+
+void CheckScatterFlags() {
+    auto m = MakeScatter(0.f);
+    const uint32_t expected = uint32_t(BSDFType::DiffuseReflection) |
+                              uint32_t(BSDFType::FrontSide) |
+                              uint32_t(BSDFType::BackSide);
+    Check(m->flags() == expected,
+          "scatter flags == DiffuseReflection | Front | Back");
+}
+
+void CheckScatterSample() {
+    auto m = MakeScatter(0.f);
+    const DifferentialGeometryP dg = MakeDG();
+    const SpectrumWavelengthsP sw = MakeSW();
+    const Vector3fP wo = MakeWoRefl();
+
+    BSDFSampleP s;
+    m->SampleF(sw, wo, dg, FloatP(0.37f), FloatP(0.61f), FloatP(0.5f), &s,
+               TransportMode::Radiance, uint32_t(BSDFType::All), MaskP(true));
+
+    bool pdfOk = true, fFinite = true, typeOk = true, specOk = true;
+    for (size_t i = 0; i < PACKET_WIDTH; ++i) {
+        if (!(lane(s.pdf, i) > 0.f)) pdfOk = false;
+        float x = lane(s.f, i);
+        if (!(x >= 0.f) || !(x < 1e30f)) fFinite = false;
+        if (lane(s.sampledType, i) != uint32_t(BSDFType::DiffuseReflection))
+            typeOk = false;
+        if (lane(s.specular, i)) specOk = false;
+    }
+    Check(pdfOk, "scatter SampleF pdf > 0 on every lane");
+    Check(fFinite, "scatter SampleF f finite and non-negative");
+    Check(typeOk, "scatter SampleF sampledType == DiffuseReflection");
+    Check(specOk, "scatter SampleF specular == false");
+}
+
+// Folded f must equal Kd exactly (phase/pdf cancel), for any g.
+void CheckScatterFoldedF() {
+    bool allOk = true;
+    for (float g : {-0.8f, 0.f, 0.8f}) {
+        auto m = MakeScatter(g);
+        const DifferentialGeometryP dg = MakeDG();
+        const SpectrumWavelengthsP sw = MakeSW();
+        const Vector3fP wo = MakeWoRefl();
+        BSDFSampleP s;
+        m->SampleF(sw, wo, dg, FloatP(0.21f), FloatP(0.77f), FloatP(0.5f), &s,
+                   TransportMode::Radiance, uint32_t(BSDFType::All),
+                   MaskP(true));
+        const SWCSpectrumP kd = ScatterKd(dg, sw);
+        for (size_t i = 0; i < PACKET_WIDTH; ++i) {
+            if (std::fabs(lane(s.f, i) - lane(kd, i)) > 1e-4f) allOk = false;
+        }
+    }
+    Check(allOk, "scatter folded f == Kd for g in {-0.8,0,0.8}");
+}
+
+// Full-sphere: over many samples some directions land on both hemispheres
+// (unlike a hemisphere-restricted diffuse lobe).
+void CheckScatterFullSphere() {
+    auto m = MakeScatter(0.f);
+    const DifferentialGeometryP dg = MakeDG();
+    const SpectrumWavelengthsP sw = MakeSW();
+    const Vector3fP wo = MakeWoRefl();
+
+    bool sawFront = false, sawBack = false;
+    uint64_t state = 12345ULL;
+    for (int n = 0; n < 64; ++n) {
+        FloatP u0(FloatP(0.f)), u1(FloatP(0.f));
+        for (size_t i = 0; i < PACKET_WIDTH; ++i) {
+            u0[i] = Lcg(state);
+            u1[i] = Lcg(state);
+        }
+        BSDFSampleP s;
+        m->SampleF(sw, wo, dg, u0, u1, FloatP(0.f), &s,
+                   TransportMode::Radiance, uint32_t(BSDFType::All),
+                   MaskP(true));
+        for (size_t i = 0; i < PACKET_WIDTH; ++i) {
+            // n == +Z; dot(wi, n) is the z component.
+            float dn = lane(s.wi, 2)[i];
+            if (dn > 0.f) sawFront = true;
+            if (dn < 0.f) sawBack = true;
+        }
+    }
+    Check(sawFront && sawBack,
+          "scatter samples land on both hemispheres (full sphere)");
+}
+
+// Pdf symmetry and analytic form: (1-k^2)/((1+k*Dot)^2*4pi), k=g(1.55-0.55g^2).
+void CheckScatterPdf() {
+    auto m = MakeScatter(0.6f);
+    const DifferentialGeometryP dg = MakeDG();
+    const SpectrumWavelengthsP sw = MakeSW();
+    const Vector3fP wo = MakeWoRefl();
+    const Vector3fP wi(FloatP(-0.4f), FloatP(0.5f), FloatP(-0.7f));
+
+    const FloatP p1 = m->Pdf(sw, wi, wo, dg, uint32_t(BSDFType::All),
+                             TransportMode::Radiance, MaskP(true));
+    const FloatP p2 = m->Pdf(sw, wo, wi, dg, uint32_t(BSDFType::All),
+                             TransportMode::Radiance, MaskP(true));
+    bool symOk = true;
+    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        if (std::fabs(lane(p1, i) - lane(p2, i)) > 1e-6f) symOk = false;
+    Check(symOk, "scatter Pdf symmetric in (wo, wi)");
+
+    const float g = 0.6f;
+    const float k = g * (1.55f - 0.55f * g * g);
+    // Dot(wo, wi) is the same for all lanes (constant vectors).
+    float dotv = 0.f;
+    for (int c = 0; c < 3; ++c)
+        dotv += lane(wo, c)[0] * lane(wi, c)[0];
+    const float compcost = 1.f + k * dotv;
+    const float ref = (1.f - k * k) / (compcost * compcost * 4.f * float(PI));
+    bool analyticOk = true;
+    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        if (std::fabs(lane(p1, i) - ref) > 1e-5f) analyticOk = false;
+    Check(analyticOk, "scatter Pdf matches analytic Schlick form");
+}
+
+// Eval.f == Kd * phase and is mode-independent (Radiance == Importance).
+void CheckScatterEval() {
+    auto m = MakeScatter(0.6f);
+    const DifferentialGeometryP dg = MakeDG();
+    const SpectrumWavelengthsP sw = MakeSW();
+    const Vector3fP wo = MakeWoRefl();
+    const Vector3fP wi(FloatP(-0.4f), FloatP(0.5f), FloatP(-0.7f));
+
+    BSDFEvalP eR, eI;
+    m->Eval(sw, wi, wo, dg, TransportMode::Radiance, &eR,
+            uint32_t(BSDFType::All), MaskP(true));
+    m->Eval(sw, wi, wo, dg, TransportMode::Importance, &eI,
+            uint32_t(BSDFType::All), MaskP(true));
+
+    const SWCSpectrumP kd = ScatterKd(dg, sw);
+    bool modeOk = true, fOk = true;
+    for (size_t i = 0; i < PACKET_WIDTH; ++i) {
+        if (std::fabs(lane(eR.f, i) - lane(eI.f, i)) > 1e-6f) modeOk = false;
+        // f == Kd * Pdf.
+        float expected = lane(kd, i) * lane(eR.pdf, i);
+        if (std::fabs(lane(eR.f, i) - expected) > 1e-5f) fOk = false;
+    }
+    Check(modeOk, "scatter Eval.f mode-independent (Radiance == Importance)");
+    Check(fOk, "scatter Eval.f == Kd * phase pdf");
+}
+
+// Normalization: the phase depends only on c = Dot(wo, wi), so
+//   int_sphere phase dw = 2*pi * int_{-1}^{1} phase(c) dc.
+// Integrate deterministically (midpoint over c) to avoid Monte-Carlo variance
+// on the forward-peaked lobe; the result must be 1 for every g.
+void CheckScatterNormalization() {
+    const DifferentialGeometryP dg = MakeDG();
+    const SpectrumWavelengthsP sw = MakeSW();
+    const Vector3fP wo = MakeWoRefl();
+    // A fixed unit vector orthogonal to wo so Dot(wo, wi) == c exactly.
+    const auto basis = coordinate_system(wo);
+    const Vector3fP perp = basis.first;
+
+    constexpr int kSteps = 4096;
+    const double dc = 2.0 / kSteps;
+    bool allOk = true;
+    for (float g : {-0.8f, 0.f, 0.8f}) {
+        auto m = MakeScatter(g);
+        double acc = 0.0;
+        for (int n = 0; n < kSteps; n += int(PACKET_WIDTH)) {
+            FloatP c(FloatP(0.f));
+            for (size_t i = 0; i < PACKET_WIDTH; ++i)
+                c[i] = float(-1.0 + (n + double(i) + 0.5) * dc);
+            const FloatP s = enoki::sqrt(enoki::max(FloatP(1.f) - c * c,
+                                                    FloatP(0.f)));
+            const Vector3fP wi = c * wo + s * perp;
+            const FloatP p = m->Pdf(sw, wi, wo, dg, uint32_t(BSDFType::All),
+                                    TransportMode::Radiance, MaskP(true));
+            for (size_t i = 0; i < PACKET_WIDTH; ++i)
+                acc += double(lane(p, i)) * dc;
+        }
+        const double integral = acc * 2.0 * PI;
+        if (std::fabs(integral - 1.0) > 1e-3) allOk = false;
+    }
+    Check(allOk, "scatter phase integrates to 1 over the sphere");
+}
+
+void CheckScatterMaskReject() {
+    auto m = MakeScatter(0.f);
+    const DifferentialGeometryP dg = MakeDG();
+    const SpectrumWavelengthsP sw = MakeSW();
+    const Vector3fP wo = MakeWoRefl();
+    const uint32_t noDiffuse = ~uint32_t(BSDFType::DiffuseReflection);
+
+    BSDFSampleP s;
+    m->SampleF(sw, wo, dg, FloatP(0.37f), FloatP(0.61f), FloatP(0.5f), &s,
+               TransportMode::Radiance, noDiffuse, MaskP(true));
+    BSDFEvalP ev;
+    m->Eval(sw, wo, wo, dg, TransportMode::Radiance, &ev, noDiffuse,
+            MaskP(true));
+
+    bool pdfZero = true, fZero = true, evalZero = true;
+    for (size_t i = 0; i < PACKET_WIDTH; ++i) {
+        if (!(lane(s.pdf, i) == 0.f)) pdfZero = false;
+        if (!(lane(s.f, i) == 0.f)) fZero = false;
+        if (!(lane(ev.f, i) == 0.f)) evalZero = false;
+    }
+    Check(pdfZero && fZero,
+          "scatter SampleF: mask without DiffuseReflection -> pdf/f 0");
+    Check(evalZero, "scatter Eval: mask without DiffuseReflection -> f 0");
+}
+
 } // namespace
 
 int main() {
     std::cout << "lux2 material check (D.1 matte, D.2 metal2, D.3 glass, "
-                 "D.4 carpaint, D.5 cloth)\n";
+                 "D.4 carpaint, D.5 cloth, D.6 scatter)\n";
     CheckFlags();
     CheckSample();
     CheckPdf();
@@ -770,6 +1006,14 @@ int main() {
     CheckClothSample();
     CheckClothConsistency();
     CheckClothMaskReject();
+    CheckScatterFlags();
+    CheckScatterSample();
+    CheckScatterFoldedF();
+    CheckScatterFullSphere();
+    CheckScatterPdf();
+    CheckScatterEval();
+    CheckScatterNormalization();
+    CheckScatterMaskReject();
 
     if (g_failures == 0) {
         std::cout << "ALL MATERIAL CHECKS PASSED\n";
