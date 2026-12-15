@@ -81,6 +81,8 @@ namespace lux2
         std::vector<std::int32_t> areaGroup;
         std::vector<float> areaById;
         std::vector<float> areaByIdx;
+        // Origin kind per lightPtrs index.
+        std::vector<float> originKindByIdx;
 
         // Sampling tables for the active group.
         const LightsSamplingStrategy *lsD = nullptr;

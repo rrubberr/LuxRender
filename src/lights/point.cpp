@@ -22,6 +22,7 @@
 #include "lights/point.h"
 
 #include "core/error.h"
+#include "core/math/geometry.h"
 #include "core/math/math.h"
 #include "core/paramset.h"
 #include "core/register.h"
@@ -101,22 +102,78 @@ namespace lux2
 
         DifferentialGeometryP d;
         d.p = lp;
-        d.n = Normal3fP(FloatP(0.f));
-        d.ng = Normal3fP(FloatP(0.f));
+        // Arbitrary axis.
+        d.n = Normal3fP(FloatP(0.f), FloatP(0.f), FloatP(1.f));
+        d.ng = d.n;
         d.entering = MaskP(false);
         d.uv_u = FloatP(0.f);
         d.uv_v = FloatP(0.f);
         *dg = d;
 
-        // No emission BSDF!
-        enoki::masked(*bsdf, active) = BSDFPtr(nullptr);
-        enoki::masked(*pdfArea, active) = FloatP(0.f);
+        // pdfArea is the Dirac positional coefficient.
+        enoki::masked(*bsdf, active) = BSDFPtr(&g_emit);
+        enoki::masked(*pdfArea, active) = FloatP(1.f);
 
         // Radiant intensity spectrum is base color * gain.
         const SWCSpectrumP base = m_L->Evaluate(DifferentialGeometryP(), sw,
                                                 active);
         enoki::masked(*LeOut, active) = base * FloatP(m_gain);
         return active;
+    }
+
+    // PointEmissionBSDF
+
+    const PointLight::PointEmissionBSDF PointLight::g_emit;
+
+    void PointLight::PointEmissionBSDF::SampleF(
+        const SpectrumWavelengthsP &sw, const Vector3fP &,
+        const DifferentialGeometryP &dg, const FloatP &u0, const FloatP &u1,
+        const FloatP &, BSDFSampleP *s, TransportMode mode, uint32_t typeMask,
+        MaskP active) const
+    {
+        (void)sw;
+        const MaskP ok =
+            active && (mode == TransportMode::Importance) &&
+            ((typeMask & uint32_t(BSDFType::DiffuseReflection)) != 0u);
+        // Uniform over the sphere.
+        const FloatP cosT = FloatP(2.f) * u1 - FloatP(1.f);
+        const FloatP sinT = sqrt(max(FloatP(0.f), FloatP(1.f) - cosT * cosT));
+        const FloatP phi = FloatP(2.f * PI) * u0;
+        const Vector3fP nn(dg.n.x(), dg.n.y(), dg.n.z());
+        const auto basis = coordinate_system(nn);
+        const Vector3fP wi =
+            fmadd(basis.first, sinT * cos(phi),
+                  fmadd(basis.second, sinT * sin(phi), nn * cosT));
+        enoki::masked(s->wi, ok) = wi;
+        enoki::masked(s->f, ok) = SWCSpectrumP(1.f);
+        enoki::masked(s->pdf, ok) = FloatP(INV_FOURPI);
+        enoki::masked(s->eta, ok) = FloatP(1.f);
+        enoki::masked(s->sampledType, ok) =
+            UInt32P(uint32_t(BSDFType::DiffuseReflection));
+        enoki::masked(s->specular, ok) = MaskP(false);
+    }
+
+    FloatP PointLight::PointEmissionBSDF::Pdf(
+        const SpectrumWavelengthsP &sw, const Vector3fP &, const Vector3fP &,
+        const DifferentialGeometryP &, uint32_t, TransportMode,
+        MaskP active) const
+    {
+        (void)sw;
+        return select(active, FloatP(INV_FOURPI), FloatP(0.f));
+    }
+
+    void PointLight::PointEmissionBSDF::Eval(
+        const SpectrumWavelengthsP &sw, const Vector3fP &, const Vector3fP &,
+        const DifferentialGeometryP &, TransportMode mode, BSDFEvalP *out,
+        uint32_t typeMask, MaskP active) const
+    {
+        (void)mode;
+        enoki::masked(out->f, active) = SWCSpectrumP(1.f);
+        const FloatP p = Pdf(sw, Vector3fP(0.f), Vector3fP(0.f),
+                             DifferentialGeometryP(), typeMask,
+                             TransportMode::Importance, active);
+        enoki::masked(out->pdf, active) = p;
+        enoki::masked(out->pdfRev, active) = p;
     }
 
     float PointLight::Power() const

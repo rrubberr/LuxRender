@@ -310,7 +310,7 @@ namespace lux2
                                    UInt32P(2u);
                     },
                     NeeOneDims{dims.sel, dims.pos, dims.comp},
-                    [&](const auto &light, const UInt32P &,
+                    [&](const auto &light, const UInt32P &lightIdx,
                         const UInt32P &shadowKey, const FloatP &infF,
                         const FloatP &pSel, const Point2fP &u2,
                         const FloatP &uc, const MaskP &la) {
@@ -327,9 +327,14 @@ namespace lux2
                             });
                         if (!any(de.ok))
                             return;
+                        // Handle positional delta point/spot.
+                        const MaskP delta =
+                            enoki::gather<FloatP>(m_c.originKindByIdx.data(),
+                                                  lightIdx, la) > FloatP(0.5f);
                         FloatP neeW(1.f);
                         if (m_cfg.FULL_MIS)
-                            neeW = misWeight(li.pdfL, de.ev.pdf);
+                            neeW = select(delta, FloatP(1.f),
+                                          misWeight(li.pdfL, de.ev.pdf));
                         L = L + select(
                                   de.ok,
                                   neeW * throughput * li.Le * de.ev.f * de.Tr /

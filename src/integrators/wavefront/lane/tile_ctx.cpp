@@ -83,10 +83,14 @@ namespace lux2
                 out.areaGroup[a] = scene.AreaLightGroup(a);
         }
         out.areaByIdx.assign(size_t(std::max(0, out.nLights)), 0.f);
+        out.originKindByIdx.assign(size_t(std::max(0, out.nLights)), 0.f);
         for (int i = 0; i < out.nLights; ++i)
         {
             const Light *l = out.lightPtrs[size_t(i)];
             out.areaByIdx[size_t(i)] = (l && !l->IsInfinite()) ? l->TotalArea() : 0.f;
+            // 1.0 for a positional delta point/spot.
+            out.originKindByIdx[size_t(i)] =
+                (l && l->IsDeltaPosition()) ? 1.f : 0.f;
         }
     }
 

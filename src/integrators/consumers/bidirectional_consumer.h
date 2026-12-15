@@ -435,11 +435,23 @@ namespace lux2
                             m_c.areaByIdx.data(), lightIdx, cont);
                         const FloatP pLP = enoki::gather<FloatP>(
                             m_c.lsP->pSel.data(), lightIdx, cont);
+                        const MaskP delta =
+                            enoki::gather<FloatP>(
+                                m_c.originKindByIdx.data(), lightIdx, cont) >
+                            FloatP(0.5f);
+                        // Directional emission density toward the receiver.
+                        const FloatP dirPdf =
+                            light->Pdf_LeDir(-li.wi, cont && delta);
                         NeeArea n;
-                        n.pE0 = ef.pdf * cosL * invD2l;
-                        n.pD0 = ConvertDensity(pNew, li.pdfL, li.p, li.n);
-                        n.pL0 = pLP * divp(FloatP(1.f), area);
-                        n.pL1 = (cosL * INVPI) * ecosi * invD2l;
+                        // Delta light so pE0=0 (no area to sample from the eye side),
+                        // pD0=li.pdfL (Dirac coefficient), pL0=pLP (no /area).
+                        n.pE0 = select(delta, FloatP(0.f),
+                                       ef.pdf * cosL * invD2l);
+                        n.pD0 = select(delta, li.pdfL,
+                                       ConvertDensity(pNew, li.pdfL, li.p, li.n));
+                        n.pL0 = select(delta, pLP, pLP * divp(FloatP(1.f), area));
+                        n.pL1 = select(delta, dirPdf * ecosi * invD2l,
+                                       (cosL * INVPI) * ecosi * invD2l);
                         n.pL2 = ef.pdfRev * gPrev;
                         const FloatP w = WeightNee(m_c, Ans, B, n);
                         AddToSample(m_tbl->L.data(), mL.slot, Lc * w, cont);
@@ -511,21 +523,35 @@ namespace lux2
                     mL.core.sw, uPos.x(), uPos.y(), uComp0, &ebsdf, &edg, &pdfArea,
                     &Le, la);
 
+                // Positional delta point/spot so read from the table.
+                const MaskP delta =
+                    enoki::gather<FloatP>(m_c.originKindByIdx.data(), selIdx,
+                                          fill) > FloatP(0.5f);
+
                 const Vector3fP nVec(edg.n.x(), edg.n.y(), edg.n.z());
                 BSDFSampleP s0;
+                s0.wi = Vector3fP(0.f);
+                s0.pdf = FloatP(0.f); // never read uninitialised
                 ebsdf->SampleF(mL.core.sw, nVec, edg, uDir.x(), uDir.y(), FloatP(0.f),
                                &s0, TransportMode::Importance,
-                               uint32_t(BSDFType::All), okOrigin);
+                               uint32_t(BSDFType::All),
+                               okOrigin && (pdfArea > FloatP(0.f)));
                 const Vector3fP wi0 = s0.wi;
                 const FloatP pdfDir = s0.pdf;
                 const MaskP ok = okOrigin && (pdfDir > FloatP(0.f)) &&
                                  (pdfArea > FloatP(0.f));
 
+                // pdfArea is the Dirac coefficient 1.
                 const FloatP aF0 = selPdf * pdfArea;
+                const FloatP invPdf = divp(FloatP(1.f), pdfDir);
                 const FloatP cos0 = abs(dot(wi0, edg.n));
-                const FloatP f0 = cos0 * divp(FloatP(1.f), pdfDir);
+                // Intensity profile (falloff in s0.f), no cosine.
+                const SWCSpectrumP f0 =
+                    select(delta, s0.f * invPdf, SWCSpectrumP(cos0 * invPdf));
                 const FloatP cosi0 = abs(dot(nVec, edg.ng));
-                const FloatP coso0 = abs(dot(wi0, edg.ng));
+                // zero => gPrev[1] = 0 and pRev[0] = 0 (s=0 excluded).
+                const FloatP coso0 =
+                    select(delta, FloatP(0.f), abs(dot(wi0, edg.ng)));
 
                 // Write origin vertex 0.
                 VertexGeomP g;
@@ -837,7 +863,13 @@ namespace lux2
                 const FloatP pdfSolid =
                     selLight->Pdf_L(ev.hit.p, ev.dg.n, o.p, o.dg.n, recvHasN,
                                     v1) * pD;
-                return ConvertDensity(ev.hit.p, pdfSolid, o.p, o.dg.ng);
+                const FloatP areaD =
+                    ConvertDensity(ev.hit.p, pdfSolid, o.p, o.dg.ng);
+                // Delta f1 = pw(pD,k) * A[0] = (pD/pLP)^k.
+                const MaskP delta =
+                    enoki::gather<FloatP>(m_c.originKindByIdx.data(), selIdx,
+                                          v1) > FloatP(0.5f);
+                return select(delta, pD, areaD);
             }
 
             const WalkCtx &m_c;

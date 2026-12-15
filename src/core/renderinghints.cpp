@@ -122,9 +122,8 @@ namespace lux2
             return false;
         }
 
-        // A delta light has no surface. Infinite lights report TotalArea()==0
-        // from the base class but are not delta.
-        bool IsDelta(const Light *l) { return !l->IsInfinite() && l->TotalArea() <= 0.f; }
+        // A delta light has no surface.
+        bool IsDelta(const Light *l) { return l->IsDeltaPosition(); }
 
     } // namespace
 
@@ -287,8 +286,6 @@ namespace lux2
         {
             if (ls.pSel[k] != 0.f)
                 continue;
-            if (lightPath && IsDelta(group[k]))
-                continue; // delta lights cannot start a light subpath
             LOG(LUX_WARNING, LUX_SYSTEM)
                 << "lightstrategy: light " << k
                 << (IsDelta(group[k])

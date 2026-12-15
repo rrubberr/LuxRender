@@ -122,13 +122,17 @@ namespace lux2
                     m_c, src, gate, [&](uint32_t)
                     { return z; },
                     NeeOneDims{z, z, z},
-                    [&](const auto &light, const UInt32P &, const UInt32P &key,
+                    [&](const auto &light, const UInt32P &lightIdx,
+                        const UInt32P &key,
                         const FloatP &infF, const FloatP &pSel,
                         const Point2fP &u2, const FloatP &uc, const MaskP &la)
                     {
-                        // Finite lights only! Point/line keep their existing
-                        // Sample_Li volume NEE in OnVertex.
-                        MaskP m = la && (infF < FloatP(0.5f));
+                        // Equiangular handles finite area lights only so point/
+                        // spot keep their Sample_Li volume NEE in OnVertex.
+                        const MaskP isArea =
+                            enoki::gather<FloatP>(m_c.areaByIdx.data(),
+                                                  lightIdx, la) > FloatP(0.f);
+                        MaskP m = la && (infF < FloatP(0.5f)) && isArea;
                         if (!any(m))
                             return;
 
@@ -141,8 +145,6 @@ namespace lux2
                         m = m && light->Sample_Le(sw, u2.x(), u2.y(), uc,
                                                   &unused, &ldg, &pdfArea, &Le,
                                                   m);
-                        // pdfArea > 0 distinguishes an area emitter.
-                        m = m && (pdfArea > FloatP(0.f));
                         if (!any(m))
                             return;
 
@@ -579,41 +581,32 @@ namespace lux2
                     mL.core.sw, uPos.x(), uPos.y(), uComp, &ebsdf, &edg,
                     &pdfArea, &Le, la);
 
-                // pdfArea > 0 distinguishes an area emitter.
-                const MaskP isArea = okO && (pdfArea > FloatP(0.f));
+                // TODO: Unsupported lights (e.g. infinite) are dropped.
+                const MaskP hasBSDF = okO && (pdfArea > FloatP(0.f));
 
-                // Area direction sampled from the emission BSDF.
                 const Vector3fP nVec(edg.n.x(), edg.n.y(), edg.n.z());
                 BSDFSampleP s0;
+                s0.wi = Vector3fP(0.f);
+                s0.pdf = FloatP(0.f);
                 ebsdf->SampleF(mL.core.sw, nVec, edg, uDir.x(), uDir.y(),
                                FloatP(0.f), &s0, TransportMode::Importance,
-                               uint32_t(BSDFType::All), isArea);
+                               uint32_t(BSDFType::All), hasBSDF);
 
-                // Point isotropic over the sphere, pdf = 1 / (4*PI).
-                const FloatP cosT = FloatP(2.f) * uDir.y() - FloatP(1.f);
-                const FloatP sinT =
-                    sqrt(max(FloatP(0.f), FloatP(1.f) - cosT * cosT));
-                const FloatP phi = FloatP(2.f * PI) * uDir.x();
-                const Vector3fP isoDir(sinT * cos(phi), sinT * sin(phi), cosT);
-                const FloatP pdfDirIso = FloatP(1.f / (4.f * PI));
+                const Vector3fP wi = s0.wi;
+                const FloatP pdfDir = s0.pdf;
 
-                const Vector3fP wi = select(isArea, s0.wi, isoDir);
-                const FloatP pdfDir = select(isArea, s0.pdf, pdfDirIso);
-
-                // Flux per photon ==
-                //   for area: Le * cos0 / (pSel * pdfArea * pdfDir).
-                //   for point: Le / (pSel * pdfDir), Le being radiant intensity.
-                // Both integrate to Power()/pSel over the emission measure.
-                const FloatP cos0 = abs(dot(s0.wi, edg.n));
-                const SWCSpectrumP fluxArea =
-                    Le * cos0 *
+                // Delta point/spot.
+                const MaskP delta =
+                    enoki::gather<FloatP>(m_c.originKindByIdx.data(), pick.idx,
+                                          la) > FloatP(0.5f);
+                const FloatP invMeasure =
                     divp(FloatP(1.f), pick.pSel * pdfArea * pdfDir);
-                const SWCSpectrumP fluxPoint =
-                    Le * divp(FloatP(1.f), pick.pSel * pdfDir);
-                const SWCSpectrumP beta = select(isArea, fluxArea, fluxPoint);
+                const FloatP cos0 = abs(dot(s0.wi, edg.n));
+                const SWCSpectrumP fluxArea = Le * cos0 * invMeasure;
+                const SWCSpectrumP fluxDelta = Le * s0.f * invMeasure;
+                const SWCSpectrumP beta = select(delta, fluxDelta, fluxArea);
 
-                const MaskP ok = ((isArea && (s0.pdf > FloatP(0.f))) ||
-                                  (!isArea && okO)) &&
+                const MaskP ok = hasBSDF && (s0.pdf > FloatP(0.f)) &&
                                  (pick.pSel > FloatP(0.f));
 
                 mL.core.o = select(fill, edg.p, mL.core.o);

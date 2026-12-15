@@ -35,6 +35,15 @@
 namespace lux2
 {
 
+    // How a light originates a subpath, used by the wavefront MIS recursion to
+    // pick the origin seed and weight branch.
+    enum class LightOriginKind : uint32_t
+    {
+        Area = 0,     // finite emitting surface, with area density
+        Delta = 1,    // positional Dirac, point, spot, no area density
+        Infinite = 2, // environment, directional density, no position
+    };
+
     // Abstract light source.
     class Light
     {
@@ -48,6 +57,9 @@ namespace lux2
 
         // Infinite lights have no finite sample position.
         virtual bool IsInfinite() const = 0;
+
+        // Positional delta emitter.
+        virtual bool IsDeltaPosition() const { return false; }
 
         // Total emitting surface area (m^2).
         virtual float TotalArea() const { return 0.f; }
@@ -114,6 +126,17 @@ namespace lux2
             (void)n;
             (void)wi;
             (void)recvHasN;
+            return enoki::select(active, FloatP(0.f), FloatP(0.f));
+        }
+
+        // Solid angle density of a delta light's emission along the world
+        // direction wFromLight.
+
+        // WARNING: `active` MUST be the final parameter (lane activity mask).
+        virtual FloatP Pdf_LeDir(const Vector3fP &wFromLight,
+                                 MaskP active) const
+        {
+            (void)wFromLight;
             return enoki::select(active, FloatP(0.f), FloatP(0.f));
         }
 

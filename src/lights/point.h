@@ -22,8 +22,10 @@
 #ifndef LUX2_LIGHT_POINT_H
 #define LUX2_LIGHT_POINT_H
 
+#include "core/bsdf.h"
 #include "core/light.h"
 #include "core/texture.h"
+#include "core/math/math.h"
 #include "core/math/vecp.h"
 
 #include <memory>
@@ -47,6 +49,7 @@ namespace lux2
             return uint32_t(BSDFType::All);
         }
         bool IsInfinite() const override { return false; }
+        bool IsDeltaPosition() const override { return true; }
         UInt group() const override { return m_group; }
 
         // Total emitted luminous flux.
@@ -79,7 +82,13 @@ namespace lux2
             return FloatP(0.f);
         }
 
-        // Light path origin sampling.
+        // Solid angle density 1/(4pi) along any direction.
+        FloatP Pdf_LeDir(const Vector3fP &, MaskP active) const override
+        {
+            return select(active, FloatP(INV_FOURPI), FloatP(0.f));
+        }
+
+        // Isotropic emission BSDF pdfArea = 1.
         MaskP Sample_Le(const SpectrumWavelengthsP &sw,
                         const FloatP &u0, const FloatP &u1, const FloatP &u2,
                         BSDFPtr *bsdf, DifferentialGeometryP *dg,
@@ -98,6 +107,31 @@ namespace lux2
         std::shared_ptr<ColorTexture> m_L;
         float m_gain;  // effective = baseGain * photometric normalization
         Point3f m_pos; // world space position
+
+        // Isotropic over the sphere, f = 1.
+        class PointEmissionBSDF final : public BSDF
+        {
+        public:
+            uint32_t flags() const override
+            {
+                return uint32_t(BSDFType::DiffuseReflection);
+            }
+            void SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
+                         const DifferentialGeometryP &dg, const FloatP &u0,
+                         const FloatP &u1, const FloatP &u2, BSDFSampleP *s,
+                         TransportMode mode, uint32_t typeMask,
+                         MaskP active) const override;
+            FloatP Pdf(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
+                       const Vector3fP &wo, const DifferentialGeometryP &dg,
+                       uint32_t typeMask, TransportMode mode,
+                       MaskP active) const override;
+            void Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
+                      const Vector3fP &wo, const DifferentialGeometryP &dg,
+                      TransportMode mode, BSDFEvalP *out, uint32_t typeMask,
+                      MaskP active) const override;
+            ENOKI_CALL_SUPPORT_FRIEND()
+        };
+        static const PointEmissionBSDF g_emit;
     };
 
 } // namespace lux2

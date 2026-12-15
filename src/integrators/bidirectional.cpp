@@ -124,11 +124,11 @@ namespace lux2
                             << "Bidirectional: environment/infinite lights are "
                                "unsupported (env eye hits and light subpaths from "
                                "env are not implemented); results will be biased.";
-                    else if (l->TotalArea() <= 0.f)
+                    else if (!l->IsDeltaPosition() && l->TotalArea() <= 0.f)
                         LOG(LUX_WARNING, LUX_SYSTEM)
-                            << "Bidirectional: non-area light (TotalArea()==0); "
-                               "light subpaths through it are dropped and its NEE "
-                               "weight is not MIS corrected.";
+                            << "Bidirectional: zero-area light that is neither a "
+                               "delta nor infinite; light subpaths through it are "
+                               "dropped and its NEE weight is not MIS corrected!";
                 }
             }
         }
