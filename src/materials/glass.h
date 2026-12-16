@@ -48,11 +48,11 @@ namespace lux2
                       std::shared_ptr<FloatTexture> cauchyb,
                       std::shared_ptr<FloatTexture> film,
                       std::shared_ptr<FloatTexture> filmindex,
-                      bool architectural)
+                      bool architectural, float energyCap = 0.f)
             : m_Kr(std::move(Kr)), m_Kt(std::move(Kt)),
               m_index(std::move(index)), m_cauchyb(std::move(cauchyb)),
               m_film(std::move(film)), m_filmindex(std::move(filmindex)),
-              m_architectural(architectural)
+              m_architectural(architectural), m_energyCap(energyCap)
         {
         }
 
@@ -105,6 +105,8 @@ namespace lux2
         std::shared_ptr<FloatTexture> m_film;
         std::shared_ptr<FloatTexture> m_filmindex;
         bool m_architectural;
+        // Biased cap on throughput f (0 = off).
+        float m_energyCap;
     };
 
 } // namespace lux2

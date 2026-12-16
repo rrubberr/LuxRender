@@ -126,8 +126,13 @@ namespace lux2
 
         // Legacy divides by the mixture pdf.
         const MaskP ok = active && selOk && (pdf > FloatP(0.f));
-        const SWCSpectrumP fOut = select(ok, f / max(pdf, EPS_DENOM),
-                                         SWCSpectrumP(0.f));
+        // Relative mode applies only where the picked component is a
+        // reflection lobe; a transmission component can legitimately exceed 1.
+        const UInt32P selType = select(pick1, s1.sampledType, s2.sampledType);
+        const MaskP reflLane = has_flag(selType, BSDFType::Reflection);
+        const SWCSpectrumP fOut = applyEnergyCap(
+            select(ok, f / max(pdf, EPS_DENOM), SWCSpectrumP(0.f)), m_energyCap,
+            reflLane);
 
         enoki::masked(sample->wi, active) = wi;
         enoki::masked(sample->f, active) = fOut;
@@ -186,9 +191,11 @@ namespace lux2
                  active && (w.w2 > FloatP(0.f)));
 
         const FloatP invTotal = FloatP(1.f) / max(w.total, EPS_DENOM);
+        // Relative mode is SampleF-only; Eval keeps absolute-only.
         enoki::masked(out->f, active) =
-            select(active, (w.w1 * e1.f + w.w2 * e2.f) * invTotal,
-                   SWCSpectrumP(0.f));
+            applyEnergyCap(select(active, (w.w1 * e1.f + w.w2 * e2.f) * invTotal,
+                                   SWCSpectrumP(0.f)),
+                           m_energyCap, MaskP(true), false);
         enoki::masked(out->pdf, active) =
             select(active, (w.w1 * e1.pdf + w.w2 * e2.pdf) * invTotal,
                    FloatP(0.f));
@@ -214,8 +221,10 @@ namespace lux2
                 << "Second material of the mix is incorrect";
             return nullptr;
         }
+        // Biased per bounce throughput cap (0 = off). Optional firefly guard.
+        const float energyCap = ctx.Params().FindOneFloat("energycap", 0.f);
         return std::make_shared<MixMaterial>(std::move(amount), std::move(mat1),
-                                             std::move(mat2));
+                                             std::move(mat2), energyCap);
     }
 
     LUX2_REGISTER_MATERIAL(MixMaterial, "mix");

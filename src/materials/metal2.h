@@ -45,9 +45,9 @@ namespace lux2
     public:
         Metal2Material(std::shared_ptr<FresnelTexture> fresnel,
                        std::shared_ptr<FloatTexture> nu,
-                       std::shared_ptr<FloatTexture> nv)
+                       std::shared_ptr<FloatTexture> nv, float energyCap = 0.f)
             : m_fresnel(std::move(fresnel)), m_nu(std::move(nu)),
-              m_nv(std::move(nv))
+              m_nv(std::move(nv)), m_energyCap(energyCap)
         {
         }
 
@@ -86,6 +86,8 @@ namespace lux2
         std::shared_ptr<FresnelTexture> m_fresnel;
         std::shared_ptr<FloatTexture> m_nu;
         std::shared_ptr<FloatTexture> m_nv;
+        // Biased cap on throughput f (0 = off).
+        float m_energyCap;
     };
 
 } // namespace lux2

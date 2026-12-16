@@ -24,6 +24,7 @@
 
 #include "core/color/color.h"
 #include "core/dynload.h"
+#include "core/math/math.h"
 #include "core/paramset.h"
 #include "core/texture.h"
 
@@ -32,6 +33,39 @@
 
 namespace lux2
 {
+
+    // Relative throughput bound when "energycap" < 0. A single
+    // energy-conserving bounce cannot multiply radiance, so the sampling
+    // estimator f = f_r * |cos| / pdf should satisfy |f| <= 1.
+    constexpr float ENERGY_CAP_RELATIVE_K = 1.f;
+
+    // Biased cap on throughput f, shared across materials via "energycap":
+    //   energycap == 0 : off (default).
+    //   energycap  > 0 : absolute channel luminance clamp on every lane.
+    //   energycap  < 0 : relative clamp |f| <= ENERGY_CAP_RELATIVE_K, applied
+    //                    only to the lanes set in `relativeLanes` and only
+    //                    when `allowRelative` is true.
+    inline SWCSpectrumP applyEnergyCap(const SWCSpectrumP &f, float energyCap,
+                                       MaskP relativeLanes = MaskP(true),
+                                       bool allowRelative = true)
+    {
+        if (energyCap == 0.f)
+            return f;
+        if (energyCap > 0.f)
+        {
+            const FloatP cap(energyCap);
+            const FloatP mag = abs(f);
+            const MaskP hot = mag > cap;
+            return select(hot, f * (cap / max(mag, EPS_DENOM)), f);
+        }
+        // Relative mode.
+        if (!allowRelative)
+            return f;
+        const FloatP cap(ENERGY_CAP_RELATIVE_K);
+        const FloatP mag = abs(f);
+        const MaskP hot = (mag > cap) && relativeLanes;
+        return select(hot, f * (cap / max(mag, EPS_DENOM)), f);
+    }
 
     // Resolve a named float texture or fall back to constant.
     inline std::shared_ptr<FloatTexture> getFloatTex(const PluginContext &ctx,

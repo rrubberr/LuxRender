@@ -187,6 +187,7 @@ namespace lux2
 
         // Legacy applies the ng Jacobian only when reverse=false (Importance).
         f = select(ok, f * modeJacobian(mode, st), SWCSpectrumP(0.f));
+        f = applyEnergyCap(f, m_energyCap);
         pdf = select(ok, pdf, FloatP(0.f));
 
         enoki::masked(sample->wi, active) = wi;
@@ -296,6 +297,8 @@ namespace lux2
         const FloatP st = sideTest(wi, wo, dg);
         const MaskP ok = valid && (st > FloatP(0.f));
         f = select(ok, f * modeJacobian(mode, st), SWCSpectrumP(0.f));
+        // Relative mode is SampleF-only; Eval keeps absolute-only.
+        f = applyEnergyCap(f, m_energyCap, MaskP(true), false);
 
         enoki::masked(out->f, active) = f;
         // Mixture solid angle densities for MIS (MultiBSDF::Pdf).
@@ -334,10 +337,12 @@ namespace lux2
         auto film = getFloatTex(ctx, "film", 0.f);
         // Thin film index of refraction.
         auto filmindex = getFloatTex(ctx, "filmindex", 1.5f);
+        // Biased per bounce throughput cap (0 = off). Optional firefly guard.
+        const float energyCap = ctx.Params().FindOneFloat("energycap", 0.f);
 
         return std::make_shared<ShinyMetalMaterial>(
             std::move(Kr), std::move(Ks), std::move(nu), std::move(nv),
-            std::move(film), std::move(filmindex));
+            std::move(film), std::move(filmindex), energyCap);
     }
 
     LUX2_REGISTER_MATERIAL(ShinyMetalMaterial, "shinymetal");

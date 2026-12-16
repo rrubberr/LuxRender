@@ -125,6 +125,9 @@ namespace lux2
         const MaskP ok = active && selOk && lobeOk && (w > FloatP(0.f));
 
         f = select(ok, f * modeJacobian(mode, st), SWCSpectrumP(0.f));
+        // Relative mode applies to the reflection lane only; transmission can
+        // legitimately exceed 1 by the eta^2 radiance Jacobian.
+        f = applyEnergyCap(f, m_energyCap, st > FloatP(0.f));
         pdf = select(ok, pdf, FloatP(0.f));
 
         enoki::masked(sample->wi, active) = wi;
@@ -200,6 +203,8 @@ namespace lux2
                                 select(st < FloatP(0.f), fTrans,
                                        SWCSpectrumP(0.f)));
         f = f * modeJacobian(mode, st);
+        // Relative mode is SampleF-only; Eval keeps absolute-only.
+        f = applyEnergyCap(f, m_energyCap, MaskP(true), false);
 
         enoki::masked(out->f, active) = f;
 
@@ -230,8 +235,11 @@ namespace lux2
         auto sigma = getFloatTex(ctx, "sigma", 0.f);
         const bool conserving =
             ctx.Params().FindOneBool("energyconserving", false);
+        // Biased per bounce throughput cap (0 = off). Optional firefly guard.
+        const float energyCap = ctx.Params().FindOneFloat("energycap", 0.f);
         return std::make_shared<MatteTranslucentMaterial>(
-            std::move(Kr), std::move(Kt), std::move(sigma), conserving);
+            std::move(Kr), std::move(Kt), std::move(sigma), conserving,
+            energyCap);
     }
 
     LUX2_REGISTER_MATERIAL(MatteTranslucentMaterial, "mattetranslucent");

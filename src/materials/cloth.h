@@ -78,7 +78,8 @@ namespace lux2
         ClothMaterial(std::shared_ptr<ColorTexture> warpKd,
                       std::shared_ptr<ColorTexture> warpKs,
                       std::shared_ptr<ColorTexture> weftKd,
-                      std::shared_ptr<ColorTexture> weftKs, WeaveData weave);
+                      std::shared_ptr<ColorTexture> weftKs, WeaveData weave,
+                      float energyCap = 0.f);
 
         // Legacy Lambertian lobe is DiffuseReflection, Irawan lobe is
         // GlossyReflection; both are two sided reflections.
@@ -117,6 +118,8 @@ namespace lux2
         std::shared_ptr<ColorTexture> m_warpKd, m_warpKs, m_weftKd, m_weftKs;
         WeaveData m_weave;
         float m_specularNormalization = 0.f;
+        // Biased cap on throughput f (0 = off).
+        float m_energyCap;
 
         // Flattened yarn properties so the per-lane
         // lookup can gather them directly.

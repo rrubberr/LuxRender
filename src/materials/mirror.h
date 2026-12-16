@@ -41,9 +41,10 @@ namespace lux2
     public:
         MirrorMaterial(std::shared_ptr<ColorTexture> Kr,
                        std::shared_ptr<FloatTexture> film,
-                       std::shared_ptr<FloatTexture> filmindex)
+                       std::shared_ptr<FloatTexture> filmindex,
+                       float energyCap = 0.f)
             : m_Kr(std::move(Kr)), m_film(std::move(film)),
-              m_filmindex(std::move(filmindex))
+              m_filmindex(std::move(filmindex)), m_energyCap(energyCap)
         {
         }
 
@@ -86,6 +87,8 @@ namespace lux2
         // Thin film thickness in nanometers and its index of refraction.
         std::shared_ptr<FloatTexture> m_film;
         std::shared_ptr<FloatTexture> m_filmindex;
+        // Biased cap on throughput f (0 = off).
+        float m_energyCap;
     };
 
 } // namespace lux2

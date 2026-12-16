@@ -112,19 +112,6 @@ namespace lux2
         }
 
         // Diffuse base solid angle density: sameHemi ? |b.z| * INVPI : 0.
-        // Biased luminance cap on the per-bounce throughput f.
-        // Off by default (cap <= 0 returns f unchanged).
-        inline SWCSpectrumP applyEnergyCap(const SWCSpectrumP &f,
-                                           float energyCap)
-        {
-            if (energyCap <= 0.f)
-                return f;
-            const FloatP cap(energyCap);
-            const FloatP mag = abs(f);
-            const MaskP hot = mag > cap;
-            return select(hot, f * (cap / max(mag, EPS_DENOM)), f);
-        }
-
         inline FloatP basePdfEval(const Vector3fP &a, const Vector3fP &b)
         {
             return select(a.z() * b.z() > FloatP(0.f), abs(b.z()) * INVPI,
@@ -371,7 +358,8 @@ namespace lux2
         SWCSpectrumP f = select(st > FloatP(0.f), fRefl,
                                 select(st < FloatP(0.f), fTrans,
                                        SWCSpectrumP(0.f)));
-        f = applyEnergyCap(f, m_energyCap);
+        // Relative mode is SampleF-only; Eval keeps absolute-only.
+        f = applyEnergyCap(f, m_energyCap, MaskP(true), false);
         enoki::masked(out->f, active) = f;
 
         // Mixture solid angle densities for MIS (forward pdf(wi|wo), reverse

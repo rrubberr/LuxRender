@@ -39,9 +39,9 @@ namespace lux2
     public:
         MixMaterial(std::shared_ptr<FloatTexture> amount,
                     std::shared_ptr<Material> mat1,
-                    std::shared_ptr<Material> mat2)
+                    std::shared_ptr<Material> mat2, float energyCap = 0.f)
             : m_amount(std::move(amount)), m_mat1(std::move(mat1)),
-              m_mat2(std::move(mat2))
+              m_mat2(std::move(mat2)), m_energyCap(energyCap)
         {
         }
 
@@ -78,6 +78,8 @@ namespace lux2
     private:
         std::shared_ptr<FloatTexture> m_amount;
         std::shared_ptr<Material> m_mat1, m_mat2;
+        // Biased cap on the combined mixture throughput f (0 = off).
+        float m_energyCap;
     };
 
 } // namespace lux2

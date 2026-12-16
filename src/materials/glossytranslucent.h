@@ -53,7 +53,8 @@ namespace lux2
                                   std::shared_ptr<FloatTexture> nuBf,
                                   std::shared_ptr<FloatTexture> nv,
                                   std::shared_ptr<FloatTexture> nvBf,
-                                  bool multibounce, bool multibounceBf)
+                                  bool multibounce, bool multibounceBf,
+                                  float energyCap = 0.f)
             : m_Kd(std::move(Kd)), m_Kt(std::move(Kt)), m_Ks(std::move(Ks)),
               m_KsBf(std::move(KsBf)), m_Ka(std::move(Ka)),
               m_KaBf(std::move(KaBf)), m_index(std::move(index)),
@@ -61,7 +62,7 @@ namespace lux2
               m_depthBf(std::move(depthBf)), m_nu(std::move(nu)),
               m_nuBf(std::move(nuBf)), m_nv(std::move(nv)),
               m_nvBf(std::move(nvBf)), m_multibounce(multibounce),
-              m_multibounceBf(multibounceBf)
+              m_multibounceBf(multibounceBf), m_energyCap(energyCap)
         {
         }
 
@@ -101,6 +102,8 @@ namespace lux2
         std::shared_ptr<FloatTexture> m_index, m_indexBf, m_depth, m_depthBf;
         std::shared_ptr<FloatTexture> m_nu, m_nuBf, m_nv, m_nvBf;
         bool m_multibounce, m_multibounceBf;
+        // Biased cap on throughput f (0 = off).
+        float m_energyCap;
     };
 
 } // namespace lux2

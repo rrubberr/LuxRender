@@ -44,9 +44,11 @@ namespace lux2
                        std::shared_ptr<FloatTexture> p1,
                        std::shared_ptr<FloatTexture> p2,
                        std::shared_ptr<FloatTexture> p3,
-                       std::shared_ptr<FloatTexture> thickness)
+                       std::shared_ptr<FloatTexture> thickness,
+                       float energyCap = 0.f)
             : m_Kd(std::move(Kd)), m_P1(std::move(p1)), m_P2(std::move(p2)),
-              m_P3(std::move(p3)), m_thickness(std::move(thickness))
+              m_P3(std::move(p3)), m_thickness(std::move(thickness)),
+              m_energyCap(energyCap)
         {
         }
 
@@ -95,6 +97,8 @@ namespace lux2
 
         std::shared_ptr<ColorTexture> m_Kd;
         std::shared_ptr<FloatTexture> m_P1, m_P2, m_P3, m_thickness;
+        // Biased cap on throughput f (0 = off).
+        float m_energyCap;
     };
 
 } // namespace lux2

@@ -184,6 +184,9 @@ namespace lux2
         // Legacy applies the ng Jacobian only when reverse=false
         // (Importance); the eye path (Radiance) skips it.
         f = select(ok, f * modeJacobian(mode, st), SWCSpectrumP(0.f));
+        // Relative mode applies to the reflection lane only; transmission can
+        // legitimately exceed 1 by the eta^2 radiance Jacobian.
+        f = applyEnergyCap(f, m_energyCap, st > FloatP(0.f));
         pdf = select(ok, pdf, FloatP(0.f));
 
         enoki::masked(sample->wi, active) = wi;
@@ -245,6 +248,8 @@ namespace lux2
             // Legacy SingleBSDF::F applies |sideTest| only when reverse=false.
             f = f * modeJacobian(mode, st);
         }
+        // Relative mode is SampleF-only; Eval keeps absolute-only.
+        f = applyEnergyCap(f, m_energyCap, MaskP(true), false);
 
         enoki::masked(out->f, active) = f;
         enoki::masked(out->pdf, active) = FloatP(0.f);
@@ -261,10 +266,13 @@ namespace lux2
         auto film = getFloatTex(ctx, "film", 0.f);
         auto filmindex = getFloatTex(ctx, "filmindex", 1.5f);
         const bool archi = ctx.Params().FindOneBool("architectural", false);
+        // Biased per bounce throughput cap (0 = off). Optional firefly guard.
+        const float energyCap = ctx.Params().FindOneFloat("energycap", 0.f);
 
         return std::make_shared<GlassMaterial>(
             std::move(Kr), std::move(Kt), std::move(index),
-            std::move(cauchyb), std::move(film), std::move(filmindex), archi);
+            std::move(cauchyb), std::move(film), std::move(filmindex), archi,
+            energyCap);
     }
 
     LUX2_REGISTER_MATERIAL(GlassMaterial, "glass");

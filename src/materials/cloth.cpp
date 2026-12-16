@@ -868,10 +868,10 @@ namespace lux2
                                  std::shared_ptr<ColorTexture> warpKs,
                                  std::shared_ptr<ColorTexture> weftKd,
                                  std::shared_ptr<ColorTexture> weftKs,
-                                 WeaveData weave)
+                                 WeaveData weave, float energyCap)
         : m_warpKd(std::move(warpKd)), m_warpKs(std::move(warpKs)),
           m_weftKd(std::move(weftKd)), m_weftKs(std::move(weftKs)),
-          m_weave(std::move(weave))
+          m_weave(std::move(weave)), m_energyCap(energyCap)
     {
         // Flatten the yarn table for gather-based per-lane lookup.
         const size_t ny = m_weave.yarns.size();
@@ -1095,6 +1095,7 @@ namespace lux2
         const MaskP ok = active && (n > 0) && sameHemi && (st > FloatP(0.f)) &&
                          (pdf > FloatP(0.f));
         f = select(ok, f * modeJacobian(mode, st), SWCSpectrumP(0.f));
+        f = applyEnergyCap(f, m_energyCap);
 
         enoki::masked(sample->wi, active) = wi;
         enoki::masked(sample->f, active) = f;
@@ -1171,6 +1172,8 @@ namespace lux2
         const FloatP st = sideTest(wi, wo, dg);
         f = select(active && (st > FloatP(0.f)), f * modeJacobian(mode, st),
                    SWCSpectrumP(0.f));
+        // Relative mode is SampleF-only; Eval keeps absolute-only.
+        f = applyEnergyCap(f, m_energyCap, MaskP(true), false);
 
         const MaskP sameHemi = sameHemisphere(wo, wi, dg.n);
         const FloatP pdfFwd =
@@ -1367,11 +1370,13 @@ namespace lux2
         else
             weave = denim(repeatU, repeatV);
 
+        // Biased per bounce throughput cap (0 = off). Optional firefly guard.
+        const float energyCap = params.FindOneFloat("energycap", 0.f);
         return std::make_shared<ClothMaterial>(std::move(warpKd),
                                                std::move(warpKs),
                                                std::move(weftKd),
                                                std::move(weftKs),
-                                               std::move(weave));
+                                               std::move(weave), energyCap);
     }
 
     LUX2_REGISTER_MATERIAL(ClothMaterial, "cloth");

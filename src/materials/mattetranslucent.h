@@ -46,9 +46,10 @@ namespace lux2
         MatteTranslucentMaterial(std::shared_ptr<ColorTexture> kr,
                                  std::shared_ptr<ColorTexture> kt,
                                  std::shared_ptr<FloatTexture> sigma,
-                                 bool energyConserving)
+                                 bool energyConserving, float energyCap = 0.f)
             : m_Kr(std::move(kr)), m_Kt(std::move(kt)),
-              m_sigma(std::move(sigma)), m_energyConserving(energyConserving)
+              m_sigma(std::move(sigma)), m_energyConserving(energyConserving),
+              m_energyCap(energyCap)
         {
         }
 
@@ -98,6 +99,8 @@ namespace lux2
         std::shared_ptr<ColorTexture> m_Kt;
         std::shared_ptr<FloatTexture> m_sigma;
         bool m_energyConserving;
+        // Biased cap on throughput f (0 = off).
+        float m_energyCap;
     };
 
 } // namespace lux2

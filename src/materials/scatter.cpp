@@ -75,7 +75,8 @@ namespace lux2
                          ((typeMask & uint32_t(BSDFType::DiffuseReflection)) != 0u);
 
         enoki::masked(sample->wi, active) = wi;
-        enoki::masked(sample->f, active) = select(ok, f, SWCSpectrumP(0.f));
+        enoki::masked(sample->f, active) =
+            applyEnergyCap(select(ok, f, SWCSpectrumP(0.f)), m_energyCap);
         enoki::masked(sample->pdf, active) = select(ok, pdf, FloatP(0.f));
         enoki::masked(sample->eta, active) = FloatP(1.f);
         enoki::masked(sample->sampledType, active) =
@@ -124,7 +125,8 @@ namespace lux2
             (typeMask & uint32_t(BSDFType::DiffuseReflection)) != 0u;
         const MaskP ok = active && diffuse;
 
-        enoki::masked(out->f, active) = select(ok, f, SWCSpectrumP(0.f));
+        enoki::masked(out->f, active) =
+            applyEnergyCap(select(ok, f, SWCSpectrumP(0.f)), m_energyCap);
         // Solid angle phase densities for MIS where Schlick is symmetric.
         enoki::masked(out->pdf, active) = select(ok, phase, FloatP(0.f));
         enoki::masked(out->pdfRev, active) = select(ok, phase, FloatP(0.f));
@@ -135,7 +137,10 @@ namespace lux2
     {
         auto Kd = getColorTex(ctx, "Kd", RGBColor(0.9f));
         auto g = getFloatTex(ctx, "g", 0.f);
-        return std::make_shared<ScatterMaterial>(std::move(Kd), std::move(g));
+        // Biased per bounce throughput cap (0 = off). Optional firefly guard.
+        const float energyCap = ctx.Params().FindOneFloat("energycap", 0.f);
+        return std::make_shared<ScatterMaterial>(std::move(Kd), std::move(g),
+                                                 energyCap);
     }
 
     LUX2_REGISTER_MATERIAL(ScatterMaterial, "scatter");

@@ -439,6 +439,7 @@ namespace lux2
         const MaskP ok = active && glossyIn && selOk && okLobe &&
                          (st > FloatP(0.f)) && (pdf > FloatP(0.f));
         f = select(ok, f * modeJacobian(mode, st), SWCSpectrumP(0.f));
+        f = applyEnergyCap(f, m_energyCap);
 
         enoki::masked(sample->wi, active) = wi;
         enoki::masked(sample->f, active) = f;
@@ -548,6 +549,8 @@ namespace lux2
         const FloatP st = sideTest(wi, wo, dg);
         f = select(active && (st > FloatP(0.f)), f * modeJacobian(mode, st),
                    SWCSpectrumP(0.f));
+        // Relative mode is SampleF-only; Eval keeps absolute-only.
+        f = applyEnergyCap(f, m_energyCap, MaskP(true), false);
 
         enoki::masked(out->f, active) = f;
         enoki::masked(out->pdf, active) = sumFwd / max(n, EPS_DENOM);
@@ -609,11 +612,14 @@ namespace lux2
 
         auto Ka = getColorTex(ctx, "Ka", RGBColor(0.f));
         auto d = getFloatTex(ctx, "d", 0.f);
+        // Biased per bounce throughput cap (0 = off). Optional firefly guard.
+        const float energyCap = ctx.Params().FindOneFloat("energycap", 0.f);
 
         return std::make_shared<CarPaintMaterial>(
             std::move(Kd), std::move(Ka), std::move(d), std::move(Ks1),
             std::move(Ks2), std::move(Ks3), std::move(R1), std::move(R2),
-            std::move(R3), std::move(M1), std::move(M2), std::move(M3));
+            std::move(R3), std::move(M1), std::move(M2), std::move(M3),
+            energyCap);
     }
 
     LUX2_REGISTER_MATERIAL(CarPaintMaterial, "carpaint");

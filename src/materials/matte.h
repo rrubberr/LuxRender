@@ -45,8 +45,9 @@ namespace lux2
     {
     public:
         MatteMaterial(std::shared_ptr<ColorTexture> Kd,
-                      std::shared_ptr<FloatTexture> sigma)
-            : m_Kd(std::move(Kd)), m_sigma(std::move(sigma))
+                      std::shared_ptr<FloatTexture> sigma, float energyCap = 0.f)
+            : m_Kd(std::move(Kd)), m_sigma(std::move(sigma)),
+              m_energyCap(energyCap)
         {
         }
 
@@ -96,6 +97,8 @@ namespace lux2
 
         std::shared_ptr<ColorTexture> m_Kd;
         std::shared_ptr<FloatTexture> m_sigma;
+        // Biased cap on throughput f (0 = off).
+        float m_energyCap;
     };
 
 } // namespace lux2

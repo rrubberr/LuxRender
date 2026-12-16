@@ -128,6 +128,7 @@ namespace lux2
         const MaskP ok = active && sameHemi && (st > FloatP(0.f)) &&
                          ((typeMask & uint32_t(BSDFType::GlossyReflection)) != 0u);
         f = select(ok, f * modeJacobian(mode, st), SWCSpectrumP(0.f));
+        f = applyEnergyCap(f, m_energyCap);
 
         enoki::masked(sample->wi, active) = wi;
         enoki::masked(sample->f, active) = f;
@@ -211,6 +212,8 @@ namespace lux2
         const FloatP st = sideTest(wi, wo, dg);
         const MaskP ok = valid && glossyIn && (st > FloatP(0.f));
         f = select(ok, f * modeJacobian(mode, st), SWCSpectrumP(0.f));
+        // Relative mode is SampleF-only; Eval keeps absolute-only.
+        f = applyEnergyCap(f, m_energyCap, MaskP(true), false);
 
         enoki::masked(out->f, active) = f;
         // Solid angle densities for MIS, legacy MicrofacetReflection::Pdf where
@@ -231,8 +234,11 @@ namespace lux2
         auto fresnel = getFresnelTex(ctx, "fresnel", 5.f);
         auto nu = getFloatTex(ctx, "uroughness", 0.1f);
         auto nv = getFloatTex(ctx, "vroughness", 0.1f);
+        // Biased per bounce throughput cap (0 = off). Optional firefly guard.
+        const float energyCap = ctx.Params().FindOneFloat("energycap", 0.f);
         return std::make_shared<Metal2Material>(std::move(fresnel),
-                                                std::move(nu), std::move(nv));
+                                                std::move(nu), std::move(nv),
+                                                energyCap);
     }
 
     LUX2_REGISTER_MATERIAL(Metal2Material, "metal2");

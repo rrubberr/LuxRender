@@ -81,6 +81,7 @@ namespace lux2
         // Legacy applies the ng Jacobian only when reverse=false
         // (Importance); the eye path (Radiance) skips it.
         f = select(ok, f * modeJacobian(mode, st), SWCSpectrumP(0.f));
+        f = applyEnergyCap(f, m_energyCap);
 
         enoki::masked(sample->wi, active) = wi;
         enoki::masked(sample->f, active) = f;
@@ -114,10 +115,12 @@ namespace lux2
         auto film = getFloatTex(ctx, "film", 0.f);
         // Thin film index of refraction.
         auto filmindex = getFloatTex(ctx, "filmindex", 1.5f);
+        // Biased per bounce throughput cap (0 = off). Optional firefly guard.
+        const float energyCap = ctx.Params().FindOneFloat("energycap", 0.f);
 
         return std::make_shared<MirrorMaterial>(std::move(Kr),
                                                 std::move(film),
-                                                std::move(filmindex));
+                                                std::move(filmindex), energyCap);
     }
 
     LUX2_REGISTER_MATERIAL(MirrorMaterial, "mirror");

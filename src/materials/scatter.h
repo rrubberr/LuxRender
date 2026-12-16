@@ -39,8 +39,8 @@ namespace lux2
     {
     public:
         ScatterMaterial(std::shared_ptr<ColorTexture> Kd,
-                        std::shared_ptr<FloatTexture> g)
-            : m_Kd(std::move(Kd)), m_g(std::move(g))
+                        std::shared_ptr<FloatTexture> g, float energyCap = 0.f)
+            : m_Kd(std::move(Kd)), m_g(std::move(g)), m_energyCap(energyCap)
         {
         }
 
@@ -86,6 +86,8 @@ namespace lux2
 
         std::shared_ptr<ColorTexture> m_Kd;
         std::shared_ptr<FloatTexture> m_g;
+        // Biased cap on throughput f (0 = off).
+        float m_energyCap;
     };
 
 } // namespace lux2

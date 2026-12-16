@@ -188,6 +188,9 @@ namespace lux2
             active && selOk && lobeSampleOk && lobeOk && (w > FloatP(0.f));
 
         f = select(ok, f * modeJacobian(mode, st), SWCSpectrumP(0.f));
+        // Relative mode applies to the reflection lane only; transmission can
+        // legitimately exceed 1 by the eta^2 radiance Jacobian.
+        f = applyEnergyCap(f, m_energyCap, st > FloatP(0.f));
         pdf = select(ok, pdf, FloatP(0.f));
 
         enoki::masked(sample->wi, active) = wi;
@@ -274,6 +277,8 @@ namespace lux2
                                 select(st < FloatP(0.f), fTrans,
                                        SWCSpectrumP(0.f)));
         f = f * modeJacobian(mode, st);
+        // Relative mode is SampleF-only; Eval keeps absolute-only.
+        f = applyEnergyCap(f, m_energyCap, MaskP(true), false);
         enoki::masked(out->f, active) = f;
 
         // Mixture solid angle densities for MIS (legacy MultiBSDF::Pdf both ways).
@@ -305,6 +310,8 @@ namespace lux2
         auto nu = getFloatTex(ctx, "uroughness", 0.1f);
         auto nv = getFloatTex(ctx, "vroughness", 0.1f);
         const bool mb = ctx.Params().FindOneBool("multibounce", false);
+        // Biased per bounce throughput cap (0 = off). Optional firefly guard.
+        const float energyCap = ctx.Params().FindOneFloat("energycap", 0.f);
 
         // onesided (default true) copies the front parameters to the back.
         const bool ones = ctx.Params().FindOneBool("onesided", true);
@@ -312,7 +319,7 @@ namespace lux2
         {
             return std::make_shared<GlossyTranslucentMaterial>(
                 Kd, Kt, Ks, Ks, Ka, Ka, index, index, depth, depth, nu, nu, nv,
-                nv, mb, mb);
+                nv, mb, mb, energyCap);
         }
 
         auto Ks2 = getColorTex(ctx, "backface_Ks", RGBColor(0.f));
@@ -326,7 +333,7 @@ namespace lux2
 
         return std::make_shared<GlossyTranslucentMaterial>(
             Kd, Kt, Ks, Ks2, Ka, Ka2, index, index2, depth, depth2, nu, nu2, nv,
-            nv2, mb, mb2);
+            nv2, mb, mb2, energyCap);
     }
 
     LUX2_REGISTER_MATERIAL(GlossyTranslucentMaterial, "glossytranslucent");

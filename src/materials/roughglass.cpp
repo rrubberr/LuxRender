@@ -189,6 +189,9 @@ namespace lux2
 
         // Legacy applies the ng Jacobian only when reverse=false (Importance).
         f = select(ok, f * modeJacobian(mode, st), SWCSpectrumP(0.f));
+        // Relative mode applies to the reflection lane only; transmission can
+        // legitimately exceed 1 by the eta^2 radiance Jacobian.
+        f = applyEnergyCap(f, m_energyCap, st > FloatP(0.f));
         pdf = select(ok, pdf, FloatP(0.f));
 
         enoki::masked(sample->wi, active) = wi;
@@ -342,6 +345,8 @@ namespace lux2
                                        SWCSpectrumP(0.f)));
         // Legacy MultiBSDF::F applies |st| only when reverse=false.
         f = f * modeJacobian(mode, st);
+        // Relative mode is SampleF-only; Eval keeps absolute-only.
+        f = applyEnergyCap(f, m_energyCap, MaskP(true), false);
         enoki::masked(out->f, active) = f;
 
         // Mixture solid angle densities for MIS (MultiBSDF::Pdf).
@@ -392,10 +397,12 @@ namespace lux2
         auto index = getFloatTex(ctx, "index", 1.5f);
         auto cauchyb = getFloatTex(ctx, "cauchyb", 0.f);
         const bool disp = ctx.Params().FindOneBool("dispersion", false);
+        // Biased per bounce throughput cap (0 = off). Optional firefly guard.
+        const float energyCap = ctx.Params().FindOneFloat("energycap", 0.f);
 
         return std::make_shared<RoughGlassMaterial>(
             std::move(Kr), std::move(Kt), std::move(nu), std::move(nv),
-            std::move(index), std::move(cauchyb), disp);
+            std::move(index), std::move(cauchyb), disp, energyCap);
     }
 
     LUX2_REGISTER_MATERIAL(RoughGlassMaterial, "roughglass");

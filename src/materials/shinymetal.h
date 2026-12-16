@@ -45,10 +45,11 @@ namespace lux2
                            std::shared_ptr<FloatTexture> nu,
                            std::shared_ptr<FloatTexture> nv,
                            std::shared_ptr<FloatTexture> film,
-                           std::shared_ptr<FloatTexture> filmindex)
+                           std::shared_ptr<FloatTexture> filmindex,
+                           float energyCap = 0.f)
             : m_Kr(std::move(Kr)), m_Ks(std::move(Ks)), m_nu(std::move(nu)),
               m_nv(std::move(nv)), m_film(std::move(film)),
-              m_filmindex(std::move(filmindex))
+              m_filmindex(std::move(filmindex)), m_energyCap(energyCap)
         {
         }
 
@@ -93,6 +94,8 @@ namespace lux2
         // Thin film thickness (nm) and index on the specular lobe.
         std::shared_ptr<FloatTexture> m_film;
         std::shared_ptr<FloatTexture> m_filmindex;
+        // Biased cap on throughput f (0 = off).
+        float m_energyCap;
     };
 
 } // namespace lux2
