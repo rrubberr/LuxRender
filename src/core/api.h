@@ -138,6 +138,11 @@ extern "C"
 	LUX_EXPORT void luxSetThreadCount(unsigned int n);
 	LUX_EXPORT unsigned int luxGetThreadCount();
 
+	// Thread pinning mode: 0=off, 1=cores (one per physical core),
+	// 2=threads (one per logical CPU). Must be set before luxInit().
+	LUX_EXPORT void luxSetThreadPinMode(int mode);
+	LUX_EXPORT int luxGetThreadPinMode();
+
 	// Set the minimum and maximum value used for epsilon.
 	LUX_EXPORT void luxSetEpsilon(const float minValue, const float maxValue);
 

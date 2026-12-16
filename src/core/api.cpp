@@ -505,6 +505,31 @@ extern "C" unsigned int luxGetThreadCount()
 {
     return RenderThreadPool::Get().Count();
 }
+extern "C" void luxSetThreadPinMode(int mode)
+{
+    // Effective at the next Init(); must precede luxInit() for the cap and
+    // pin plan to be built together.
+    ThreadPinMode m;
+    switch (mode)
+    {
+    case 1:
+        m = ThreadPinMode::Cores;
+        break;
+    case 2:
+        m = ThreadPinMode::Threads;
+        break;
+    default:
+        m = ThreadPinMode::Off;
+        break;
+    }
+    RenderThreadPool::Get().SetPinMode(m);
+    if (g_initialized)
+        RenderThreadPool::Get().Init(g_threadCount);
+}
+extern "C" int luxGetThreadPinMode()
+{
+    return static_cast<int>(RenderThreadPool::Get().GetPinMode());
+}
 extern "C" void luxSetEpsilon(const float, const float) { LOG(LUX_WARNING, LUX_UNIMPLEMENT) << LUX2_UNSUPPORTED_TAG << " luxSetEpsilon"; }
 
 // ---------------------------------------------------------------------------

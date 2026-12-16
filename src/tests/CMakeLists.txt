@@ -245,6 +245,21 @@ add_lux2_check(
 	LINKS lux2 ${LUX2_EMBREE_TARGET} TBB::tbb Threads::Threads
 )
 
+# Pinning mode variants verify arena workers are affinitized to hardware.
+add_lux2_check(
+	NAME lux2threadpoolcheck_pinthreads
+	SOURCES threadpool_check.cpp
+	ARG --pin threads
+	LINKS lux2 ${LUX2_EMBREE_TARGET} TBB::tbb Threads::Threads
+)
+
+add_lux2_check(
+	NAME lux2threadpoolcheck_pincores
+	SOURCES threadpool_check.cpp
+	ARG --pin cores
+	LINKS lux2 ${LUX2_EMBREE_TARGET} TBB::tbb Threads::Threads
+)
+
 add_lux2_check(
 	NAME lux2renderercheck
 	SOURCES renderer_check.cpp

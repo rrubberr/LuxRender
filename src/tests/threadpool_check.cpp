@@ -25,8 +25,16 @@
 
 #include <embree4/rtcore.h>
 
+#include <sched.h>
+
+#include <algorithm>
 #include <atomic>
+#include <fstream>
 #include <iostream>
+#include <set>
+#include <sstream>
+#include <string>
+#include <unordered_map>
 #include <vector>
 
 using namespace lux2;
@@ -46,6 +54,97 @@ void Check(bool cond, const char *what)
     {
         std::cout << "  ok:   " << what << std::endl;
     }
+}
+
+// Logical CPUs the calling thread is affinitized to.
+std::vector<uint32_t> CurrentAffinity()
+{
+	cpu_set_t set;
+	CPU_ZERO(&set);
+	sched_getaffinity(0, sizeof(set), &set);
+	std::vector<uint32_t> cpus;
+	for (int c = 0; c < CPU_SETSIZE; ++c)
+		if (CPU_ISSET(c, &set))
+			cpus.push_back(static_cast<uint32_t>(c));
+	return cpus;
+}
+
+std::vector<uint32_t> ParseCpuList(const std::string &s)
+{
+	std::vector<uint32_t> out;
+	std::stringstream ss(s);
+	std::string tok;
+	while (std::getline(ss, tok, ','))
+	{
+		const size_t dash = tok.find('-');
+		if (dash == std::string::npos)
+		{
+			if (!tok.empty())
+				out.push_back(static_cast<uint32_t>(std::stoul(tok)));
+		}
+		else
+		{
+			const uint32_t lo =
+				static_cast<uint32_t>(std::stoul(tok.substr(0, dash)));
+			const uint32_t hi =
+				static_cast<uint32_t>(std::stoul(tok.substr(dash + 1)));
+			for (uint32_t c = lo; c <= hi; ++c)
+				out.push_back(c);
+		}
+	}
+	return out;
+}
+
+// Smallest SMT-sibling id for a logical CPU (its physical-core key).
+uint32_t CoreKeyOf(uint32_t cpu)
+{
+	const std::string path =
+		"/sys/devices/system/cpu/cpu" + std::to_string(cpu) +
+		"/topology/thread_siblings_list";
+	std::ifstream f(path);
+	if (!f)
+		return cpu;
+	std::string line;
+	std::getline(f, line);
+	const std::vector<uint32_t> sibs = ParseCpuList(line);
+	if (sibs.empty())
+		return cpu;
+	return *std::min_element(sibs.begin(), sibs.end());
+}
+
+// Run a busy parallel_for and record, per arena thread index, the single CPU
+// each worker was pinned to. Returns observed count of distinct indices.
+int RecordPinnedCpus(unsigned int count, std::vector<uint32_t> &cpuOfIndex)
+{
+	cpuOfIndex.assign(count, UINT32_MAX);
+	RenderThreadPool::Get().RunInArena([&]
+	{
+		tbb::parallel_for(tbb::blocked_range<int>(0, 200000),
+						  [&](const tbb::blocked_range<int> &)
+						  {
+							  const int idx =
+								  tbb::this_task_arena::current_thread_index();
+							  volatile double s = 0.0;
+							  for (int i = 0; i < 50000; ++i)
+								  s += i * 0.5;
+							  const std::vector<uint32_t> cpus =
+								  CurrentAffinity();
+							  if (idx >= 0 &&
+								  static_cast<unsigned int>(idx) < count &&
+								  cpus.size() == 1)
+								  cpuOfIndex[idx] = cpus[0];
+							  // Mark multi-CPU (unpinned) with a sentinel.
+							  if (idx >= 0 &&
+								  static_cast<unsigned int>(idx) < count &&
+								  cpus.size() != 1)
+								  cpuOfIndex[idx] = UINT32_MAX - 1;
+						  });
+	});
+	int observed = 0;
+	for (const uint32_t v : cpuOfIndex)
+		if (v != UINT32_MAX)
+			++observed;
+	return observed;
 }
 
 // A trivial one-triangle Embree scene, intersected from inside the arena to
@@ -90,14 +189,40 @@ void EmbreeIntersectInArena()
 
 } // namespace
 
-int main()
+int main(int argc, char *argv[])
 {
-    std::cout << "lux2threadpoolcheck:" << std::endl;
+    // Optional pin mode: --pin cores | threads. Must be set before the first
+    // Init() since the process-wide parallelism cap is fixed there.
+    ThreadPinMode pinMode = ThreadPinMode::Off;
+    for (int i = 1; i < argc - 1; ++i)
+    {
+        if (std::string(argv[i]) == "--pin")
+        {
+            const std::string v(argv[i + 1]);
+            if (v == "cores")
+                pinMode = ThreadPinMode::Cores;
+            else if (v == "threads")
+                pinMode = ThreadPinMode::Threads;
+        }
+    }
 
+    std::cout << "lux2threadpoolcheck";
+    if (pinMode != ThreadPinMode::Off)
+        std::cout << " (--pin "
+                  << (pinMode == ThreadPinMode::Cores ? "cores" : "threads")
+                  << ")";
+    std::cout << ":" << std::endl;
+
+    RenderThreadPool::Get().SetPinMode(pinMode);
     const unsigned int want = 4;
     RenderThreadPool::Get().Init(want);
-    Check(RenderThreadPool::Get().Count() == want,
-          "Count() reflects the requested thread count");
+    if (pinMode == ThreadPinMode::Cores)
+        Check(RenderThreadPool::Get().Count() > 0 &&
+                  RenderThreadPool::Get().Count() <= want,
+              "Count() is capped to at most the requested thread count");
+    else
+        Check(RenderThreadPool::Get().Count() == want,
+              "Count() reflects the requested thread count");
 
     // The arena must bound current_thread_index() to [0, Count()).
     const unsigned int count = RenderThreadPool::Get().Count();
@@ -165,6 +290,42 @@ int main()
         embreeOk = false;
     }
     Check(embreeOk, "Embree intersect runs inside the shared arena");
+
+    // Pinning verification: every arena worker must be affinitized to exactly
+    // one CPU once pinning is enabled.
+    if (pinMode != ThreadPinMode::Off)
+    {
+        const unsigned int count = RenderThreadPool::Get().Count();
+        std::vector<uint32_t> cpuOfIndex;
+        const int observed = RecordPinnedCpus(count, cpuOfIndex);
+        Check(observed > 0, "at least one worker was observed in the arena");
+
+        bool allSingle = true;
+        for (unsigned int i = 0; i < count; ++i)
+            if (cpuOfIndex[i] == UINT32_MAX - 1)
+                allSingle = false;
+        Check(allSingle,
+              "every observed worker is pinned to exactly one CPU");
+
+        // Collect the CPUs actually assigned to observed workers.
+        std::vector<uint32_t> cpus;
+        for (unsigned int i = 0; i < count; ++i)
+            if (cpuOfIndex[i] != UINT32_MAX && cpuOfIndex[i] != UINT32_MAX - 1)
+                cpus.push_back(cpuOfIndex[i]);
+
+        const std::set<uint32_t> uniq(cpus.begin(), cpus.end());
+        Check(uniq.size() == cpus.size(),
+              "no two workers share the same logical CPU");
+
+        if (pinMode == ThreadPinMode::Cores)
+        {
+            std::set<uint32_t> cores;
+            for (const uint32_t c : cpus)
+                cores.insert(CoreKeyOf(c));
+            Check(cores.size() == cpus.size(),
+                  "no two workers share the same physical core");
+        }
+    }
 
     if (g_failures == 0)
     {

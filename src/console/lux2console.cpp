@@ -232,7 +232,8 @@ namespace
 	}
 
 	// Parse a scene.
-	int RunParse(const char *file, bool render, unsigned int threadCount)
+	int RunParse(const char *file, bool render, unsigned int threadCount,
+			 int pinMode)
 	{
 		std::cout << "lux2: parsing " << file << std::endl;
 
@@ -248,6 +249,9 @@ namespace
 		if (slash != std::string::npos && slash > 0)
 			chdir(scenePath.substr(0, slash).c_str());
 
+		// Pinning must be set before luxInit() so the worker cap and pin
+		// plan are built together.
+		luxSetThreadPinMode(pinMode);
 		luxInit();
 		// Set the thread count before parsing.
 		if (threadCount > 0)
@@ -322,6 +326,7 @@ namespace
 		std::cout << "usage: lux2console [options] <scene.lxs>\n"
 				  << "  --render            render after parsing (default: summary only)\n"
 				  << "  -t, --threads <n>   rendering thread count\n"
+				  << "  --pin <mode>        pin workers to hardware: cores | threads\n"
 				  << "  -v, --verbose       raise log filter to INFO\n"
 				  << "  -h, --help          show this help\n";
 	}
@@ -347,6 +352,7 @@ int main(int argc, char *argv[])
 	// Minimal parsed options.
 	bool render = false;
 	unsigned int threadCount = 0; // 0 -> hardware_concurrency
+	int pinMode = 0;              // 0=off, 1=cores, 2=threads
 	const char *sceneFile = nullptr;
 
 	for (int i = 1; i < argc; ++i)
@@ -356,6 +362,20 @@ int main(int argc, char *argv[])
 			render = true;
 		else if ((a == "-t" || a == "--threads") && i + 1 < argc)
 			threadCount = static_cast<unsigned int>(std::atoi(argv[++i]));
+		else if (a == "--pin" && i + 1 < argc)
+		{
+			const std::string v(argv[++i]);
+			if (v == "cores")
+				pinMode = 1;
+			else if (v == "threads")
+				pinMode = 2;
+			else
+			{
+				std::cerr << "lux2: --pin expects 'cores' or 'threads'"
+						  << std::endl;
+				return EXIT_FAILURE;
+			}
+		}
 		else if (a == "-v" || a == "--verbose")
 			lux2::LuxLogFilter() = lux2::LUX_INFO;
 		else if (a == "-h" || a == "--help")
@@ -374,7 +394,7 @@ int main(int argc, char *argv[])
 	}
 
 	if (sceneFile)
-		return RunParse(sceneFile, render, threadCount);
+		return RunParse(sceneFile, render, threadCount, pinMode);
 
 	std::cout << "lux2: all checks passed" << std::endl;
 	return EXIT_SUCCESS;
