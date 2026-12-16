@@ -76,7 +76,7 @@ namespace lux2
 
         static std::shared_ptr<Medium> CreateMedium(const PluginContext &ctx);
 
-        uint32_t Flags() const override
+        uint32_t flags() const override
         {
             return MF_Analytic | (m_emissive ? MF_Emissive : 0u) |
                    (m_bounded ? MF_Bounded : 0u);
@@ -129,8 +129,8 @@ namespace lux2
             if (!m_emissive)
                 return SWCSpectrumP(0.f);
             // Emission is radiance, illuminant basis.
-            return Clamped(SampleRegular1(m_tblE.data(), sw.binRGB,
-                                          sw.offsetRGB));
+            return ClampedLane(SampleRegular1(m_tblE.data(), sw.binRGB,
+                                              sw.offsetRGB));
         }
 
         void SampleInteraction(const SpectrumWavelengthsP &sw, const RayP &ray,

@@ -69,12 +69,12 @@ namespace lux2
         const int nArea = scene.AreaLightCount();
         out.areaPtrs.clear();
         out.areaPtrs.reserve(size_t(nArea));
-        out.areaById.assign(size_t(std::max(0, nArea)), 0.f);
+        out.areaByLightId.assign(size_t(std::max(0, nArea)), 0.f);
         for (int a = 0; a < nArea; ++a)
         {
             const Light *al = scene.GetAreaLight(a);
             out.areaPtrs.push_back(al);
-            out.areaById[size_t(a)] = al ? al->TotalArea() : 0.f;
+            out.areaByLightId[size_t(a)] = al ? al->TotalArea() : 0.f;
         }
         if (out.multiGroup)
         {
@@ -82,12 +82,12 @@ namespace lux2
             for (int a = 0; a < nArea; ++a)
                 out.areaGroup[a] = scene.AreaLightGroup(a);
         }
-        out.areaByIdx.assign(size_t(std::max(0, out.nLights)), 0.f);
+        out.areaByLightIdx.assign(size_t(std::max(0, out.nLights)), 0.f);
         out.originKindByIdx.assign(size_t(std::max(0, out.nLights)), 0.f);
         for (int i = 0; i < out.nLights; ++i)
         {
             const Light *l = out.lightPtrs[size_t(i)];
-            out.areaByIdx[size_t(i)] = (l && !l->IsInfinite()) ? l->TotalArea() : 0.f;
+            out.areaByLightIdx[size_t(i)] = (l && !l->IsInfinite()) ? l->TotalArea() : 0.f;
             // 1.0 for a positional delta point/spot.
             out.originKindByIdx[size_t(i)] =
                 (l && l->IsDeltaPosition()) ? 1.f : 0.f;

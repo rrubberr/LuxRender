@@ -174,7 +174,7 @@ namespace lux2
     };
 
     // Used with enoki::call for material dispatch.
-    using BSDFPtr = enoki::replace_scalar_t<FloatP, const BSDF *>;
+    using BSDFPtr = PtrArray<BSDF>;
 
 } // namespace lux2
 

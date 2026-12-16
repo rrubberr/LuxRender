@@ -170,7 +170,7 @@ void CheckSmitsTableFold() {
 				lux2::SWCSpectrumP got =
 					lux2::SampleRegular1(tbl, swp.binRGB, swp.offsetRGB);
 				if (illum)
-					got = lux2::Clamped(got);
+					got = lux2::ClampedLane(got);
 				if (!Close(First(got), First(ref))) {
 					std::cerr << "  [dbg t=" << t << " illum=" << illum
 						<< " rgb=(" << rgb.c[0] << "," << rgb.c[1] << ","

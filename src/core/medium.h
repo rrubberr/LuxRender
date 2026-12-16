@@ -120,7 +120,7 @@ namespace lux2
 
         ENOKI_STRUCT(MajorantStateT, dda, tStart, tEnd, sigBar)
     };
-    \
+
     using MajorantState = MajorantStateT<FloatP>;
 
     // ---------------------------------------------------------------------------
@@ -133,7 +133,7 @@ namespace lux2
         virtual ~Medium() = default;
 
         // Bitwise OR of MediumFlags.
-        virtual uint32_t Flags() const = 0;
+        virtual uint32_t flags() const = 0;
 
         // True if the medium contributes nothing anywhere.
         virtual bool IsVacuum() const { return false; }
@@ -269,7 +269,7 @@ namespace lux2
     };
 
     // Type for enoki::call dispatch.
-    using MediumPtr = enoki::replace_scalar_t<FloatP, const Medium *>;
+    using MediumPtr = PtrArray<Medium>;
 
 } // namespace lux2
 

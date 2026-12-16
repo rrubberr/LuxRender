@@ -67,8 +67,8 @@ namespace lux2
         using Point3fP  = Point<Value, 3>;
         using Vector3fP = Vector<Value, 3>;
         using DG        = DifferentialGeometry<Value>;
-        using BSDFPtr   = enoki::replace_scalar_t<Value, const BSDF *>;
-        using MediumPtr = enoki::replace_scalar_t<Value, const Medium *>;
+        using BSDFPtr   = PtrArrayT<Value, BSDF>;
+        using MediumPtr = PtrArrayT<Value, Medium>;
 
         MaskP valid, isMedium;
         Point3fP p;
@@ -115,6 +115,16 @@ namespace lux2
             ev->pdfRev = select(med, ph, ev->pdfRev);
             enoki::masked(*cosTerm, med) = ph;
         }
+    }
+
+    // Overload for callers that don't need the cosine term.
+    inline void EvalVertex(const VertexP &v, const SpectrumWavelengthsP &sw,
+                           const Vector3fP &wi, BSDFEvalP *ev, MaskP active,
+                           TransportMode mode = TransportMode::Radiance,
+                           uint32_t typeMask = uint32_t(BSDFType::All))
+    {
+        FloatP cosTerm;
+        EvalVertex(v, sw, wi, ev, &cosTerm, active, mode, typeMask);
     }
 
     // Sample the continuation direction. typeMask restricts the lobes the

@@ -25,6 +25,7 @@
 #define LUX2_INTEGRATORS_LANE_MATH_H
 
 #include "core/math/geometry.h"
+#include "core/math/math.h"
 #include "core/math/vecp.h"
 
 #include <enoki/array.h>
@@ -35,6 +36,29 @@ namespace lux2
     inline FloatP divp(const FloatP &a, const FloatP &b)
     {
         return select(b > FloatP(0.f), a / b, FloatP(0.f));
+    }
+
+    // 1/x via divp's safe-divide semantics; reads cleaner than divp(1.f, x).
+    inline FloatP invp(const FloatP &x)
+    {
+        return divp(FloatP(1.f), x);
+    }
+
+    // Shorten a shadow/NEE ray so it stops short of a finite emitter.
+    inline FloatP ShortenForEmitter(const FloatP &dist)
+    {
+        return dist - enoki::max(FloatP(EPS_SHADOW_GAP),
+                                 FloatP(EPS_SHADOW_GAP) * dist);
+    }
+
+    // Russian roulette core.
+    inline void RussianRoulette(SWCSpectrumP &beta, MaskP &alive,
+                                const MaskP &rrActive, const FloatP &q,
+                                const FloatP &urr)
+    {
+        const MaskP kill = rrActive && (q < urr);
+        beta = select(rrActive && !kill, beta / max(q, FloatP(EPS_DENOM)), beta);
+        alive &= !kill;
     }
 
     // Power heuristic term p^k.
@@ -64,7 +88,7 @@ namespace lux2
     {
         const Vector3fP d = pNext - p;
         const FloatP d2 = dot(d, d);
-        const FloatP invD2 = divp(FloatP(1.f), d2);
+        const FloatP invD2 = invp(d2);
         const Vector3fP w = d * enoki::sqrt(invD2);
         return pdf * abs(dot(ngNext, w)) * invD2;
     }

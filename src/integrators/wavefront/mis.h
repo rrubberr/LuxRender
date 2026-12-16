@@ -61,7 +61,7 @@ namespace lux2
                             FloatP *outAns, FloatP *outB)
             {
                 const float k = c.cfg.misPower;
-                const FloatP inv = divp(FloatP(1.f), pw(pFwdArea, k));
+                const FloatP inv = invp(pw(pFwdArea, k));
                 // Gate of vertex v-1.
                 const FloatP gatePrev =
                     select(L.specPrev, FloatP(0.f), FloatP(1.f));
@@ -125,7 +125,7 @@ namespace lux2
             const float k = c.cfg.misPower;
             const FloatP wl = pw(t.pE_m, k) * (L.Ans + pw(t.pE_mm1, k) * L.B);
             const FloatP wc = pw(t.pL_s, k) * (E.Ans + pw(t.pL_sp1, k) * E.B);
-            return divp(FloatP(1.f), wl + FloatP(1.f) + wc);
+            return invp(wl + FloatP(1.f) + wc);
         }
 
         // NEE at an eye vertex (s = 1, t >= 2). The light side is the virtual
@@ -149,7 +149,7 @@ namespace lux2
             const FloatP wl = divp(pw(n.pE0, k), pwD0);
             const FloatP tail = pw(n.pL1, k) * (Ans + pw(n.pL2, k) * B);
             const FloatP wc = divp(pw(n.pL0, k), pwD0) * tail;
-            return divp(FloatP(1.f), wl + FloatP(1.f) + wc);
+            return invp(wl + FloatP(1.f) + wc);
         }
 
         // Camera-vertex NEE (s = 1, t = 1).
@@ -161,8 +161,7 @@ namespace lux2
             if (c.cfg.noMis)
                 return FloatP(1.f);
             const float k = c.cfg.misPower;
-            return divp(FloatP(1.f),
-                        divp(pw(pE0, k), pw(pD0, k)) + FloatP(1.f));
+            return invp(divp(pw(pE0, k), pw(pD0, k)) + FloatP(1.f));
         }
 
         // Light vertex to camera (t = 1, s >= 2). TODO: The eye extension is empty
@@ -177,12 +176,12 @@ namespace lux2
                 return FloatP(1.f);
             const float k = c.cfg.misPower;
             const FloatP wl = pw(pE_m, k) * (Ans + pw(pE_mm1, k) * B);
-            return divp(FloatP(1.f), wl + FloatP(1.f));
+            return invp(wl + FloatP(1.f));
         }
 
         // s = 0 the eye path terminated on an emitter. The lane registers
         // describe the last written eye vertex y_1.
-        //   pE0 = prevPdfR * cB / d2
+        //   pE0 = prevPdf * cB / d2
         //   pD0 = pdfLightDirect
         //   pL0 = pLP / area
         //   pL1 = emitPdf * prevCosi / d2
@@ -207,8 +206,7 @@ namespace lux2
             const FloatP AE0 = gatePrev * divp(pw(n.pD0, k), pwL0) / pwE0;
             const FloatP BE0 =
                 (misAns * gatePrev + misRevPrev * misB) / pwE0;
-            return divp(FloatP(1.f),
-                        FloatP(1.f) + pwL0 * (AE0 + pw(n.pL1, k) * BE0));
+            return invp(FloatP(1.f) + pwL0 * (AE0 + pw(n.pL1, k) * BE0));
         }
 
     } // namespace wf

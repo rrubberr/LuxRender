@@ -394,7 +394,6 @@ namespace lux2
                     sppm::SppmEyeConsumer cons(m_ctx, cfg, hooks);
                     PathLanes &st = cons.Tail();
                     st.core.alive = MaskP(false);
-                    st.prevIsMedium = MaskP(false);
                     st.prevRecvHasN = MaskP(true);
                     RetireBuffer retire;
 

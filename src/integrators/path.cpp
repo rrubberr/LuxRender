@@ -66,7 +66,6 @@ namespace lux2
             PathLanes &st = cons.Tail();
             // All lanes start dead.
             st.core.alive = MaskP(false);
-            st.prevIsMedium = MaskP(false);
             st.prevRecvHasN = MaskP(true);
 
             RetireBuffer retire;

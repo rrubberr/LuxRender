@@ -24,8 +24,11 @@
 #ifndef LUX2_INTEGRATORS_LANE_LIGHT_PICK_H
 #define LUX2_INTEGRATORS_LANE_LIGHT_PICK_H
 
+#include "integrators/wavefront/lane/math.h"
 #include "integrators/wavefront/lane/tile_ctx.h"
 
+#include "core/bsdf.h"
+#include "core/bsdf_call.h"
 #include "core/light_call.h"
 #include "core/renderinghints.h"
 
@@ -36,7 +39,7 @@ namespace lux2
     template <typename Value>
     struct LightOriginPickT
     {
-        using LightPtr = enoki::replace_scalar_t<Value, const Light *>;
+        using LightPtr = PtrArrayT<Value, Light>;
         using UInt32P  = enoki::uint32_array_t<Value>;
         using FloatP   = Value;
 
@@ -118,6 +121,55 @@ namespace lux2
             r.idx = pick.idx;
             r.pSel = pick.pSel;
         }
+        return r;
+    }
+
+    // Sampled light subpath origin.
+    struct LightOriginSample
+    {
+        DifferentialGeometryP dg;
+        Vector3fP nVec;     // dg.n as a vector, for SampleF
+        Vector3fP wi;       // sampled emission direction
+        FloatP pdfArea;     // positional density (Dirac 1 for delta lights)
+        FloatP pdfDir;      // directional density
+        SWCSpectrumP Le;    // emitted radiance
+        SWCSpectrumP f;     // emission BSDF's sampled spectrum (delta profile)
+        MaskP delta;        // point/spot (positional delta)
+        MaskP ok;           // origin valid and direction sampled
+    };
+
+    inline LightOriginSample SampleLightOrigin(const TileCtx &c,
+                                               const LightPtr &light,
+                                               const UInt32P &lightIdx,
+                                               const SpectrumWavelengthsP &sw,
+                                               const Point2fP &uPos,
+                                               const FloatP &uComp,
+                                               const Point2fP &uDir,
+                                               const MaskP &gate)
+    {
+        LightOriginSample r;
+        BSDFPtr ebsdf(nullptr);
+        FloatP pdfArea(0.f);
+        SWCSpectrumP Le(0.f);
+        const MaskP okO =
+            light->Sample_Le(sw, uPos.x(), uPos.y(), uComp, &ebsdf, &r.dg,
+                             &pdfArea, &Le, gate);
+
+        r.nVec = Vector3fP(r.dg.n.x(), r.dg.n.y(), r.dg.n.z());
+        BSDFSampleP s0;
+        s0.wi = Vector3fP(0.f);
+        s0.pdf = FloatP(0.f); // never read uninitialised
+        ebsdf->SampleF(sw, r.nVec, r.dg, uDir.x(), uDir.y(), FloatP(0.f), &s0,
+                       TransportMode::Importance, uint32_t(BSDFType::All),
+                       okO && (pdfArea > FloatP(0.f)));
+
+       r.wi = s0.wi;
+        r.pdfArea = pdfArea;
+        r.pdfDir = s0.pdf;
+        r.Le = Le;
+        r.f = s0.f;
+        r.delta = IsDeltaLight(c, lightIdx, gate);
+        r.ok = okO && (r.pdfDir > FloatP(0.f)) && (pdfArea > FloatP(0.f));
         return r;
     }
 

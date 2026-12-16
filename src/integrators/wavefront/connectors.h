@@ -111,7 +111,7 @@ namespace lux2
 
                 const Vector3fP dRaw = L0.p - E.p;
                 const FloatP d2 = dot(dRaw, dRaw);
-                const Vector3fP ewi = dRaw * enoki::sqrt(divp(FloatP(1.f), d2));
+                const Vector3fP ewi = dRaw * enoki::sqrt(invp(d2));
                 const Vector3fP lwi = -ewi;
 
                 // Endpoint is phase on scatter lanes, BSDF on surface lanes.
@@ -149,9 +149,7 @@ namespace lux2
                 // Zero ng = no offset.
                 const Point3fP shadowO = OffsetRay(E.p, E.dg.ng, ewi, FloatP(EPS_RAY));
                 const FloatP dist = enoki::sqrt(d2);
-                const FloatP tmax =
-                    dist - enoki::max(FloatP(EPS_SHADOW_GAP),
-                                      FloatP(EPS_SHADOW_GAP) * dist);
+                const FloatP tmax = ShortenForEmitter(dist);
                 const UInt32P startMed = StartMedium(E, ewi);
                 const ShadowRng rng{seed, sampleIdx, t, Int32P(0),
                                     ConnKey(slot, t, s), BDPT_CONN_SALT};
@@ -162,13 +160,13 @@ namespace lux2
                 const MaskP cont = oc.ok && (tmax > FloatP(0.f));
                 if (!any(cont))
                     return;
-                const SWCSpectrumP Lc = Lc0 * divp(FloatP(1.f), d2) * Tr;
+                const SWCSpectrumP Lc = Lc0 * invp(d2) * Tr;
 
                 const FloatP ecosi =
                     select(E.isMed, FloatP(1.f), abs(dot(ewi, E.dg.ng)));
                 const FloatP lcoso =
                     select(L0.isMed, FloatP(1.f), abs(dot(lwi, L0.dg.ng)));
-                const FloatP invD2 = divp(FloatP(1.f), d2);
+                const FloatP invD2 = invp(d2);
 
                 // Read each endpoint's recursion record.
                 const MisEnd Lm = LoadMisEnd(lightPs, lPath, li, cont);

@@ -53,9 +53,6 @@ namespace lux2
 {
     namespace wf
     {
-        // RNG dimension layout.
-        inline UInt32P EyeDim(int v) { return UInt32P(uint32_t(2 + (v - 1) * 4)); }
-
         // Build a geom record from an Advance event.
         inline VertexGeomP BuildGeom(const Event &ev, const MaskP &validVtx,
                                      const SWCSpectrumP &flux)
@@ -121,14 +118,7 @@ namespace lux2
                              const DifferentialGeometryP &dg, const MaskP &m)
             {
                 MaskP emit = m && neq(h.lightID, UInt32P(LUX_NO_LIGHT));
-                if (!any(emit))
-                    return;
-                if (m_c.multiGroup)
-                {
-                    const Int32P g = enoki::gather<Int32P>(
-                        m_c.areaGroup.data(), h.lightID, emit);
-                    emit = emit && eq(g, Int32P(m_c.activeGroup));
-                }
+                emit = InActiveAreaGroup(m_c, h.lightID, emit);
                 if (!any(emit))
                     return;
 
@@ -145,22 +135,22 @@ namespace lux2
                 const Int32P nE = mL.v + Int32P(1);
                 const Vector3fP dv = h.p - mL.prevP;
                 const FloatP d2 = dot(dv, dv);
-                const FloatP invD2 = divp(FloatP(1.f), d2);
+                const FloatP invD2 = invp(d2);
                 const Vector3fP wDir = dv * enoki::sqrt(invD2);
                 const FloatP cB = abs(dot(wDir, h.ngeo)); // v.coso
 
                 const FloatP area =
-                    enoki::gather<FloatP>(m_c.areaById.data(), h.lightID, cont);
+                    enoki::gather<FloatP>(m_c.areaByLightId.data(), h.lightID, cont);
                 const FloatP emitPdf = abs(dot(wo, dg.n)) * INVPI; // v.pdf
 
                 // O(1) MIS, s = 0.
                 HitLightPdf hp;
-                hp.pE0 = mL.prevPdfR * cB * invD2;
+                hp.pE0 = mL.prevPdf * cB * invD2;
                 // pdfLightDirect uses lsD (the direct strategy's selection);
                 // the light-path term uses lsP.
                 const FloatP pLP = enoki::gather<FloatP>(m_c.lsP->areaPSel.data(),
                                                          h.lightID, cont);
-                hp.pL0 = pLP * divp(FloatP(1.f), area);
+                hp.pL0 = pLP * invp(area);
                 hp.pL1 = emitPdf * mL.prevCosi * invD2;
                 const FloatP pD = enoki::gather<FloatP>(m_c.lsD->areaPSel.data(),
                                                         h.lightID, cont);
@@ -192,6 +182,8 @@ namespace lux2
                 const MaskP miss = core.alive && ev.escape;
                 mL.alpha = select(miss && eq(mL.v, Int32P(1)), FloatP(0.f), mL.alpha);
                 core.alive &= !miss;
+                // No vertex (escape already killed; this catches absorption).
+                core.alive &= ev.surface || ev.scatter;
             }
 
             // Write vertex v, sample the continuation, patch the previous vertex's
@@ -235,7 +227,7 @@ namespace lux2
                 const UInt32P rec = RecIdx(*m_ps, mL.path, mL.v, writeV);
                 StoreGeom(m_ps->arena->geomWords.data(), g, rec, writeV);
 
-                const FloatP invD2 = divp(FloatP(1.f), d2);
+                const FloatP invD2 = invp(d2);
                 // gPrev[v] = cos_out(v-1) / dist(v-1, v). prevCosi carries
                 // cos_out(v-1); GenConnector reads this back as the endpoint's
                 // previous-vertex density.
@@ -244,19 +236,10 @@ namespace lux2
                 // Lanes that continue, only when v+1 < depth.
                 const MaskP sampleV = writeV && ((mL.v + Int32P(1)) < Int32P(m_c.eyeDepth));
 
-                VertexP vtx;
-                vtx.valid = sampleV;
-                vtx.isMedium = mediumEvent;
-                vtx.p = pNew;
-                vtx.dg = ev.dg;
-                vtx.wo = wo;
-                vtx.k = ev.k;
-                vtx.bsdf = ev.bsdf;
-                vtx.med = ev.med;
+                const VertexP vtx = MakeVertex(ev, sampleV, wo);
 
-                // dim = 2 + (v - 1) * 4.
-                const UInt32P dim =
-                    UInt32P(2u) + (UInt32P(mL.v) - UInt32P(1u)) * UInt32P(4u);
+                // Eye bounce dim base 2, stride 4 per vertex.
+                const UInt32P dim = NeeDim(2, mL.v);
                 const Point2fP u2bsdf = src.Get2D(dim);
                 const FloatP ucomp = src.Get1D(dim + UInt32P(2u));
                 m_urr = src.Get1D(dim + UInt32P(3u));
@@ -268,8 +251,7 @@ namespace lux2
                 const MaskP sampOk = sampleV && (m_sample.pdf > FloatP(0.f));
 
                 BSDFEvalP ev2 = ZeroEval();
-                FloatP vtxCos(0.f);
-                EvalVertex(vtx, core.sw, m_sample.wi, &ev2, &vtxCos,
+                EvalVertex(vtx, core.sw, m_sample.wi, &ev2,
                            sampleV && !specular);
 
                 const FloatP pdfR = m_sample.pdf;
@@ -282,7 +264,7 @@ namespace lux2
 
                 // O(1) MIS recursion step for vertex v. pFwd is the forward
                 // arrival density; revPrev is the reverse density of v-1.
-                const FloatP pFwd = mL.prevPdfR * cB * invD2;
+                const FloatP pFwd = mL.prevPdf * cB * invD2;
                 const FloatP revPrev =
                     select(sampOk, pdf * mL.prevCosi * invD2, FloatP(0.f));
                 FloatP Ans, B;
@@ -305,28 +287,16 @@ namespace lux2
 
                 // Russian roulette.
                 const MaskP rrActive = sampleV && ((mL.v + Int32P(1)) > Int32P(RR_START));
-                const MaskP kill = rrActive && (rrR < m_urr);
-                const SWCSpectrumP newBeta = core.beta * f;
-                core.beta = select(rrActive && !kill,
-                                   newBeta * divp(FloatP(1.f), rrR), newBeta);
                 alive &= !(sampleV && !(m_sample.pdf > FloatP(0.f)));
-                alive &= !kill;
+                SWCSpectrumP newBeta = core.beta * f;
+                RussianRoulette(newBeta, alive, rrActive, rrR, m_urr);
+                core.beta = newBeta;
+                // A vertex written at the depth limit has no continuation
+                // sample; don't trace a stale ray past max depth!
+                alive &= !(writeV && !sampleV);
 
                 // Spawn the next ray.
-                const Point3fP surfSpawn =
-                    OffsetRay(ev.hit.p, ev.hit.ngeo, m_sample.wi, FloatP(EPS_RAY));
-                const Point3fP medSpawn = ev.hit.p + m_sample.wi * FloatP(EPS_RAY);
-                core.o = select(alive, select(mediumEvent, medSpawn, surfSpawn),
-                                core.o);
-                core.d = select(alive, m_sample.wi, core.d);
-                core.mint = FloatP(EPS_RAY);
-                core.maxt = FloatP(INF_F);
-                core.time = FloatP(0.f);
-                if (m_c.hasMedia)
-                    core.medium =
-                        select(mediumEvent, core.medium,
-                               select(hitMask, SwapMedium(ev.hit, m_sample.wi),
-                                      core.medium));
+                SpawnContinuation(core, ev, m_sample.wi, m_c.hasMedia);
 
                 // Cone handling.
                 const MaskP coneSpecular =
@@ -336,7 +306,7 @@ namespace lux2
                                    core.cone);
 
                 // Advance registers to vertex.
-                mL.prevPdfR = select(writeV, pdfR, mL.prevPdfR);
+                mL.prevPdf = select(writeV, pdfR, mL.prevPdf);
                 mL.prevCosi = select(writeV, cN, mL.prevCosi);
                 mL.prevP = select(writeV, pNew, mL.prevP);
                 mL.prevN = select(writeV, ev.dg.n, mL.prevN);
@@ -371,15 +341,7 @@ namespace lux2
                     return;
                 const MaskP base = neeMask;
 
-                VertexP evx;
-                evx.valid = base;
-                evx.isMedium = mediumEvent;
-                evx.p = pNew;
-                evx.dg = ev.dg;
-                evx.wo = wo;
-                evx.k = ev.k;
-                evx.bsdf = ev.bsdf;
-                evx.med = ev.med;
+                const VertexP evx = MakeVertex(ev, base, wo);
                 const MaskP recvHasN = RecvHasNormal(hitMask, ev.bsdf);
                 const UInt32P seed = src.seed, sidx = src.sidx;
                 const int neeBase =
@@ -389,12 +351,8 @@ namespace lux2
 
                 ForEachNeeLight(
                     m_c, src, base,
-                    [&](uint32_t s)
-                    {
-                        return NEE_ALL_DIM +
-                               (UInt32P(ei) * UInt32P(m_c.lsD->TaskCount()) +
-                                UInt32P(s)) *
-                                   UInt32P(2u);
+                    [&](uint32_t s) {
+                        return NeeAllDim(ei, m_c.lsD->TaskCount(), s);
                     },
                     NeeOneDims{nd, nd + UInt32P(1u), nd + UInt32P(3u)},
                     [&](const auto &light, const UInt32P &lightIdx,
@@ -406,7 +364,7 @@ namespace lux2
                             SampleLi(core.sw, light, infF, pNew, ev.dg.n,
                                      recvHasN, pSel, uPos, uComp, base);
                         const FloatP invD2l =
-                            divp(FloatP(1.f), li.dist * li.dist);
+                            invp(li.dist * li.dist);
                         const ShadowRng rng{seed, sidx, ei + Int32P(1),
                                             Int32P(0), shadowKey, SHADOW_SALT};
                         const DirectEval de = ShadeDirect(
@@ -426,19 +384,16 @@ namespace lux2
                             select(mediumEvent, FloatP(1.f),
                                    abs(dot(li.wi, ev.dg.ng)));
                         const SWCSpectrumP Lc = core.beta * ef.f * li.Le *
-                                                de.Tr * divp(FloatP(1.f), li.pdfL);
+                                                de.Tr * invp(li.pdfL);
 
                         const FloatP cosLraw = dot(-li.wi, li.n);
                         const FloatP cosL = select(cosLraw > FloatP(0.f), cosLraw,
                                                    FloatP(0.f));
                         const FloatP area = enoki::gather<FloatP>(
-                            m_c.areaByIdx.data(), lightIdx, cont);
+                            m_c.areaByLightIdx.data(), lightIdx, cont);
                         const FloatP pLP = enoki::gather<FloatP>(
                             m_c.lsP->pSel.data(), lightIdx, cont);
-                        const MaskP delta =
-                            enoki::gather<FloatP>(
-                                m_c.originKindByIdx.data(), lightIdx, cont) >
-                            FloatP(0.5f);
+                        const MaskP delta = IsDeltaLight(m_c, lightIdx, cont);
                         // Directional emission density toward the receiver.
                         const FloatP dirPdf =
                             light->Pdf_LeDir(-li.wi, cont && delta);
@@ -449,7 +404,7 @@ namespace lux2
                                        ef.pdf * cosL * invD2l);
                         n.pD0 = select(delta, li.pdfL,
                                        ConvertDensity(pNew, li.pdfL, li.p, li.n));
-                        n.pL0 = select(delta, pLP, pLP * divp(FloatP(1.f), area));
+                        n.pL0 = select(delta, pLP, pLP * invp(area));
                         n.pL1 = select(delta, dirPdf * ecosi * invD2l,
                                        (cosL * INVPI) * ecosi * invD2l);
                         n.pL2 = ef.pdfRev * gPrev;
@@ -497,6 +452,8 @@ namespace lux2
             {
                 m_mediumEvent = ev.scatter;
                 core.alive &= !(core.alive && ev.escape);
+                // No vertex.
+                core.alive &= ev.surface || ev.scatter;
             }
 
             // Build the emitter origin and set up first ray.
@@ -515,39 +472,25 @@ namespace lux2
                 const FloatP uComp0 = src.Get1D(lo + UInt32P(3u));
                 const Point2fP uDir = src.Get2D(lo + UInt32P(4u));
 
-                BSDFPtr ebsdf(nullptr);
-                DifferentialGeometryP edg;
-                FloatP pdfArea(0.f);
-                SWCSpectrumP Le(0.f);
-                const MaskP okOrigin = selLight->Sample_Le(
-                    mL.core.sw, uPos.x(), uPos.y(), uComp0, &ebsdf, &edg, &pdfArea,
-                    &Le, la);
+                const LightOriginSample os =
+                    SampleLightOrigin(m_c, selLight, selIdx, mL.core.sw, uPos,
+                                      uComp0, uDir, la);
+                const DifferentialGeometryP &edg = os.dg;
+                const Vector3fP &nVec = os.nVec;
+                const Vector3fP wi0 = os.wi;
+                const FloatP pdfArea = os.pdfArea;
+                const FloatP pdfDir = os.pdfDir;
+                const SWCSpectrumP Le = os.Le;
+                const MaskP delta = os.delta;
+                const MaskP ok = os.ok;
 
-                // Positional delta point/spot so read from the table.
-                const MaskP delta =
-                    enoki::gather<FloatP>(m_c.originKindByIdx.data(), selIdx,
-                                          fill) > FloatP(0.5f);
-
-                const Vector3fP nVec(edg.n.x(), edg.n.y(), edg.n.z());
-                BSDFSampleP s0;
-                s0.wi = Vector3fP(0.f);
-                s0.pdf = FloatP(0.f); // never read uninitialised
-                ebsdf->SampleF(mL.core.sw, nVec, edg, uDir.x(), uDir.y(), FloatP(0.f),
-                               &s0, TransportMode::Importance,
-                               uint32_t(BSDFType::All),
-                               okOrigin && (pdfArea > FloatP(0.f)));
-                const Vector3fP wi0 = s0.wi;
-                const FloatP pdfDir = s0.pdf;
-                const MaskP ok = okOrigin && (pdfDir > FloatP(0.f)) &&
-                                 (pdfArea > FloatP(0.f));
-
-                // pdfArea is the Dirac coefficient 1.
+                // BDPT origin flux: pdfArea is the Dirac coefficient 1.
                 const FloatP aF0 = selPdf * pdfArea;
-                const FloatP invPdf = divp(FloatP(1.f), pdfDir);
+                const FloatP invPdf = invp(pdfDir);
                 const FloatP cos0 = abs(dot(wi0, edg.n));
                 // Intensity profile (falloff in s0.f), no cosine.
                 const SWCSpectrumP f0 =
-                    select(delta, s0.f * invPdf, SWCSpectrumP(cos0 * invPdf));
+                    select(delta, os.f * invPdf, SWCSpectrumP(cos0 * invPdf));
                 const FloatP cosi0 = abs(dot(nVec, edg.ng));
                 // zero => gPrev[1] = 0 and pRev[0] = 0 (s=0 excluded).
                 const FloatP coso0 =
@@ -564,7 +507,7 @@ namespace lux2
                 g.dp_ds = edg.dp_ds;
                 g.dp_dt = edg.dp_dt;
                 g.uv = Point2fP(edg.uv_u, edg.uv_v);
-                g.flux = select(ok, Le * divp(FloatP(1.f), aF0), SWCSpectrumP(0.f));
+                g.flux = select(ok, Le * invp(aF0), SWCSpectrumP(0.f));
                 g.k = FloatP(0.f);
                 g.footprint = FloatP(0.f);
                 g.spare0 = FloatP(0.f);
@@ -578,20 +521,16 @@ namespace lux2
                 const UInt32P rec0 = RecIdx(*m_ps, mL.path, Int32P(0), ok);
                 StoreGeom(m_ps->arena->geomWords.data(), g, rec0, ok);
 
-                // Origin record {A, B, gPrev, bits}. A[0] = 1/pw(pL0) is the
-                // seed the O(1) recursion reads at vertex 1 (f = pw(pD0)*A[0]);
-                // the origin is non-specular so Ans == A. gPrev is unused at
-                // the origin (no previous vertex).
+                // Origin record {A, B, gPrev, bits}.
                 const float k = m_c.cfg.misPower;
                 VertexMisP mv;
-                mv.A = select(ok, divp(FloatP(1.f), pw(aF0, k)), FloatP(0.f));
+                mv.A = select(ok, invp(pw(aF0, k)), FloatP(0.f));
                 mv.B = FloatP(0.f);
                 mv.gPrev = FloatP(0.f);
                 mv.bits = UInt32P(0u);
                 StoreMis(m_ps->arena->misWords.data(), mv, rec0, ok);
 
-                // Seed the recursion: A[0] becomes the running Ans so vertex 1
-                // folds f = pw(pD0) * A[0] into its own record.
+                // Seed the recursion.
                 mL.misAns = select(ok, mv.A, mL.misAns);
 
                 // Record the selected light index.
@@ -617,7 +556,7 @@ namespace lux2
 
                 mL.v = select(fill, select(ok, Int32P(1), Int32P(0)), mL.v);
                 mL.prevPdf = select(ok, pdfDir, mL.prevPdf);
-                mL.prevCoso = select(ok, coso0, mL.prevCoso);
+                mL.prevCosi = select(ok, coso0, mL.prevCosi);
                 mL.prevP = select(ok, edg.p, mL.prevP);
                 mL.prevN = select(ok, edg.n, mL.prevN);
                 return ok;
@@ -641,11 +580,11 @@ namespace lux2
                 const Point3fP pNew = ev.hit.p;
                 const Vector3fP dv = pNew - mL.prevP;
                 const FloatP d2 = dot(dv, dv);
-                const FloatP invD2 = divp(FloatP(1.f), d2);
+                const FloatP invD2 = invp(d2);
                 const FloatP cB = select(mediumEvent, FloatP(1.f),
                                          abs(dot(wi, ev.dg.ng))); // v.cosi
                 // gPrev[v] = cos_out(v-1) / dist(v-1, v).
-                const FloatP gPrev = mL.prevCoso * invD2;
+                const FloatP gPrev = mL.prevCosi * invD2;
 
                 // Write vertex.
                 VertexGeomP g = BuildGeom(ev, writeV, core.beta);
@@ -665,15 +604,7 @@ namespace lux2
                 const MaskP sampleV =
                     writeV && ((mL.v + Int32P(1)) < Int32P(m_c.lightDepth));
 
-                VertexP vtx;
-                vtx.valid = sampleV;
-                vtx.isMedium = mediumEvent;
-                vtx.p = pNew;
-                vtx.dg = ev.dg;
-                vtx.wo = wi;
-                vtx.k = ev.k;
-                vtx.bsdf = ev.bsdf;
-                vtx.med = ev.med;
+                const VertexP vtx = MakeVertex(ev, sampleV, wi);
 
                 // LightBounce(loBase, s) with s == mL.v: loBase + 6 + (v-1)*4.
                 const UInt32P dim =
@@ -690,8 +621,7 @@ namespace lux2
                 const MaskP sampOk = sampleV && (m_sample.pdf > FloatP(0.f));
 
                 BSDFEvalP ev2 = ZeroEval();
-                FloatP vtxCos(0.f);
-                EvalVertex(vtx, core.sw, m_sample.wi, &ev2, &vtxCos,
+                EvalVertex(vtx, core.sw, m_sample.wi, &ev2,
                            sampleV && !specular, TransportMode::Importance);
 
                 const FloatP pdf = m_sample.pdf;
@@ -702,14 +632,11 @@ namespace lux2
                 const FloatP f = m_sample.f;
                 const MaskP specNow = sampleV && specular;
 
-                // O(1) MIS recursion step. pFwd is the forward arrival density
-                // (legacy dAW[v]); revPrev the reverse density of v-1.
-                // At vertex 1 the f factor folds the direct density against
-                // the origin seed: f = pw(pD0) * A[0], where A[0] is the carried misAns.
+                // O(1) MIS recursion step.
                 const float k = m_c.cfg.misPower;
                 const FloatP pFwd = mL.prevPdf * cB * invD2;
                 const FloatP revPrev =
-                    select(sampOk, pdfR * mL.prevCoso * invD2, FloatP(0.f));
+                    select(sampOk, pdfR * mL.prevCosi * invD2, FloatP(0.f));
                 const FloatP f1 =
                     select(v1, pw(directPdf1, k) * mL.misAns, FloatP(1.f));
                 FloatP Ans, B;
@@ -729,36 +656,21 @@ namespace lux2
                 LightVertexToCamera(src, core, ev, writeV && (mL.v >= Int32P(1)),
                                     vtx, core.beta, Ans, B, gPrev);
 
-                const FloatP rrR = min(
-                    FloatP(1.f), max(m_c.eyeRR, f * cB * divp(FloatP(1.f), cN)));
                 const FloatP rr = min(FloatP(1.f), max(m_c.lightRR, f));
 
                 // Russian roulette uses light.rr (forward).
                 const MaskP rrActive = sampleV && ((mL.v + Int32P(1)) > Int32P(RR_START));
-                const MaskP kill = rrActive && (rr < m_urr);
-                const SWCSpectrumP newBeta = core.beta * f;
-                core.beta =
-                    select(rrActive && !kill, newBeta * divp(FloatP(1.f), rr), newBeta);
                 alive &= !(sampleV && !(m_sample.pdf > FloatP(0.f)));
-                alive &= !kill;
+                SWCSpectrumP newBeta = core.beta * f;
+                RussianRoulette(newBeta, alive, rrActive, rr, m_urr);
+                core.beta = newBeta;
+                // A vertex written at the depth limit has no continuation!
+                alive &= !(writeV && !sampleV);
 
-                const Point3fP surfSpawn =
-                    OffsetRay(ev.hit.p, ev.hit.ngeo, m_sample.wi, FloatP(EPS_RAY));
-                const Point3fP medSpawn = ev.hit.p + m_sample.wi * FloatP(EPS_RAY);
-                core.o = select(alive, select(mediumEvent, medSpawn, surfSpawn),
-                                core.o);
-                core.d = select(alive, m_sample.wi, core.d);
-                core.mint = FloatP(EPS_RAY);
-                core.maxt = FloatP(INF_F);
-                core.time = FloatP(0.f);
-                if (m_c.hasMedia)
-                    core.medium =
-                        select(mediumEvent, core.medium,
-                               select(hitMask, SwapMedium(ev.hit, m_sample.wi),
-                                      core.medium));
+                SpawnContinuation(core, ev, m_sample.wi, m_c.hasMedia);
 
                 mL.prevPdf = select(writeV, pdf, mL.prevPdf);
-                mL.prevCoso = select(writeV, cN, mL.prevCoso);
+                mL.prevCosi = select(writeV, cN, mL.prevCosi);
                 mL.prevP = select(writeV, pNew, mL.prevP);
                 mL.prevN = select(writeV, ev.dg.n, mL.prevN);
                 m_wrote = writeV;
@@ -776,9 +688,7 @@ namespace lux2
             void SetTail(const LightLanes &t) { mL = t; }
 
         private:
-            // Light vertex -> camera (t = 1, s = v+1). The eye extension is
-            // empty (the t=0 "light hits the lens" strategy is not implemented),
-            // so wc = 0 and w = 1 / (pw(pE_m) * (Ans + pw(pE_mm1) * B) + 1).
+            // Light vertex -> camera (t = 1, s = v+1).
             void LightVertexToCamera(const SamplerSource &src, LaneCore &core,
                                      const Event &ev, const MaskP &gate,
                                      const VertexP &vtx,
@@ -791,7 +701,7 @@ namespace lux2
                 const Point3fP E0 = LoadCamOrigin(*m_tbl, sample, gate);
                 const Vector3fP dRaw = vtx.p - E0;
                 const FloatP d2 = dot(dRaw, dRaw);
-                const Vector3fP ewi = dRaw * enoki::sqrt(divp(FloatP(1.f), d2));
+                const Vector3fP ewi = dRaw * enoki::sqrt(invp(d2));
                 const Vector3fP lwi = -ewi;
 
                 FloatP px(0.f), py(0.f), We(0.f), cosCam(0.f);
@@ -811,9 +721,7 @@ namespace lux2
                 if (!any(pre))
                     return;
                 const FloatP dist = enoki::sqrt(d2);
-                const FloatP tmax =
-                    dist - enoki::max(FloatP(EPS_SHADOW_GAP),
-                                      FloatP(EPS_SHADOW_GAP) * dist);
+                const FloatP tmax = ShortenForEmitter(dist);
                 const ShadowRng rng{src.seed, src.sidx, Int32P(0), Int32P(0),
                                     ConnKey(mL.lpSlot, Int32P(1),
                                             mL.v + Int32P(1)),
@@ -824,9 +732,9 @@ namespace lux2
                 const MaskP cont = oc.ok && (tmax > FloatP(0.f));
                 if (!any(cont))
                     return;
-                const SWCSpectrumP Lc = Lc0 * divp(FloatP(1.f), d2) * oc.Tr;
+                const SWCSpectrumP Lc = Lc0 * invp(d2) * oc.Tr;
 
-                const FloatP invD2c = divp(FloatP(1.f), d2);
+                const FloatP invD2c = invp(d2);
                 const FloatP lcoso =
                     select(vtx.isMedium, FloatP(1.f), abs(dot(lwi, vtx.dg.ng)));
                 const FloatP pE_m = We * lcoso * invD2c;
@@ -835,13 +743,11 @@ namespace lux2
                 m_film->SplatLight(px, py, Lc * w, core.sw, cont);
             }
 
-            // directPdf1 = area-measure density of light[0] seen from vertex 1,
-            // including the lsD selection pdf. Feeds f at the light vertex 1.
+            // directPdf1 = area-measure density of light[0] seen from vertex 1.
             FloatP PatchDirectPdf1(const SamplerSource &, const Event &ev,
                                    const MaskP &v1)
             {
                 // Origin position/normal and the selected light index.
-                // Only p/n/ng of the emitter vertex are used.
                 const EmitVertexData o =
                     LoadEmitVertex(*m_ps, mL.path, Int32P(0), v1);
                 const uint32_t *lid = m_ps->lightIdx.data();
@@ -866,9 +772,7 @@ namespace lux2
                 const FloatP areaD =
                     ConvertDensity(ev.hit.p, pdfSolid, o.p, o.dg.ng);
                 // Delta f1 = pw(pD,k) * A[0] = (pD/pLP)^k.
-                const MaskP delta =
-                    enoki::gather<FloatP>(m_c.originKindByIdx.data(), selIdx,
-                                          v1) > FloatP(0.5f);
+                const MaskP delta = IsDeltaLight(m_c, selIdx, v1);
                 return select(delta, pD, areaD);
             }
 

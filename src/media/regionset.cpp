@@ -102,11 +102,11 @@ namespace lux2
 
         const BBox wb = c->Bounds();
         m_worldUnion = Union(m_worldUnion, wb);
-        if (c->Flags() & MF_Emissive)
+        if (c->flags() & MF_Emissive)
             m_emissive = true;
     }
 
-    uint32_t RegionSetMedium::Flags() const
+    uint32_t RegionSetMedium::flags() const
     {
         return MF_Tracked | MF_Bounded | (m_emissive ? MF_Emissive : 0u);
     }

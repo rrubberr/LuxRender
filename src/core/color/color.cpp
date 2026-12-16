@@ -144,7 +144,7 @@ namespace lux2
 
         result *= FloatP(W.scale);
         if (W.clamp)
-            result = Clamped(result);
+            result = ClampedLane(result);
 
         return result;
     }

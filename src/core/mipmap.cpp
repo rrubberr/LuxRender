@@ -21,6 +21,7 @@
 
 #include "core/mipmap.h"
 
+#include "core/color/spectrum.h"
 #include "core/error.h"
 
 #include <algorithm>
@@ -431,8 +432,8 @@ namespace lux2
             return channels >= 3 ? (px[0] + px[1] + px[2]) * (1.f / 3.f) : px[0];
         case TexChannel::WMean:
             return channels >= 3
-                       ? 0.212671f * px[0] + 0.715160f * px[1] +
-                             0.072169f * px[2]
+                       ? REC709_LUMA_R * px[0] + REC709_LUMA_G * px[1] +
+                             REC709_LUMA_B * px[2]
                        : px[0];
         }
         return px[0];

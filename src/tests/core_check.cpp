@@ -114,10 +114,10 @@ void CheckSpectrum() {
 
 	// Monochromatic.
 	SWCSpectrumP black = FloatP(0.f);
-	Check(enoki::all(IsBlack(black)), "black spectrum IsBlack");
-	Check(enoki::none(IsBlack(s)), "non-black spectrum !IsBlack");
+	Check(enoki::all(IsBlackLane(black)), "black spectrum IsBlack");
+	Check(enoki::none(IsBlackLane(s)), "non-black spectrum !IsBlack");
 
-	SWCSpectrumP clamped = Clamped(s * -1.f);
+	SWCSpectrumP clamped = ClampedLane(s * -1.f);
 	Check(enoki::all(clamped == FloatP(0.f)), "Clamped to zero");
 
 	// Enoki select + fmadd.

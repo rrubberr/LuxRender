@@ -52,6 +52,14 @@ namespace lux2
     using UInt64 = std::uint64_t;
     using UInt64P = enoki::Packet<UInt64, PACKET_WIDTH>;
 
+    // An SoA array of const T* with the given lane value type.
+    template <typename Value, typename T>
+    using PtrArrayT = enoki::replace_scalar_t<Value, const T *>;
+
+    // The common FloatP width case.
+    template <typename T>
+    using PtrArray = PtrArrayT<FloatP, T>;
+
 } // namespace lux2
 
 #endif // LUX2_VECP_H

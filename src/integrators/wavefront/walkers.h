@@ -164,9 +164,9 @@ namespace lux2
                     if (!any(cont))
                         return;
                     const SWCSpectrumP Lc =
-                        We * li.Le * oc.Tr * divp(FloatP(1.f), li.pdfL);
+                        We * li.Le * oc.Tr * invp(li.pdfL);
 
-                    const FloatP invD2 = divp(FloatP(1.f), d2);
+                    const FloatP invD2 = invp(d2);
                     const FloatP cosLraw = dot(-li.wi, li.n);
                     const FloatP cosL =
                         select(cosLraw > FloatP(0.f), cosLraw, FloatP(0.f));
@@ -205,7 +205,7 @@ namespace lux2
 
             const UInt32P paths = AllocPaths(ps, fill);
 
-            // Solid-angle density of the primary ray. Seeds prevPdfR so the
+            // Solid-angle density of the primary ray. Seeds prevPdf so the
             // first surface vertex stores dARW[1] = camPdf * cos(v1) / d2.
             const FloatP camPdf = camera.Pdf(plan.primary, fill);
 
@@ -214,7 +214,7 @@ namespace lux2
             fresh.slot = slots;
             fresh.v = Int32P(1);
             fresh.core.medium = c.cameraMediumID;
-            fresh.prevPdfR = camPdf;
+            fresh.prevPdf = camPdf;
             lane = Blend(fill, fresh, lane);
 
             WriteCameraVertex(ps, c, tbl, lane, fill);

@@ -130,7 +130,7 @@ namespace lux2
                         // Equiangular handles finite area lights only so point/
                         // spot keep their Sample_Li volume NEE in OnVertex.
                         const MaskP isArea =
-                            enoki::gather<FloatP>(m_c.areaByIdx.data(),
+                            enoki::gather<FloatP>(m_c.areaByLightIdx.data(),
                                                   lightIdx, la) > FloatP(0.f);
                         MaskP m = la && (infF < FloatP(0.5f)) && isArea;
                         if (!any(m))
@@ -169,7 +169,7 @@ namespace lux2
                         const Vector3fP seg(ldg.p - x);
                         const FloatP r2 = dot(seg, seg);
                         const FloatP dist = sqrt(r2);
-                        const Vector3fP wi = seg / max(dist, FloatP(1e-8f));
+                        const Vector3fP wi = seg / max(dist, FloatP(EPS_DENOM));
                         const FloatP cosL = -dot(ldg.n, wi);
 
                         LiSample li;
@@ -178,8 +178,7 @@ namespace lux2
                         li.wi = wi;
                         li.n = ldg.n;
                         li.dist = dist;
-                        li.tmax = dist - max(FloatP(EPS_SHADOW_GAP),
-                                             FloatP(EPS_SHADOW_GAP) * dist);
+                        li.tmax = ShortenForEmitter(dist);
                         li.pdfPos = pdfArea;
                         li.pdfL = pdfArea * pSel;
                         li.Le = Le;
@@ -246,15 +245,7 @@ namespace lux2
                     return;
                 const Vector3fP wo = -core.d;
 
-                VertexP vtx;
-                vtx.valid = valid;
-                vtx.isMedium = mediumEvent;
-                vtx.p = ev.hit.p; // Advance sets hit.p for both kinds
-                vtx.dg = ev.dg;   // zeroed on medium lanes
-                vtx.wo = wo;
-                vtx.k = ev.k;
-                vtx.bsdf = ev.bsdf; // null on medium lanes
-                vtx.med = ev.med;
+                const VertexP vtx = MakeVertex(ev, valid, wo);
 
                 alive &= !(valid && depth >= Int32P(m_cfg.maxDepth));
                 const MaskP vtxAlive = valid && alive;
@@ -282,13 +273,7 @@ namespace lux2
                     const DimsT dims = Dims();
                     ForEachNeeLight(
                         m_c, src, vtxAlive,
-                        [&](uint32_t s)
-                        {
-                            return NEE_ALL_DIM +
-                                   (UInt32P(bounce) * UInt32P(nT) +
-                                    UInt32P(s)) *
-                                       UInt32P(2u);
-                        },
+                        [&](uint32_t s) { return NeeAllDim(bounce, nT, s); },
                         NeeOneDims{dims.sel, dims.pos, dims.comp},
                         [&](const auto &light, const UInt32P &lightIdx,
                             const UInt32P &shadowKey, const FloatP &infF,
@@ -298,7 +283,7 @@ namespace lux2
                             // Equiangular handles finite area lights at the
                             // medium vertex so disable their surface NEE.
                             const MaskP isArea =
-                                enoki::gather<FloatP>(m_c.areaByIdx.data(),
+                                enoki::gather<FloatP>(m_c.areaByLightIdx.data(),
                                                       lightIdx, la) >
                                 FloatP(0.f);
                             const MaskP lb =
@@ -523,12 +508,7 @@ namespace lux2
             {
                 mL.core.alive = MaskP(false);
                 mL.core.sw = passSw;
-                m_sw = passSw; // constant along the photon path
                 // sw is fixed for the consumer's lifetime.
-                const XYZColorP cie = SWCToXYZ(SWCSpectrumP(1.f), passSw);
-                m_cieX = cie[0];
-                m_cieY = cie[1];
-                m_cieZ = cie[2];
                 mL.core.beta = SWCSpectrumP(0.f);
                 mL.core.medium = UInt32P(LUX2_MEDIUM_CLEAR);
                 mL.core.o = Point3fP(0.f);
@@ -573,41 +553,20 @@ namespace lux2
                 const FloatP uComp = src.Get1D(UInt32P(3u));
                 const Point2fP uDir = src.Get2D(UInt32P(4u));
 
-                BSDFPtr ebsdf(nullptr);
-                DifferentialGeometryP edg;
-                FloatP pdfArea(0.f);
-                SWCSpectrumP Le(0.f);
-                const MaskP okO = pick.light->Sample_Le(
-                    mL.core.sw, uPos.x(), uPos.y(), uComp, &ebsdf, &edg,
-                    &pdfArea, &Le, la);
+                const LightOriginSample os = SampleLightOrigin(
+                    m_c, pick.light, pick.idx, mL.core.sw, uPos, uComp, uDir, la);
+                const DifferentialGeometryP &edg = os.dg;
+                const Vector3fP wi = os.wi;
 
-                // TODO: Unsupported lights (e.g. infinite) are dropped.
-                const MaskP hasBSDF = okO && (pdfArea > FloatP(0.f));
-
-                const Vector3fP nVec(edg.n.x(), edg.n.y(), edg.n.z());
-                BSDFSampleP s0;
-                s0.wi = Vector3fP(0.f);
-                s0.pdf = FloatP(0.f);
-                ebsdf->SampleF(mL.core.sw, nVec, edg, uDir.x(), uDir.y(),
-                               FloatP(0.f), &s0, TransportMode::Importance,
-                               uint32_t(BSDFType::All), hasBSDF);
-
-                const Vector3fP wi = s0.wi;
-                const FloatP pdfDir = s0.pdf;
-
-                // Delta point/spot.
-                const MaskP delta =
-                    enoki::gather<FloatP>(m_c.originKindByIdx.data(), pick.idx,
-                                          la) > FloatP(0.5f);
+                // SPPM photon flux Le * cos / (pSel * pdfArea * pdfDir).
                 const FloatP invMeasure =
-                    divp(FloatP(1.f), pick.pSel * pdfArea * pdfDir);
-                const FloatP cos0 = abs(dot(s0.wi, edg.n));
-                const SWCSpectrumP fluxArea = Le * cos0 * invMeasure;
-                const SWCSpectrumP fluxDelta = Le * s0.f * invMeasure;
-                const SWCSpectrumP beta = select(delta, fluxDelta, fluxArea);
+                    invp(pick.pSel * os.pdfArea * os.pdfDir);
+                const FloatP cos0 = abs(dot(wi, edg.n));
+                const SWCSpectrumP fluxArea = os.Le * cos0 * invMeasure;
+                const SWCSpectrumP fluxDelta = os.Le * os.f * invMeasure;
+                const SWCSpectrumP beta = select(os.delta, fluxDelta, fluxArea);
 
-                const MaskP ok = hasBSDF && (s0.pdf > FloatP(0.f)) &&
-                                 (pick.pSel > FloatP(0.f));
+                const MaskP ok = os.ok && (pick.pSel > FloatP(0.f));
 
                 mL.core.o = select(fill, edg.p, mL.core.o);
                 mL.core.d = select(fill, wi, mL.core.d);
@@ -675,15 +634,7 @@ namespace lux2
                               medAlive && indirectOk);
 
                 // Importance transport.
-                VertexP vtx;
-                vtx.valid = valid;
-                vtx.isMedium = mediumEvent;
-                vtx.p = ev.hit.p;
-                vtx.dg = ev.dg;
-                vtx.wo = wo;
-                vtx.k = ev.k;
-                vtx.bsdf = ev.bsdf;
-                vtx.med = ev.med;
+                const VertexP vtx = MakeVertex(ev, valid, wo);
 
                 const UInt32P base =
                     UInt32P(8u) + UInt32P(mL.bounce) * UInt32P(4u);
@@ -699,42 +650,30 @@ namespace lux2
             // Efficiency RR on the sampled spectrum ratio.
             void Survival(LaneCore &core)
             {
-                const MaskP rr = core.alive && (mL.depth >= Int32P(3));
+                const MaskP rr = core.alive && (mL.depth >= Int32P(RR_START));
                 if (!any(rr))
                     return;
                 const FloatP q =
                     min(FloatP(1.f), max(m_sample.f, FloatP(0.f)));
-                const MaskP kill = rr && (q < m_urr);
-                core.beta = select(rr && !kill,
-                                   core.beta / max(q, FloatP(EPS_DENOM)),
-                                   core.beta);
-                core.alive &= !kill;
+                RussianRoulette(core.beta, core.alive, rr, q, m_urr);
             }
 
             void PostVertex(LaneCore &core, const Event &ev)
             {
-                const MaskP mediumEvent = m_mediumEvent;
-                const MaskP hitMask = ev.surface;
-                const MaskP valid = hitMask || mediumEvent;
+                const MaskP valid = ev.surface || m_mediumEvent;
                 core.beta = select(core.alive, core.beta * m_sample.f,
                                    core.beta);
-                const Point3fP surfSpawn = OffsetRay(
-                    ev.hit.p, ev.hit.ngeo, m_sample.wi, FloatP(EPS_RAY));
-                const Point3fP medSpawn =
-                    ev.hit.p + m_sample.wi * FloatP(EPS_RAY);
-                core.o = select(valid,
-                                select(mediumEvent, medSpawn, surfSpawn),
-                                core.o);
-                core.d = select(valid, m_sample.wi, core.d);
-                core.mint = select(valid, FloatP(EPS_RAY), core.mint);
-                core.maxt = select(valid, FloatP(INF_F), core.maxt);
-                if (m_c.hasMedia)
-                    // Required after glass/boundary hits.
-                    core.medium =
-                        select(mediumEvent, core.medium,
-                               select(hitMask, SwapMedium(ev.hit, m_sample.wi),
-                                      core.medium));
-                // valid?.
+
+                // Kill a photon that has reached its depth limit before
+                // spawning.
+                const int maxD = (m_h.prm->maxPhotonVolumeDepth >= 0)
+                                     ? m_h.prm->maxPhotonVolumeDepth
+                                     : m_h.prm->maxPhotonDepth;
+                const int limit = std::max(m_h.prm->maxPhotonDepth, maxD);
+                core.alive &= (mL.depth + Int32P(1)) < Int32P(limit);
+
+                SpawnContinuation(core, ev, m_sample.wi, m_c.hasMedia);
+
                 mL.depth = select(valid, mL.depth + Int32P(1), mL.depth);
                 mL.bounce =
                     select(valid, mL.bounce + Int32P(1), mL.bounce);
@@ -767,10 +706,6 @@ namespace lux2
             BSDFSampleP m_sample;
             MaskP m_mediumEvent = MaskP(false);
             FloatP m_urr = FloatP(0.f);
-            // CIE weight.
-            FloatP m_cieX, m_cieY, m_cieZ;
-            // Pass wavelength (constant).
-            SpectrumWavelengthsP m_sw;
         };
 
     } // namespace sppm

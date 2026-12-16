@@ -521,7 +521,7 @@ struct VertexTestMedium : public Medium
     mutable int phaseCalls = 0;
     explicit VertexTestMedium(float kk) : k(kk) {}
 
-    uint32_t Flags() const override { return MF_Analytic; }
+    uint32_t flags() const override { return MF_Analytic; }
     SWCSpectrumP SigmaA(const SpectrumWavelengthsP &, const Point3fP &,
                         MaskP) const override { return SWCSpectrumP(0.1f); }
     SWCSpectrumP SigmaS(const SpectrumWavelengthsP &, const Point3fP &,
@@ -690,7 +690,7 @@ struct ForcedTrackedMedium : public TrackedMedium
                         float k_ = 0.f)
         : sa(sa_), ss(ss_), Le(Le_), mult(mult_), k(k_) {}
 
-    uint32_t Flags() const override { return MF_Tracked; }
+    uint32_t flags() const override { return MF_Tracked; }
     SWCSpectrumP SigmaA(const SpectrumWavelengthsP &, const Point3fP &,
                         MaskP) const override { return SWCSpectrumP(sa); }
     SWCSpectrumP SigmaS(const SpectrumWavelengthsP &, const Point3fP &,

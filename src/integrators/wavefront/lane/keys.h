@@ -36,6 +36,13 @@ namespace lux2
     constexpr uint32_t NEE_ALL_DIM = 1u << 20;
     constexpr uint32_t LIGHT_ALL_DIM = 1u << 22;
 
+    // Per-bounce, per-light "all" NEE selection dim.
+    inline UInt32P NeeAllDim(const Int32P &bounce, uint32_t nT, uint32_t s)
+    {
+        return UInt32P(NEE_ALL_DIM) +
+               (UInt32P(bounce) * UInt32P(nT) + UInt32P(s)) * UInt32P(2u);
+    }
+
     // Connection RNG key for a light subpath slot and vertex counts.
     inline UInt32P ConnKey(const UInt32P &lightSlot, const Int32P &nE,
                            const Int32P &nL)

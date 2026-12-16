@@ -30,6 +30,8 @@
 #include "core/math/vecp.h"
 #include "core/renderinghints.h"
 
+#include <enoki/array.h>
+
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -79,8 +81,8 @@ namespace lux2
         // Area lights by area id, and by lightPtrs.
         std::vector<const Light *> areaPtrs;
         std::vector<std::int32_t> areaGroup;
-        std::vector<float> areaById;
-        std::vector<float> areaByIdx;
+        std::vector<float> areaByLightId;
+        std::vector<float> areaByLightIdx;
         // Origin kind per lightPtrs index.
         std::vector<float> originKindByIdx;
 
@@ -94,6 +96,25 @@ namespace lux2
 
     // Fill everything derivable from the scene.
     void BuildTileCtx(const Scene &scene, const TileCtxOptions &opts, TileCtx &out);
+
+    // Positional delta light (point/spot) at a lightPtrs index.
+    inline MaskP IsDeltaLight(const TileCtx &c, const UInt32P &lightIdx,
+                              const MaskP &active)
+    {
+        return enoki::gather<FloatP>(c.originKindByIdx.data(), lightIdx, active) >
+               FloatP(0.5f);
+    }
+
+    // Area lights whose group matches the active group.
+    inline MaskP InActiveAreaGroup(const TileCtx &c, const UInt32P &lightID,
+                                   const MaskP &active)
+    {
+        if (!c.multiGroup)
+            return active;
+        const Int32P g =
+            enoki::gather<Int32P>(c.areaGroup.data(), lightID, active);
+        return active && eq(g, Int32P(c.activeGroup));
+    }
 
 } // namespace lux2
 

@@ -55,7 +55,7 @@ namespace lux2
             UInt32P slot; // sample slot
             Int32P v;     // vertices written
             FloatP alpha; // film coverage
-            FloatP prevPdfR, prevCosi;
+            FloatP prevPdf, prevCosi;
             Point3fP prevP;
             Normal3fP prevN;
             MaskP prevRecvHasN; // Pdf_L hemisphere test at the previous vertex
@@ -84,7 +84,7 @@ namespace lux2
                 s.slot = plan.sampleIdx;
                 s.v = Int32P(0);
                 s.alpha = FloatP(0.f);
-                s.prevPdfR = FloatP(0.f);
+                s.prevPdf = FloatP(0.f);
                 s.prevCosi = FloatP(0.f);
                 s.prevP = cam.o;
                 s.prevN = Normal3fP(0.f);
@@ -99,7 +99,7 @@ namespace lux2
 
         using EyeLanes = EyeLanesT<FloatP>;
 
-        LUX2_BLEND_T(EyeLanesT, core, path, slot, v, alpha, prevPdfR, prevCosi,
+        LUX2_BLEND_T(EyeLanesT, core, path, slot, v, alpha, prevPdf, prevCosi,
                      prevP, prevN, prevRecvHasN, misAns, misB,
                      misRevPrev, specPrev)
 
@@ -120,7 +120,7 @@ namespace lux2
             UInt32P lpSlot; // light path index
             UInt32P loBase; // RNG origin dimension base
             Int32P v;       // vertices written
-            FloatP prevPdf, prevCoso;
+            FloatP prevPdf, prevCosi;
             Point3fP prevP;
             Normal3fP prevN;
             // O(1) MIS recursion state.
@@ -140,7 +140,7 @@ namespace lux2
                 s.loBase = UInt32P(0u);
                 s.v = Int32P(0);
                 s.prevPdf = FloatP(0.f);
-                s.prevCoso = FloatP(0.f);
+                s.prevCosi = FloatP(0.f);
                 s.prevP = Point3fP(0.f);
                 s.prevN = Normal3fP(0.f);
                 s.misAns = FloatP(0.f);
@@ -154,7 +154,7 @@ namespace lux2
         using LightLanes = LightLanesT<FloatP>;
 
         LUX2_BLEND_T(LightLanesT, core, path, sample, lpSlot, loBase, v,
-                     prevPdf, prevCoso, prevP, prevN, misAns, misB,
+                     prevPdf, prevCosi, prevP, prevN, misAns, misB,
                      misRevPrev, specPrev)
 
     } // namespace wf
@@ -163,11 +163,11 @@ namespace lux2
 // ---------------------------------------------------------------------------
 // Enoki struct support.
 // ---------------------------------------------------------------------------
-ENOKI_STRUCT_SUPPORT(lux2::wf::EyeLanesT, core, path, slot, v, alpha, prevPdfR,
+ENOKI_STRUCT_SUPPORT(lux2::wf::EyeLanesT, core, path, slot, v, alpha, prevPdf,
                      prevCosi, prevP, prevN, prevRecvHasN, misAns, misB,
                      misRevPrev, specPrev)
 ENOKI_STRUCT_SUPPORT(lux2::wf::LightLanesT, core, path, sample, lpSlot, loBase,
-                     v, prevPdf, prevCoso, prevP, prevN, misAns, misB,
+                     v, prevPdf, prevCosi, prevP, prevN, misAns, misB,
                      misRevPrev, specPrev)
 
 #endif // LUX2_INTEGRATORS_WF_LANES_H

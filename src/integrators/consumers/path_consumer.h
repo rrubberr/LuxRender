@@ -67,7 +67,6 @@ namespace lux2
         Int32P depth;  // semantic bounce count
         Int32P bounce; // RNG stream counter
         MaskP specularBounce;
-        MaskP prevIsMedium;
         MaskP prevRecvHasN;
         FloatP x, y, camWeight; // film position and weight for retire
 
@@ -98,7 +97,6 @@ namespace lux2
             s.bounce = Int32P(0);
             // First bounce is treated as specular for MIS weighting.
             s.specularBounce = MaskP(true);
-            s.prevIsMedium = MaskP(false);
             s.prevRecvHasN = MaskP(true);
             s.x = plan.x;
             s.y = plan.y;
@@ -108,7 +106,7 @@ namespace lux2
     };
 
     LUX2_BLEND(PathLanes, core, L, alpha, prevPdf, prevP, prevN, depth, bounce,
-               specularBounce, prevIsMedium, prevRecvHasN, x, y, camWeight)
+               specularBounce, prevRecvHasN, x, y, camWeight)
 
     class PathConsumer
     {
@@ -146,12 +144,7 @@ namespace lux2
             const Vector3fP wo = -core.d;
             const DifferentialGeometryP dg = MakeDG(h, core.d, m);
             MaskP emCount = m && neq(h.lightID, UInt32P(LUX_NO_LIGHT));
-            if (m_c.multiGroup && any(emCount))
-            {
-                const Int32P g = enoki::gather<Int32P>(
-                    m_c.areaGroup.data(), h.lightID, emCount);
-                emCount = emCount && eq(g, Int32P(m_c.activeGroup));
-            }
+            emCount = InActiveAreaGroup(m_c, h.lightID, emCount);
             if (!any(emCount))
                 return;
             const LightPtr al = enoki::gather<LightPtr>(
@@ -235,12 +228,7 @@ namespace lux2
                     hitMask && neq(hit.lightID, UInt32P(LUX_NO_LIGHT));
                 if (!m_cfg.FULL_MIS && m_cfg.NEE)
                     emCount = emCount && mL.specularBounce;
-                if (m_c.multiGroup && any(emCount))
-                {
-                    const Int32P g = enoki::gather<Int32P>(
-                        m_c.areaGroup.data(), hit.lightID, emCount);
-                    emCount = emCount && eq(g, Int32P(m_c.activeGroup));
-                }
+                emCount = InActiveAreaGroup(m_c, hit.lightID, emCount);
                 if (any(emCount))
                 {
                     const MaskP la = emCount;
@@ -262,6 +250,10 @@ namespace lux2
                     L = select(la, L + emW * throughput * LeRaw, L);
                 }
             }
+
+            // A lane that neither hit a surface nor scattered in the medium
+            // produced no vertex.
+            alive &= ev.surface || ev.scatter;
         }
 
         // NEE at a real vertex then sample the continuation direction.
@@ -283,15 +275,7 @@ namespace lux2
             if (!any(valid))
                 return;
 
-            VertexP vtx;
-            vtx.valid = valid;
-            vtx.isMedium = mediumEvent;
-            vtx.p = select(mediumEvent, ev.hit.p, hit.p);
-            vtx.dg = ev.dg; // zeroed on medium lanes
-            vtx.wo = wo;
-            vtx.k = ev.k;
-            vtx.bsdf = ev.bsdf; // null on medium lanes
-            vtx.med = ev.med;
+            const VertexP vtx = MakeVertex(ev, valid, wo);
 
             // Depth limit.
             alive &= !(valid && depth >= Int32P(m_cfg.maxDepth));
@@ -304,11 +288,7 @@ namespace lux2
                 const DimsT dims = Dims();
                 ForEachNeeLight(
                     m_c, src, vtxAlive,
-                    [&](uint32_t s) {
-                        return NEE_ALL_DIM +
-                               (UInt32P(bounce) * UInt32P(nT) + UInt32P(s)) *
-                                   UInt32P(2u);
-                    },
+                    [&](uint32_t s) { return NeeAllDim(bounce, nT, s); },
                     NeeOneDims{dims.sel, dims.pos, dims.comp},
                     [&](const auto &light, const UInt32P &lightIdx,
                         const UInt32P &shadowKey, const FloatP &infF,
@@ -328,34 +308,34 @@ namespace lux2
                         if (!any(de.ok))
                             return;
                         // Handle positional delta point/spot.
-                        const MaskP delta =
-                            enoki::gather<FloatP>(m_c.originKindByIdx.data(),
-                                                  lightIdx, la) > FloatP(0.5f);
+                        const MaskP delta = IsDeltaLight(m_c, lightIdx, la);
                         FloatP neeW(1.f);
                         if (m_cfg.FULL_MIS)
                             neeW = select(delta, FloatP(1.f),
                                           misWeight(li.pdfL, de.ev.pdf));
                         L = L + select(
                                   de.ok,
-                                  neeW * throughput * li.Le * de.ev.f * de.Tr /
-                                      max(li.pdfL, FloatP(EPS_DENOM)),
+                                  neeW * throughput * li.Le * de.ev.f * de.Tr *
+                                      invp(li.pdfL),
                                   SWCSpectrumP(0.f));
                     });
             }
 
-            // Continuation direction sample.
+            // Continuation direction sample. Surface lanes draw from base,
+            // medium lanes from base+1; fetch each stream once and select.
             const DimsT dims = Dims();
-            Point2fP u2bsdf = src.Get2D(dims.base);
+            const Point2fP u2s = src.Get2D(dims.base);
+            Point2fP u2 = u2s;
+            if (m_c.hasMedia && any(mediumEvent))
+            {
+                const Point2fP u2m = src.Get2D(dims.base + UInt32P(1u));
+                u2 = Point2fP(select(mediumEvent, u2m.x(), u2s.x()),
+                              select(mediumEvent, u2m.y(), u2s.y()));
+            }
             const FloatP ucomp = src.Get1D(dims.base + UInt32P(1u));
             m_urr = src.Get1D(dims.base + UInt32P(2u));
-            if (m_c.hasMedia && any(mediumEvent))
-                u2bsdf = src.Get2D(dims.base + UInt32P(1u));
-            const FloatP su1 = select(mediumEvent, u2bsdf.x(),
-                                      src.Get2D(dims.base).x());
-            const FloatP su2 = select(mediumEvent, u2bsdf.y(),
-                                      src.Get2D(dims.base).y());
 
-            SampleVertex(vtx, sw, su1, su2, ucomp, &m_sample, vtxAlive);
+            SampleVertex(vtx, sw, u2.x(), u2.y(), ucomp, &m_sample, vtxAlive);
             // Zero pdf continuation kills the path.
             alive &= !(vtxAlive && (m_sample.pdf <= FloatP(0.f)));
         }
@@ -373,11 +353,7 @@ namespace lux2
                 q = min(FloatP(1.f), max(tputF, FloatP(0.f)));
             else
                 q = m_cfg.rrProb;
-            const MaskP kill = rrActive && (q < m_urr);
-            core.beta = select(rrActive && !kill,
-                               core.beta / max(q, FloatP(EPS_DENOM)),
-                               core.beta);
-            core.alive &= !kill;
+            RussianRoulette(core.beta, core.alive, rrActive, q, m_urr);
         }
 
         // Throughput, spawn ray, medium swap, counters and MIS state.
@@ -390,7 +366,6 @@ namespace lux2
 
             const MaskP mediumEvent = m_mediumEvent;
             const MaskP hitMask = ev.surface;
-            const HitP &hit = ev.hit;
             const MaskP valid = hitMask | mediumEvent;
 
             // throughput *= f on surviving lanes.
@@ -413,20 +388,8 @@ namespace lux2
             core.cone = Select(valid, NextCone(core.cone, coneSpecular),
                                core.cone);
 
-            // Surface vertices offset along ng; medium vertices step epsilon.
-            const Point3fP surfSpawn =
-                OffsetRay(hit.p, hit.ngeo, m_sample.wi, FloatP(EPS_RAY));
-            const Point3fP medSpawn = ev.hit.p + m_sample.wi * FloatP(EPS_RAY);
-            const Point3fP spawn = select(mediumEvent, medSpawn, surfSpawn);
-            const UInt32P newMedium = SwapMedium(hit, m_sample.wi);
-
-            core.o = select(valid, spawn, core.o);
-            core.d = select(valid, m_sample.wi, core.d);
-            core.mint = select(valid, FloatP(EPS_RAY), core.mint);
-            core.maxt = select(valid, FloatP(INF_F), core.maxt);
-            core.time = select(valid, FloatP(0.f), core.time);
-            core.medium = select(mediumEvent, core.medium,
-                                 select(hitMask, newMedium, core.medium));
+            // Spawn the continuation ray.
+            SpawnContinuation(core, ev, m_sample.wi, /*swapMedium=*/true);
 
             // Counters.
             bounce = select(valid, bounce + Int32P(1), bounce);
@@ -435,7 +398,6 @@ namespace lux2
             mL.prevP = select(valid, ev.hit.p, mL.prevP);
             mL.prevN = select(valid, ev.dg.n, mL.prevN);
             mL.prevPdf = select(valid, m_sample.pdf, mL.prevPdf);
-            mL.prevIsMedium = select(valid, mediumEvent, mL.prevIsMedium);
             mL.prevRecvHasN =
                 select(valid, RecvHasNormal(hitMask, ev.bsdf), mL.prevRecvHasN);
         }

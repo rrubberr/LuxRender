@@ -41,6 +41,11 @@ namespace lux2
     // Number of components in an XYZColor.
     constexpr int XYZ_SAMPLES = 3;
 
+    // Rec.709 luma coefficients.
+    constexpr float REC709_LUMA_R = 0.212671f;
+    constexpr float REC709_LUMA_G = 0.715160f;
+    constexpr float REC709_LUMA_B = 0.072169f;
+
     // ---------------------------------------------------------------------------
     // SWCSpectrum Templates
     // ---------------------------------------------------------------------------
@@ -94,8 +99,9 @@ namespace lux2
     using SWCSpectrum = SWCSpectrum_<Float>;
     using SWCSpectrumP = FloatP;
 
-    inline FloatP Clamped(const FloatP &s) { return enoki::max(s, FloatP(0.f)); }
-    inline MaskP IsBlack(const FloatP &s) { return eq(s, FloatP(0.f)); }
+    // Per-lane variants.
+    inline FloatP ClampedLane(const FloatP &s) { return enoki::max(s, FloatP(0.f)); }
+    inline MaskP IsBlackLane(const FloatP &s) { return eq(s, FloatP(0.f)); }
 
     // ---------------------------------------------------------------------------
     // RGBColor
@@ -126,9 +132,9 @@ namespace lux2
         // Rec.709 luma.
         Value_ Y() const
         {
-            return fmadd(Value_(0.212671f), (*this)[0],
-                         fmadd(Value_(0.715160f), (*this)[1],
-                               Value_(0.072169f) * (*this)[2]));
+            return fmadd(Value_(REC709_LUMA_R), (*this)[0],
+                         fmadd(Value_(REC709_LUMA_G), (*this)[1],
+                               Value_(REC709_LUMA_B) * (*this)[2]));
         }
 
         // Unweighted mean of the channels.

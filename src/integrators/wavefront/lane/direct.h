@@ -26,6 +26,7 @@
 
 #include "integrators/core/vertex.h"
 #include "integrators/wavefront/lane/geom.h"
+#include "integrators/wavefront/lane/math.h"
 #include "integrators/wavefront/lane/occlusion.h"
 #include "integrators/wavefront/lane/sampler_source.h"
 #include "integrators/wavefront/lane/tile_ctx.h"
@@ -124,8 +125,7 @@ namespace lux2
         r.pdfL = r.pdfPos * pSel;
         // Stop short of a finite emitter to prevent double counting.
         r.tmax = enoki::select(infF > FloatP(0.5f), FloatP(INF_F),
-                               r.dist - enoki::max(FloatP(EPS_SHADOW_GAP),
-                                                   FloatP(EPS_SHADOW_GAP) * r.dist));
+                               ShortenForEmitter(r.dist));
         return r;
     }
 

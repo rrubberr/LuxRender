@@ -90,7 +90,8 @@ namespace lux2
                 const float r = std::pow(ClampTexel(rgb[0]), m_gamma);
                 const float g = std::pow(ClampTexel(rgb[1]), m_gamma);
                 const float b = std::pow(ClampTexel(rgb[2]), m_gamma);
-                sum += 0.212671 * r + 0.715160 * g + 0.072169 * b;
+                sum += REC709_LUMA_R * r + REC709_LUMA_G * g +
+                       REC709_LUMA_B * b;
             }
         }
         const double mean = sum / double(NU * NV);

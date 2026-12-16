@@ -30,7 +30,7 @@
 namespace lux2
 {
     // Light pointer array.
-    using LightPtr = enoki::replace_scalar_t<FloatP, const Light *>;
+    using LightPtr = PtrArray<Light>;
 } // namespace lux2
 
 // IsInfinite() returns a scalar bool and is not dispatched.

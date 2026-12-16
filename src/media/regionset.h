@@ -38,7 +38,7 @@ namespace lux2
 
         bool IsVacuum() const override { return m_children.empty(); }
 
-        uint32_t Flags() const override;
+        uint32_t flags() const override;
 
         BBox Bounds() const override { return m_worldUnion; }
 

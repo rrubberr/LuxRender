@@ -139,7 +139,7 @@ namespace lux2
             // Spectrum table.
             const SWCSpectrumP r =
                 SampleRegular1(m_tbl.data(), sw.binRGB, sw.offsetRGB);
-            return m_illuminant ? Clamped(r) : r;
+            return m_illuminant ? ClampedLane(r) : r;
         }
 
         // Switch between the reflectant (E) and illuminant (D65) bases.

@@ -49,8 +49,8 @@ namespace lux2
             using Vector3fP = Vector<Value, 3>;
             using SWCSpectrumP = Value;
             using DifferentialGeometryP = DifferentialGeometry<Value>;
-            using BSDFPtr   = enoki::replace_scalar_t<Value, const BSDF *>;
-            using MediumPtr = enoki::replace_scalar_t<Value, const Medium *>;
+            using BSDFPtr   = PtrArrayT<Value, BSDF>;
+            using MediumPtr = PtrArrayT<Value, Medium>;
 
             Point3fP p;
             Vector3fP wb;

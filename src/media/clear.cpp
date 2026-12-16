@@ -37,7 +37,7 @@ namespace lux2
             return std::make_shared<ClearMedium>();
         }
 
-        uint32_t Flags() const override { return MF_Analytic; }
+        uint32_t flags() const override { return MF_Analytic; }
 
         // Contributes nothing.
         bool IsVacuum() const override { return true; }

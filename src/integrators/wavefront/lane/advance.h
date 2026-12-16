@@ -24,6 +24,7 @@
 #ifndef LUX2_INTEGRATORS_LANE_ADVANCE_H
 #define LUX2_INTEGRATORS_LANE_ADVANCE_H
 
+#include "integrators/core/vertex.h"
 #include "integrators/wavefront/lane/geom.h"
 #include "integrators/wavefront/lane/lane_core.h"
 #include "integrators/wavefront/lane/math.h"
@@ -84,6 +85,39 @@ namespace lux2
         r.dp_ds = enoki::select(m, a.dp_ds, b.dp_ds);
         r.dp_dt = enoki::select(m, a.dp_dt, b.dp_dt);
         return r;
+    }
+
+    // Build a path vertex from an Advance event.
+    inline VertexP MakeVertex(const Event &ev, const MaskP &valid,
+                              const Vector3fP &wo)
+    {
+        VertexP v;
+        v.valid = valid;
+        v.isMedium = ev.scatter;
+        v.p = ev.hit.p;
+        v.dg = ev.dg;      // zeroed on medium lanes
+        v.wo = wo;
+        v.k = ev.k;
+        v.bsdf = ev.bsdf;  // null on medium lanes
+        v.med = ev.med;
+        return v;
+    }
+
+    // Spawn the continuation ray from a vertex event.
+    inline void SpawnContinuation(LaneCore &core, const Event &ev,
+                                  const Vector3fP &wi, bool swapMedium)
+    {
+        const MaskP go = core.alive;
+        const Point3fP surf =
+            OffsetRay(ev.hit.p, ev.hit.ngeo, wi, FloatP(EPS_RAY));
+        const Point3fP med = ev.hit.p + wi * FloatP(EPS_RAY);
+        core.o = select(go, select(ev.scatter, med, surf), core.o);
+        core.d = select(go, wi, core.d);
+        core.mint = select(go, FloatP(EPS_RAY), core.mint);
+        core.maxt = select(go, FloatP(INF_F), core.maxt);
+        if (swapMedium)
+            core.medium =
+                select(go && ev.surface, SwapMedium(ev.hit, wi), core.medium);
     }
 
     // Advance every `alive` lane by one transport step.
