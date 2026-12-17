@@ -34,8 +34,11 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <cstddef>
+#include <cstring>
 #include <mutex>
 #include <optional>
+#include <span>
 
 namespace lux2
 {
@@ -95,6 +98,7 @@ namespace lux2
             std::fill(s.bW.begin(), s.bW.end(), 0.f);
             std::fill(s.lRGB.begin(), s.lRGB.end(), 0.f);
             std::fill(s.iRGB.begin(), s.iRGB.end(), 0.f);
+            s.iPasses = 0;
         }
         m_totalCommitted.store(0.0, std::memory_order_relaxed);
     }
@@ -415,13 +419,14 @@ namespace lux2
             }
         }
         // Indirect radiance estimate added after normalization.
-        if (!sets.empty() && !sets[0].iRGB.empty())
+        for (size_t g = 0; g < sets.size(); ++g)
         {
-            const BufferSet &s = sets[0];
+            const BufferSet &s = sets[g];
+            if (s.iRGB.empty() || g >= m_gmod.size() || !m_gmod[g].enable)
+                continue;
             const float *p = &s.iRGB[idx * BufferSet::kIndStride];
             const XYZColor ic(p[0], p[1], p[2]);
-            acc += GroupConvertIsIdentity(0) ? ic
-                                             : sc.converts[0].Adapt(ic);
+            acc += GroupConvertIsIdentity(g) ? ic : sc.converts[g].Adapt(ic);
         }
         alpha = started > 0 ? aSum / float(started) : 0.f;
         return acc;
@@ -431,6 +436,106 @@ namespace lux2
     {
         // Bulk copy.
         out = m_groups;
+    }
+
+    namespace
+    {
+        // The channels that accumulate linearly and therefore sum across
+        // nodes when combining snapshots.
+        template <class Set, class F>
+        void ForEachSummed(Set &s, F &&f)
+        {
+            f(s.bX);
+            f(s.bY);
+            f(s.bZ);
+            f(s.bAlpha);
+            f(s.bW);
+            f(s.lRGB);
+        }
+
+        // Read a trivially copyable value from a byte cursor.
+        template <class T>
+        T Take(const std::byte *&p)
+        {
+            T v;
+            std::memcpy(&v, p, sizeof v);
+            p += sizeof v;
+            return v;
+        }
+    } // namespace
+
+    size_t FlexImageFilm::SnapshotBytes() const
+    {
+        size_t bytes = sizeof(double); // m_totalCommitted
+        for (const BufferSet &s : m_groups)
+        {
+            bytes += sizeof(uint64_t); // iPasses
+            ForEachSummed(s, [&](auto &v)
+                          { bytes += v.size() * sizeof(float); });
+            bytes += s.iRGB.size() * sizeof(float);
+        }
+        return bytes;
+    }
+
+    void FlexImageFilm::ExportSnapshot(std::byte *p) const
+    {
+        auto put = [&](const void *src, size_t n)
+        {
+            std::memcpy(p, src, n);
+            p += n;
+        };
+        const double total = m_totalCommitted.load(std::memory_order_relaxed);
+        put(&total, sizeof total);
+        for (const BufferSet &s : m_groups)
+        {
+            put(&s.iPasses, sizeof s.iPasses);
+            ForEachSummed(s, [&](auto &v)
+                          { put(v.data(), v.size() * sizeof(float)); });
+            put(s.iRGB.data(), s.iRGB.size() * sizeof(float));
+        }
+    }
+
+    void FlexImageFilm::CombineSnapshots(
+        std::span<const std::byte *const> nodes)
+    {
+        std::lock_guard<std::mutex> lock(m_writeMutex);
+        std::vector<const std::byte *> cur(nodes.begin(), nodes.end());
+
+        // Snapshots are cumulative, so rebuild the master from scratch.
+        double total = 0;
+        for (auto &p : cur)
+            total += Take<double>(p);
+        m_totalCommitted.store(total, std::memory_order_relaxed);
+
+        std::vector<uint64_t> passes(cur.size());
+        for (BufferSet &d : m_groups)
+        {
+            d.iPasses = 0;
+            for (size_t k = 0; k < cur.size(); ++k)
+                d.iPasses += passes[k] = Take<uint64_t>(cur[k]);
+
+            ForEachSummed(d, [](auto &v)
+                          { std::fill(v.begin(), v.end(), 0.f); });
+            std::fill(d.iRGB.begin(), d.iRGB.end(), 0.f);
+
+            for (size_t k = 0; k < cur.size(); ++k)
+            {
+                auto &p = cur[k];
+                ForEachSummed(d, [&](auto &v)
+                              {
+                    for (float &x : v)
+                        x += Take<float>(p); });
+
+                // iRGB is a normalized estimate so average weighted by each
+                // node's pass count.
+                const float w =
+                    d.iPasses
+                        ? float(double(passes[k]) / double(d.iPasses))
+                        : 0.f;
+                for (float &x : d.iRGB)
+                    x += w * Take<float>(p);
+            }
+        }
     }
 
     // Separable convolution with the pixel integrated filter kernel.

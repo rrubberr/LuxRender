@@ -187,6 +187,11 @@ extern "C" void luxCleanup()
 
 extern "C" int luxParse(const char *filename)
 {
+    // Remember the scene path so a multinode coordinator can hand the same
+    // file to its workers.
+    if (Context2::GetActive() && filename && strcmp(filename, "-") != 0)
+        Context2::GetActive()->SetSceneFile(filename);
+
     bool parse_success = ParseFile(filename);
 
     if (!parse_success)
@@ -530,6 +535,22 @@ extern "C" int luxGetThreadPinMode()
 {
     return static_cast<int>(RenderThreadPool::Get().GetPinMode());
 }
+extern "C" void luxSetNodeCount(unsigned int n)
+{
+    // Effective at the next WorldEnd; must precede luxParse().
+    if (Context2::GetActive())
+        Context2::GetActive()->SetNodeCount(n ? n : 1u);
+}
+extern "C" unsigned int luxGetNodeCount()
+{
+    return Context2::GetActive() ? Context2::GetActive()->GetNodeCount() : 1u;
+}
+extern "C" void luxSetSeed(unsigned long long seed)
+{
+    // Effective at the next WorldEnd; must precede luxParse().
+    if (Context2::GetActive())
+        Context2::GetActive()->SetBaseSeed(static_cast<uint64_t>(seed));
+}
 extern "C" void luxSetEpsilon(const float, const float) { LOG(LUX_WARNING, LUX_UNIMPLEMENT) << LUX2_UNSUPPORTED_TAG << " luxSetEpsilon"; }
 
 // ---------------------------------------------------------------------------
@@ -559,11 +580,12 @@ extern "C" void luxGetHistogramImage(unsigned char *, unsigned int, unsigned int
 // ---------------------------------------------------------------------------
 namespace
 {
-    // The committed scene's film.
+    // The active film is the coordinator's master film in multinode mode,
+    // otherwise the committed scene's film.
     Film *ActiveFilm()
     {
-        Scene *s = Context2::GetCurrentScene();
-        return (s && s->IsCommitted()) ? &s->GetFilm() : nullptr;
+        Context2 *c = Context2::GetActive();
+        return c ? c->GetActiveFilm() : nullptr;
     }
 
     // Copy a film string parameter into the caller's buffer.
@@ -839,7 +861,7 @@ extern "C" double luxStatistics(const char *statName)
     const std::string name(statName);
     // Context level state queries.
     if (name == "sceneIsReady")
-        return ctx->IsCommitted() ? 1.0 : 0.0;
+        return (ctx->IsCommitted() || ctx->HasSession()) ? 1.0 : 0.0;
     if (name == "terminated")
         return ctx->IsAborted() ? 1.0 : 0.0;
     RenderStatistics *stats = ctx->Stats();
@@ -853,6 +875,8 @@ extern "C" double luxStatistics(const char *statName)
         return stats->SamplesPerPixel();
     if (name == "samplesPerSecond")
         return stats->SamplesPerSecond();
+    if (name == "displayInterval")
+        return double(stats->DisplayInterval());
     return 0.0;
 }
 extern "C" void luxEnableDebugMode()

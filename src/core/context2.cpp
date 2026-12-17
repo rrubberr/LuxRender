@@ -23,9 +23,13 @@
 
 #include "core/displaytimer.h"
 #include "core/film.h"
+#include "core/numa/bind.h"
 #include "core/sampler.h"
 #include "core/threadpool.h"
 #include "renderers/grouppass.h"
+
+#include <chrono>
+#include <optional>
 
 namespace lux2
 {
@@ -49,16 +53,20 @@ namespace lux2
 
     void Context2::Cleanup()
     {
-        // Stop rendering.
+        // Stop rendering. Abort the coordinator first so its render thread
+        // unblocks before we join it.
         m_aborted.store(true);
         m_terminated.store(true);
-        if (m_scene)
+        if (m_session)
+            m_session->Abort();
+        else if (m_scene)
             m_scene->GetRenderer().Terminate();
         JoinRenderThread();
 
         // Destroy the statistics object.
         m_stats.reset();
         m_registry.Clear();
+        m_session.reset();
         m_scene.reset();
         m_gs.clear();
         m_desc = SceneDescription();
@@ -457,11 +465,52 @@ namespace lux2
         m_aborted.store(false);
         m_terminated.store(false);
         m_renderRound = 0; // first render is round 0
+
+        // Build a coordinator with a master film. Rendering happens in spawned workers.
+        if (m_nodeCount > 1)
+        {
+            const unsigned int total = RenderThreadPool::Get().Count();
+            const unsigned int perNode =
+                total > 0 ? total / m_nodeCount : 0;
+            // A fixed base seed makes --nodes N match --nodes 1; otherwise
+            // pick one so all workers share it.
+            uint64_t seed = m_baseSeed;
+            if (!m_hasBaseSeed)
+                seed = static_cast<uint64_t>(
+                    std::chrono::steady_clock::now()
+                        .time_since_epoch()
+                        .count());
+            const int pinMode =
+                static_cast<int>(RenderThreadPool::Get().GetPinMode());
+            m_session = std::make_unique<NodeSession>(
+                m_desc, m_sceneFile, m_nodeCount, perNode, pinMode, seed);
+            // Build the master film so statistics and the APIs
+            // have a film before rendering starts.
+            if (!m_session->Prepare())
+            {
+                m_session.reset();
+                return;
+            }
+            m_stats = std::make_unique<RenderStatistics>(
+                *m_session->GetFilm(), RenderThreadPool::Get().Count(),
+                m_session->WholeFrame(),
+                double(m_session->PhotonsPerPass()));
+            m_registry.Insert(m_stats.get());
+            m_registry.Insert(m_stats->formattedLong.get());
+            m_registry.Insert(m_stats->formattedShort.get());
+            m_session->SetStats(m_stats.get());
+            if (ShouldStartRenderingAfterParse())
+                StartRendering();
+            return;
+        }
+
         m_scene = std::make_unique<Scene>();
         m_scene->Commit(m_desc);
 
-        // Set a fixed seed for animations or debugging.
-        if (m_debugMode || !m_randomMode)
+        // Set a fixed seed for animations, debugging.
+        if (m_hasBaseSeed)
+            m_scene->GetSampler().SetBaseSeed(m_baseSeed);
+        else if (m_debugMode || !m_randomMode)
             m_scene->GetSampler().SetBaseSeed(1001);
 
         // Statistics reference the committed film.
@@ -490,6 +539,17 @@ namespace lux2
     // ---------------------------------------------------------------------------
     void Context2::StartRendering()
     {
+        if (m_session)
+        {
+            std::lock_guard<std::mutex> lock(m_threadMutex);
+            if (m_renderThread.joinable())
+                return;
+            m_aborted.store(false);
+            m_terminated.store(false);
+            m_renderThread =
+                std::thread([this] { m_session->Run(); });
+            return;
+        }
         if (!m_scene || !m_scene->IsCommitted())
             return;
         std::lock_guard<std::mutex> lock(m_threadMutex);
@@ -509,8 +569,13 @@ namespace lux2
         if (m_stats)
             m_stats->Reset();
 
-        DisplayTimer timer(film, m_stats.get());
-        timer.Start();
+        // A render worker writes no files and runs no display timer.
+        std::optional<DisplayTimer> timer;
+        if (!m_workerMode)
+        {
+            timer.emplace(film, m_stats.get());
+            timer->Start();
+        }
         if (m_stats)
             m_stats->Start();
 
@@ -521,10 +586,11 @@ namespace lux2
 
         if (m_stats)
             m_stats->Stop();
-        timer.Stop();
+        if (timer)
+            timer->Stop();
 
-        // Skip file output when render is aborted.
-        if (!m_aborted.load())
+        // Skip file output when aborted or in a worker.
+        if (!m_aborted.load() && !m_workerMode)
             film.WriteImage(ImageType(IMAGE_FINAL | IMAGE_FILE_ALL | IMAGE_FRAMEBUFFER));
     }
 
@@ -537,7 +603,9 @@ namespace lux2
 
     void Context2::Pause()
     {
-        if (m_scene)
+        if (m_session)
+            m_session->Pause();
+        else if (m_scene)
             m_scene->GetRenderer().Pause();
         // Exclude paused time.
         if (m_stats)
@@ -546,7 +614,9 @@ namespace lux2
 
     void Context2::Resume()
     {
-        if (m_scene)
+        if (m_session)
+            m_session->Resume();
+        else if (m_scene)
             m_scene->GetRenderer().Resume();
         if (m_stats)
             m_stats->Start();
@@ -555,7 +625,9 @@ namespace lux2
     void Context2::Exit()
     {
         m_terminated.store(true);
-        if (m_scene)
+        if (m_session)
+            m_session->Abort();
+        else if (m_scene)
             m_scene->GetRenderer().Terminate();
     }
 
@@ -572,6 +644,8 @@ namespace lux2
 
     bool Context2::IsRendering() const
     {
+        if (m_session)
+            return m_session->IsRendering();
         return m_scene && m_scene->GetRenderer().IsRendering();
     }
 
@@ -580,22 +654,30 @@ namespace lux2
     // ---------------------------------------------------------------------------
     void Context2::UpdateFramebuffer()
     {
-        if (m_scene)
+        if (m_session)
+            m_session->UpdateFramebuffer();
+        else if (m_scene)
             m_scene->GetFilm().UpdateFrameBuffer();
     }
 
     unsigned char *Context2::Framebuffer()
     {
+        if (m_session)
+            return m_session->Framebuffer();
         return m_scene ? m_scene->GetFilm().GetFrameBuffer() : nullptr;
     }
 
     float *Context2::FloatFramebuffer()
     {
+        if (m_session)
+            return m_session->FloatFramebuffer();
         return m_scene ? m_scene->GetFilm().GetFloatFrameBuffer() : nullptr;
     }
 
     float *Context2::AlphaBuffer()
     {
+        if (m_session)
+            return m_session->AlphaBuffer();
         return m_scene ? m_scene->GetFilm().GetAlphaBuffer() : nullptr;
     }
 

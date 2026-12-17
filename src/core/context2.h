@@ -23,6 +23,7 @@
 #define LUX2_CONTEXT2_H
 
 #include "core/graphicsstate.h"
+#include "core/numa/coordinator.h"
 #include "core/paramset.h"
 #include "core/queryableregistry.h"
 #include "core/renderstats.h"
@@ -85,6 +86,34 @@ namespace lux2
         Scene *GetScene() { return m_scene.get(); }
         bool IsCommitted() const { return m_scene && m_scene->IsCommitted(); }
 
+        // The film the C-API's framebuffer and lightgroup calls operate on is
+        // the master film in multinode, otherwise the committed scene's film.
+        Film *GetActiveFilm()
+        {
+            if (m_session)
+                return m_session->GetFilm();
+            return (m_scene && m_scene->IsCommitted()) ? &m_scene->GetFilm() : nullptr;
+        }
+
+        // True when this context drives a multinode coordinator.
+        bool HasSession() const { return m_session != nullptr; }
+
+        // Multinode rendering.
+        void SetNodeCount(unsigned int n) { m_nodeCount = n; }
+        unsigned int GetNodeCount() const { return m_nodeCount; }
+
+        // Fix the base seed used at WorldEnd for both single and multinode
+        // renders. Must be set before luxParse().
+        void SetBaseSeed(uint64_t s)
+        {
+            m_baseSeed = s;
+            m_hasBaseSeed = true;
+        }
+
+        // The scene file being parsed; workers load the same file.
+        void SetSceneFile(const std::string &f) { m_sceneFile = f; }
+        const std::string &SceneFilePath() const { return m_sceneFile; }
+
         // Reproducibility flags.
         void EnableDebugMode() { m_debugMode = true; }
         void DisableRandomMode() { m_randomMode = false; }
@@ -96,6 +125,14 @@ namespace lux2
         void Resume();
         void Exit();
         void Abort();
+
+        // Start the render thread and suppress node file
+        // output and display timers.
+        void StartWorkerRender()
+        {
+            m_workerMode = true;
+            StartRendering();
+        }
         // Block until render thread finishes.
         void Wait();
         bool IsRendering() const;
@@ -212,6 +249,14 @@ namespace lux2
 
         // Scene committed at WorldEnd.
         std::unique_ptr<Scene> m_scene;
+        // Multinode coordinator.
+        unsigned int m_nodeCount = 1;
+        std::string m_sceneFile;
+        uint64_t m_baseSeed = 0;
+        bool m_hasBaseSeed = false;
+        std::unique_ptr<NodeSession> m_session;
+        // Suppresses file output and display timer in a render worker.
+        bool m_workerMode = false;
         // Runs the renderer when auto start is enabled.
         std::thread m_renderThread;
         // Guards join().

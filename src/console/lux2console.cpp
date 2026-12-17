@@ -213,13 +213,17 @@ namespace
 		luxAbort();
 	}
 
-	// Periodic progress line.
+	// Periodic progress line. The displayed statistics only change when the
+	// film refreshes, so print on the film's display interval.
 	void ProgressThread(std::atomic<bool> &stop)
 	{
 		std::vector<char> buf(1 << 16, '\0');
+		int interval = static_cast<int>(luxStatistics("displayInterval"));
+		if (interval <= 0)
+			interval = 5;
 		while (!stop.load())
 		{
-			for (int i = 0; i < 5 && !stop.load(); ++i)
+			for (int i = 0; i < interval && !stop.load(); ++i)
 				std::this_thread::sleep_for(std::chrono::seconds(1));
 			if (stop.load())
 				break;
@@ -233,7 +237,8 @@ namespace
 
 	// Parse a scene.
 	int RunParse(const char *file, bool render, unsigned int threadCount,
-			 int pinMode)
+			 int pinMode, unsigned int nodeCount, bool hasSeed,
+			 unsigned long long seed)
 	{
 		std::cout << "lux2: parsing " << file << std::endl;
 
@@ -249,13 +254,15 @@ namespace
 		if (slash != std::string::npos && slash > 0)
 			chdir(scenePath.substr(0, slash).c_str());
 
-		// Pinning must be set before luxInit() so the worker cap and pin
-		// plan are built together.
+		// Pin mode and thread cap must precede luxInit() (they build the TBB
+		// cap and pin plan).
 		luxSetThreadPinMode(pinMode);
-		luxInit();
-		// Set the thread count before parsing.
 		if (threadCount > 0)
 			luxSetThreadCount(threadCount);
+		luxInit();
+		luxSetNodeCount(nodeCount);
+		if (hasSeed)
+			luxSetSeed(seed);
 		luxStartRenderingAfterParse(render);
 
 		if (render)
@@ -327,6 +334,8 @@ namespace
 				  << "  --render            render after parsing (default: summary only)\n"
 				  << "  -t, --threads <n>   rendering thread count\n"
 				  << "  --pin <mode>        pin workers to hardware: cores | threads\n"
+				  << "  --nodes <n>         render across n count NUMA worker processes\n"
+				  << "  --seed <n>          fix the sampler base seed\n"
 				  << "  -v, --verbose       raise log filter to INFO\n"
 				  << "  -h, --help          show this help\n";
 	}
@@ -353,6 +362,9 @@ int main(int argc, char *argv[])
 	bool render = false;
 	unsigned int threadCount = 0; // 0 -> hardware_concurrency
 	int pinMode = 0;              // 0=off, 1=cores, 2=threads
+	unsigned int nodeCount = 1;   // >1 spawns NUMA workers
+	bool hasSeed = false;
+	unsigned long long seed = 0;
 	const char *sceneFile = nullptr;
 
 	for (int i = 1; i < argc; ++i)
@@ -376,6 +388,13 @@ int main(int argc, char *argv[])
 				return EXIT_FAILURE;
 			}
 		}
+		else if (a == "--nodes" && i + 1 < argc)
+			nodeCount = static_cast<unsigned int>(std::atoi(argv[++i]));
+		else if (a == "--seed" && i + 1 < argc)
+		{
+			seed = std::strtoull(argv[++i], nullptr, 10);
+			hasSeed = true;
+		}
 		else if (a == "-v" || a == "--verbose")
 			lux2::LuxLogFilter() = lux2::LUX_INFO;
 		else if (a == "-h" || a == "--help")
@@ -394,7 +413,8 @@ int main(int argc, char *argv[])
 	}
 
 	if (sceneFile)
-		return RunParse(sceneFile, render, threadCount, pinMode);
+		return RunParse(sceneFile, render, threadCount, pinMode, nodeCount,
+					hasSeed, seed);
 
 	std::cout << "lux2: all checks passed" << std::endl;
 	return EXIT_SUCCESS;

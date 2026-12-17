@@ -245,6 +245,27 @@ add_lux2_check(
 	LINKS lux2 ${LUX2_EMBREE_TARGET} TBB::tbb Threads::Threads
 )
 
+# Multinode film snapshot/combine primitives.
+add_lux2_check(
+	NAME lux2filmsnapshotcheck
+	SOURCES film_snapshot_check.cpp
+	LINKS lux2
+)
+
+# NUMA node binding. Skips when NUMA is unavailable.
+add_lux2_check(
+	NAME lux2numabindcheck
+	SOURCES numa_bind_check.cpp
+	LINKS lux2
+)
+# NUMA worker spawn handshake.
+add_lux2_check(
+	NAME lux2numaspawncheck
+	SOURCES numa_spawn_check.cpp
+	LINKS lux2
+)
+set_tests_properties(lux2numaspawncheck PROPERTIES
+	ENVIRONMENT "LUX2_WORKER_BINARY=${RELEASE_DIR}/lux2worker")
 # Pinning mode variants verify arena workers are affinitized to hardware.
 add_lux2_check(
 	NAME lux2threadpoolcheck_pinthreads

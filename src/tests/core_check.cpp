@@ -15,10 +15,12 @@
 // Built and run as the lux2corecheck target / ctest.
 
 #include "core/lux2.h"
+#include "core/passclaim.h"
 
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <set>
 
 using namespace lux2;
 
@@ -302,6 +304,31 @@ void CheckTransform() {
 		"look_at * translate");
 }
 
+// passclaim.h: identity with no shared control; unique tickets when shared.
+void CheckPassClaim() {
+	// Single-process (g_shared == nullptr): ClaimPass is the identity.
+	g_shared = nullptr;
+	Check(ClaimPass(0, 0) == 0 && ClaimPass(0, 7) == 7,
+		"ClaimPass is identity without shared control");
+
+	// With a shared counter: tickets are unique and dense from 0, regardless
+	// of the local pass value passed in.
+	SharedControl ctl;
+	g_shared = &ctl;
+	std::set<uint64_t> seen;
+	const int N = 1000;
+	for (int i = 0; i < N; ++i)
+		seen.insert(ClaimPass(0, uint64_t(i % 5)));
+	g_shared = nullptr;
+
+	bool dense = true;
+	for (uint64_t t = 0; t < uint64_t(N); ++t)
+		if (!seen.count(t))
+			dense = false;
+	Check(seen.size() == size_t(N) && dense,
+		"ClaimPass hands out unique dense tickets when shared");
+}
+
 } // anonymous namespace
 
 int main() {
@@ -317,6 +344,7 @@ int main() {
 	CheckTransform();
 	CheckRay();
 	CheckRNG();
+	CheckPassClaim();
 
 	if (g_failures == 0) {
 		std::cout << "lux2corecheck: ALL CHECKS PASSED" << std::endl;

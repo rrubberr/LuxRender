@@ -69,6 +69,9 @@ namespace lux2
         double SamplesPerSecond() const;
         double SamplesPerSecondWindow() const;
         unsigned int ThreadCount() const { return m_threadCount; }
+        // Film refresh interval in seconds (0 = no periodic display update).
+        // Hosts should print status no more often than this.
+        int DisplayInterval() const;
 
         // Whole-frame (SPPM) reporting.
         bool WholeFrame() const { return m_wholeFrame; }

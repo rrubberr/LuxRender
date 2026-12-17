@@ -144,6 +144,12 @@ TARGET_LINK_LIBRARIES(lux2 PUBLIC
 	OpenEXR::OpenEXR OpenEXR::Iex Imath::Imath PNG::PNG
 	libjpeg-turbo::jpeg-static TIFF::tiff)
 
+# Optional NUMA support.
+if(LUX2_HAVE_NUMA)
+	TARGET_INCLUDE_DIRECTORIES(lux2 PRIVATE ${NUMA_INCLUDE_DIR})
+	TARGET_LINK_LIBRARIES(lux2 PUBLIC ${NUMA_LIBRARY})
+endif()
+
 ###############
 # Build tests #
 ###############
@@ -176,6 +182,37 @@ SET_TARGET_PROPERTIES(lux2console PROPERTIES
 	BUILD_WITH_INSTALL_RPATH TRUE
 	INSTALL_RPATH "$ORIGIN"
 )
+
+####################
+# Build lux2worker #
+####################
+
+# NUMA render node..
+ADD_EXECUTABLE(lux2worker
+	console/lux2worker.cpp
+)
+
+TARGET_INCLUDE_DIRECTORIES(lux2worker PRIVATE
+	${CMAKE_CURRENT_SOURCE_DIR}
+)
+
+TARGET_LINK_LIBRARIES(lux2worker PRIVATE
+	lux2
+	${LUX2_EMBREE_TARGET}
+	Threads::Threads
+	${CMAKE_DL_LIBS}
+)
+
+# lux2worker is spawned from the build tree by tests, so it needs
+# automatic absolute build RPATH.
+SET_TARGET_PROPERTIES(lux2worker PROPERTIES
+	INSTALL_RPATH "$ORIGIN"
+	SKIP_BUILD_RPATH FALSE
+	BUILD_WITH_INSTALL_RPATH FALSE
+	INSTALL_RPATH_USE_LINK_PATH TRUE
+)
+
+INSTALL(TARGETS lux2worker RUNTIME DESTINATION .)
 
 # Sanitizer compile & link flags (for debugging).
 set(SANITIZER_FLAGS

@@ -29,8 +29,10 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstddef>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -261,6 +263,15 @@ namespace lux2
         const float *ColorspaceBlue() const { return m_csBlue; }
         const float *ColorspaceWhite() const { return m_csWhite; }
 
+        // One completed pass for the active group's indirect estimate. Used
+        // to weight average iRGB when combining node snapshots.
+        void NotePassComplete() override { ++Active().iPasses; }
+
+        // Raw snapshot/combine for multi-node (NUMA) rendering.
+        size_t SnapshotBytes() const;
+        void ExportSnapshot(std::byte *dst) const;
+        void CombineSnapshots(std::span<const std::byte *const> nodes);
+
         static std::shared_ptr<Film> CreateFilm(const PluginContext &ctx);
 
     private:
@@ -288,6 +299,9 @@ namespace lux2
             // Indirect radiance estimate.
             HugeVector<float> iRGB;
             static constexpr size_t kIndStride = 3;
+            // Passes contributing to this set's iRGB estimate (snapshot
+            // combine weight). Not a per-pixel buffer.
+            uint64_t iPasses = 0;
         };
 
         // Composite modifiers.

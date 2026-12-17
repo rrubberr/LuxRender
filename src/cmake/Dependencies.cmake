@@ -49,6 +49,23 @@ MESSAGE(STATUS "lux2: TBB found (TBB::tbb)")
 
 FIND_PACKAGE(Threads REQUIRED)
 
+# Optional NUMA support. This is a system library.
+FIND_PATH(NUMA_INCLUDE_DIR NAMES numa.h
+	PATHS /usr/include /usr/local/include
+	NO_CMAKE_FIND_ROOT_PATH)
+FIND_LIBRARY(NUMA_LIBRARY NAMES numa
+	PATHS /usr/lib64 /usr/local/lib64 /usr/lib/x86_64-linux-gnu
+	      /lib/x86_64-linux-gnu /usr/lib /usr/local/lib
+	NO_CMAKE_FIND_ROOT_PATH)
+IF(NUMA_INCLUDE_DIR AND NUMA_LIBRARY)
+	SET(LUX2_HAVE_NUMA ON)
+	ADD_DEFINITIONS(-DLUX2_HAVE_NUMA)
+	MESSAGE(STATUS "lux2: NUMA found (${NUMA_LIBRARY})")
+ELSE()
+	SET(LUX2_HAVE_NUMA OFF)
+	MESSAGE(STATUS "lux2: NUMA not found - node binding disabled")
+ENDIF()
+
 FIND_PACKAGE(OpenEXR CONFIG REQUIRED)
 if(TARGET OpenEXR::OpenEXR)
 	get_target_property(EXR_INC OpenEXR::OpenEXR INTERFACE_INCLUDE_DIRECTORIES)

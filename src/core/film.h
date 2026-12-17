@@ -120,6 +120,10 @@ namespace lux2
         virtual void AddSampleCount(double n) = 0;
         virtual double SampleCount() const = 0;
 
+        // One full pass completed for the active group. Used to weight average
+        // indirect estimates when combining node snapshots.
+        virtual void NotePassComplete() {}
+
         // Write the requested image format.
         virtual bool WriteImage(ImageType type) = 0;
 

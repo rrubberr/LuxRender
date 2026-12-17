@@ -24,6 +24,7 @@
 #include "core/error.h"
 #include "core/film.h"
 #include "core/integrator.h"
+#include "core/passclaim.h"
 #include "core/pixelblocksource.h"
 #include "core/pixelsampler.h"
 #include "core/register.h"
@@ -113,9 +114,6 @@ namespace lux2
                 uint32_t wpass = 0;
                 while (m_state.load() != RenderState::Terminate)
                 {
-                    // One SPPM pass == one sample-per-pixel.
-                    if (haltSpp > 0 && int(wpass) >= haltSpp)
-                        break;
                     if (haltTime > 0 &&
                         std::chrono::duration<double>(
                             std::chrono::steady_clock::now() - startTime)
@@ -123,9 +121,16 @@ namespace lux2
                     {
                         break;
                     }
+                    // Global ticket drives halt and sample identity; the
+                    // local pass drives node schedules.
+                    const uint64_t ticket =
+                        ClaimPass(scene.GetActiveGroup(), uint64_t(wpass));
+                    if (haltSpp > 0 && ticket >= uint64_t(haltSpp))
+                        break;
                     integrator.RenderPass(scene, film, *ws0.sampler, wpass,
-                                          uint64_t(wpass));
+                                          ticket);
                     film.AddSampleCount(pixelCount);
+                    film.NotePassComplete();
                     ++wpass;
                     while (m_state.load() == RenderState::Pause)
                         std::this_thread::sleep_for(
@@ -139,6 +144,7 @@ namespace lux2
         // Repeat passes until every pixel reaches haltSpp (or haltTime).
         // Workers claim blocks of pixels.
         uint64_t pass = 0;
+        uint64_t ticket = 0;
         bool resuming = false;
         PixelBlockShared sh;
         auto haltExpired = [&]
@@ -152,7 +158,10 @@ namespace lux2
         {
             if (m_state.load() == RenderState::Terminate)
                 break;
-            if (haltSpp > 0 && double(pass) * double(batch) >= double(haltSpp))
+            // Claim a global ticket only when starting a new pass.
+            if (!resuming)
+                ticket = ClaimPass(scene.GetActiveGroup(), pass);
+            if (haltSpp > 0 && double(ticket) * double(batch) >= double(haltSpp))
                 break;
 
             sh.totalPixels = totalPixels;
@@ -162,7 +171,7 @@ namespace lux2
             sh.block = std::clamp<uint32_t>(256u / batch, 1u, 64u);
             if (!resuming)
                 sh.cursor.store(0, std::memory_order_relaxed);
-            const uint64_t sampleBasis = pass * uint64_t(batch);
+            const uint64_t sampleBasis = ticket * uint64_t(batch);
             std::atomic<bool> exhausted{false};
 
             auto stop = [&]

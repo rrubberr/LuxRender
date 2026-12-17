@@ -143,6 +143,13 @@ extern "C"
 	LUX_EXPORT void luxSetThreadPinMode(int mode);
 	LUX_EXPORT int luxGetThreadPinMode();
 
+	// Multi-node rendering values > 1 spawn one worker per NUMA node.
+	LUX_EXPORT void luxSetNodeCount(unsigned int n);
+	LUX_EXPORT unsigned int luxGetNodeCount();
+
+	// Fix the sampler base seed for reproducible renders.
+	LUX_EXPORT void luxSetSeed(unsigned long long seed);
+
 	// Set the minimum and maximum value used for epsilon.
 	LUX_EXPORT void luxSetEpsilon(const float minValue, const float maxValue);
 

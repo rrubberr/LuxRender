@@ -141,6 +141,10 @@ namespace lux2
         AddIntAttribute(*this, "threadCount", "Number of rendering threads",
                         [this]
                         { return static_cast<int>(ThreadCount()); });
+        AddIntAttribute(*this, "displayInterval",
+                        "Seconds between display/framebuffer updates",
+                        [this]
+                        { return DisplayInterval(); });
         // Whole frame (SPPM) derived metrics.
         AddDoubleAttribute(*this, "passCount", "Number of completed passes",
                            [this]
@@ -278,6 +282,11 @@ namespace lux2
             remaining = std::min(remaining, remainingSamples / spsWindow);
         }
         return remaining;
+    }
+
+   int RenderStatistics::DisplayInterval() const
+    {
+        return m_film.DisplayInterval();
     }
 
     double RenderStatistics::SampleCount() const { return m_film.SampleCount(); }

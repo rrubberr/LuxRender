@@ -24,6 +24,7 @@
 #include "core/error.h"
 #include "core/film.h"
 #include "core/integrator.h"
+#include "core/passclaim.h"
 #include "core/register.h"
 #include "core/sampler.h"
 #include "core/scene.h"
@@ -71,8 +72,6 @@ namespace lux2
             uint32_t wpass = 0;
             while (m_state.load() != SppmRenderState::Terminate)
             {
-                if (haltSpp > 0 && int(wpass) >= haltSpp)
-                    break;
                 if (haltTime > 0 &&
                     std::chrono::duration<double>(
                         std::chrono::steady_clock::now() - startTime)
@@ -80,9 +79,15 @@ namespace lux2
                 {
                     break;
                 }
-                integrator.RenderPass(scene, film, *sampler, wpass,
-                                      uint64_t(wpass));
+                // Global ticket drives halt and sample identity; the local
+                // pass drives node schedules.
+                const uint64_t ticket =
+                    ClaimPass(scene.GetActiveGroup(), uint64_t(wpass));
+                if (haltSpp > 0 && ticket >= uint64_t(haltSpp))
+                    break;
+                integrator.RenderPass(scene, film, *sampler, wpass, ticket);
                 film.AddSampleCount(pixelCount);
+                film.NotePassComplete();
                 ++wpass;
                 while (m_state.load() == SppmRenderState::Pause)
                     std::this_thread::sleep_for(std::chrono::milliseconds(20));
