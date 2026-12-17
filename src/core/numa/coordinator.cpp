@@ -171,10 +171,10 @@ namespace lux2
         std::memset(m_ctlMap, 0, m_ctlBytes);
 
         // The master film is built by Prepare().
-        m_filmBytes = m_master->SnapshotBytes();
+        const size_t filmBytes = m_master->SnapshotBytes();
         const long page = ::sysconf(_SC_PAGESIZE);
         const size_t ps = page > 0 ? static_cast<size_t>(page) : 4096;
-        m_sliceBytes = (m_filmBytes + ps - 1) / ps * ps; // page align
+        m_sliceBytes = (filmBytes + ps - 1) / ps * ps; // page align
         const size_t totalFilm = m_sliceBytes * m_nodeCount;
         m_filmFd = ShmCreate(totalFilm);
         if (m_filmFd < 0)
@@ -543,11 +543,6 @@ namespace lux2
     void NodeSession::Halt()
     {
         Broadcast(Cmd::Halt);
-    }
-
-    void NodeSession::Wait()
-    {
-        // Run() is synchronous; nothing to join.
     }
 
     void NodeSession::ReapAll()

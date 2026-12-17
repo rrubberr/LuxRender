@@ -13,9 +13,9 @@
 // node and leaves the process runnable. Skips cleanly when NUMA is not built
 // in or the machine has a single node.
 
+#include "core/cpuutil.h"
 #include "core/numa/bind.h"
 
-#include <sched.h>
 #include <unistd.h>
 
 #include <cstdint>
@@ -42,18 +42,6 @@ void Check(bool cond, const char *what)
     }
 }
 
-std::vector<uint32_t> CurrentAffinity()
-{
-    cpu_set_t set;
-    CPU_ZERO(&set);
-    sched_getaffinity(0, sizeof(set), &set);
-    std::vector<uint32_t> cpus;
-    for (int c = 0; c < CPU_SETSIZE; ++c)
-        if (CPU_ISSET(c, &set))
-            cpus.push_back(static_cast<uint32_t>(c));
-    return cpus;
-}
-
 } // namespace
 
 int main()
@@ -76,7 +64,7 @@ int main()
         return EXIT_SUCCESS;
     }
 
-    const size_t before = CurrentAffinity().size();
+    const size_t before = cpuutil::GetAllowedCpus().size();
 
     // Bind to node 1 and confirm the affinity mask shrank (node 1 is a strict
     // subset of the full set on a multi-node box).
@@ -90,7 +78,7 @@ int main()
         return EXIT_FAILURE;
     }
 
-    const std::vector<uint32_t> after = CurrentAffinity();
+    const std::vector<uint32_t> after = cpuutil::GetAllowedCpus();
     Check(!after.empty(), "affinity mask is non-empty after bind");
     Check(after.size() < before,
           "binding to node 1 restricted the CPU set");

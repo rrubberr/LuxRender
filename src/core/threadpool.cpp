@@ -19,8 +19,9 @@
  *   This project is based on PBRT; see <http://www.pbrt.org>              *
  ***************************************************************************/
 
-#include "core/threadpool.h"
+#include "core/cpuutil.h"
 #include "core/error.h"
+#include "core/threadpool.h"
 
 #include <sched.h>
 
@@ -37,76 +38,18 @@ namespace lux2
 
     namespace
     {
-        // Logical CPUs the process is currently allowed to run on.
-        std::vector<uint32_t> AllowedCpus()
-        {
-            cpu_set_t set;
-            CPU_ZERO(&set);
-            if (sched_getaffinity(0, sizeof(set), &set) != 0)
-            {
-                // Fall back to a single CPU on failure.
-                return {0};
-            }
-            std::vector<uint32_t> cpus;
-            for (int c = 0; c < CPU_SETSIZE; ++c)
-                if (CPU_ISSET(c, &set))
-                    cpus.push_back(static_cast<uint32_t>(c));
-            if (cpus.empty())
-                cpus.push_back(0);
-            return cpus;
-        }
-
-        // Parse a sysfs list such as "0,8" or "0-3,8" into ids.
-        std::vector<uint32_t> ParseCpuList(const std::string &s)
-        {
-            std::vector<uint32_t> out;
-            std::stringstream ss(s);
-            std::string tok;
-            while (std::getline(ss, tok, ','))
-            {
-                const size_t dash = tok.find('-');
-                if (dash == std::string::npos)
-                {
-                    if (!tok.empty())
-                        out.push_back(static_cast<uint32_t>(std::stoul(tok)));
-                }
-                else
-                {
-                    const uint32_t lo =
-                        static_cast<uint32_t>(std::stoul(tok.substr(0, dash)));
-                    const uint32_t hi =
-                        static_cast<uint32_t>(std::stoul(tok.substr(dash + 1)));
-                    for (uint32_t c = lo; c <= hi; ++c)
-                        out.push_back(c);
-                }
-            }
-            return out;
-        }
-
-        // Physical core key for a logical CPU.
-        uint32_t CoreKey(uint32_t cpu)
-        {
-            const std::string path =
-                "/sys/devices/system/cpu/cpu" + std::to_string(cpu) +
-                "/topology/thread_siblings_list";
-            std::ifstream f(path);
-            if (!f)
-                return cpu;
-            std::string line;
-            std::getline(f, line);
-            const std::vector<uint32_t> sibs = ParseCpuList(line);
-            if (sibs.empty())
-                return cpu;
-            return *std::min_element(sibs.begin(), sibs.end());
-        }
-
         // Build the arena-index -> logical-CPU plan and the worker cap.
         // Returns the capped worker count.
         unsigned int BuildPlan(ThreadPinMode mode, unsigned int requested,
                                std::vector<uint32_t> &plan)
         {
             plan.clear();
-            const std::vector<uint32_t> allowed = AllowedCpus();
+            std::vector<uint32_t> allowed = cpuutil::GetAllowedCpus();
+            if (allowed.empty())
+            {
+                // Fall back to a single CPU on failure.
+                allowed.push_back(0);
+            }
 
             if (mode == ThreadPinMode::Off)
                 return requested;
@@ -116,7 +59,7 @@ namespace lux2
             std::unordered_map<uint32_t, std::vector<uint32_t>> coreSibs;
             for (const uint32_t cpu : allowed)
             {
-                const uint32_t key = CoreKey(cpu);
+                const uint32_t key = cpuutil::CoreKeyOf(cpu);
                 if (!coreSibs.count(key))
                     coreOrder.push_back(key);
                 coreSibs[key].push_back(cpu);

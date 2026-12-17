@@ -16,6 +16,7 @@
 // lux2 parallel_for inside the same arena (shared pool, no oversubscription).
 // Built and run as the lux2threadpoolcheck target / ctest.
 
+#include "core/cpuutil.h"
 #include "core/threadpool.h"
 
 #include <tbb/parallel_for.h>
@@ -56,61 +57,8 @@ void Check(bool cond, const char *what)
     }
 }
 
-// Logical CPUs the calling thread is affinitized to.
-std::vector<uint32_t> CurrentAffinity()
-{
-	cpu_set_t set;
-	CPU_ZERO(&set);
-	sched_getaffinity(0, sizeof(set), &set);
-	std::vector<uint32_t> cpus;
-	for (int c = 0; c < CPU_SETSIZE; ++c)
-		if (CPU_ISSET(c, &set))
-			cpus.push_back(static_cast<uint32_t>(c));
-	return cpus;
-}
-
-std::vector<uint32_t> ParseCpuList(const std::string &s)
-{
-	std::vector<uint32_t> out;
-	std::stringstream ss(s);
-	std::string tok;
-	while (std::getline(ss, tok, ','))
-	{
-		const size_t dash = tok.find('-');
-		if (dash == std::string::npos)
-		{
-			if (!tok.empty())
-				out.push_back(static_cast<uint32_t>(std::stoul(tok)));
-		}
-		else
-		{
-			const uint32_t lo =
-				static_cast<uint32_t>(std::stoul(tok.substr(0, dash)));
-			const uint32_t hi =
-				static_cast<uint32_t>(std::stoul(tok.substr(dash + 1)));
-			for (uint32_t c = lo; c <= hi; ++c)
-				out.push_back(c);
-		}
-	}
-	return out;
-}
-
-// Smallest SMT-sibling id for a logical CPU (its physical-core key).
-uint32_t CoreKeyOf(uint32_t cpu)
-{
-	const std::string path =
-		"/sys/devices/system/cpu/cpu" + std::to_string(cpu) +
-		"/topology/thread_siblings_list";
-	std::ifstream f(path);
-	if (!f)
-		return cpu;
-	std::string line;
-	std::getline(f, line);
-	const std::vector<uint32_t> sibs = ParseCpuList(line);
-	if (sibs.empty())
-		return cpu;
-	return *std::min_element(sibs.begin(), sibs.end());
-}
+using cpuutil::CoreKeyOf;
+using cpuutil::GetAllowedCpus;
 
 // Run a busy parallel_for and record, per arena thread index, the single CPU
 // each worker was pinned to. Returns observed count of distinct indices.
@@ -128,7 +76,7 @@ int RecordPinnedCpus(unsigned int count, std::vector<uint32_t> &cpuOfIndex)
 							  for (int i = 0; i < 50000; ++i)
 								  s += i * 0.5;
 							  const std::vector<uint32_t> cpus =
-								  CurrentAffinity();
+								  GetAllowedCpus();
 							  if (idx >= 0 &&
 								  static_cast<unsigned int>(idx) < count &&
 								  cpus.size() == 1)

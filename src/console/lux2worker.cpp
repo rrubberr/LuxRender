@@ -23,6 +23,7 @@
 
 #include "core/api.h"
 #include "core/context2.h"
+#include "core/cpuutil.h"
 #include "core/film.h"
 #include "film/fleximage.h"
 #include "core/numa/bind.h"
@@ -111,14 +112,9 @@ namespace
     // Report CPU affinity as a length-prefixed array of CPU ids.
     bool SendAffinity(int fd)
     {
-        cpu_set_t set;
-        CPU_ZERO(&set);
-        if (sched_getaffinity(0, sizeof(set), &set) != 0)
+        const std::vector<uint32_t> cpus = cpuutil::GetAllowedCpus();
+        if (cpus.empty())
             return false;
-        std::vector<uint32_t> cpus;
-        for (int c = 0; c < CPU_SETSIZE; ++c)
-            if (CPU_ISSET(c, &set))
-                cpus.push_back(static_cast<uint32_t>(c));
         const uint32_t len = static_cast<uint32_t>(cpus.size() * sizeof(uint32_t));
         return SendAll(fd, &len, sizeof(len)) &&
                SendAll(fd, cpus.data(), cpus.size() * sizeof(uint32_t));

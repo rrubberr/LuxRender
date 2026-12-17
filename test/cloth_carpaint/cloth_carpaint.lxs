@@ -10,14 +10,14 @@ Accelerator "embree"
 
 SurfaceIntegrator "sppm"
 	"integer maxeyedepth" [16]
-	"integer maxphotondepth" [16]
+	"integer maxphotondepth" [8]
 	"integer maxphotonvolumedepth" [4]
 	"integer photonperpass" [1000000]
 	"integer hitpointperpass" [0]
 	"float startradius" [2.000000000000000]
 	"float alpha" [0.899999976158142]
 	"bool includeenvironment" ["false"]
-	"bool directlightsampling" ["false"]
+	"bool directlightsampling" ["true"]
 	"bool storeglossy" ["true"]
 	"bool useproba" ["true"]
 	"integer wavelengthstratificationpasses" [8]

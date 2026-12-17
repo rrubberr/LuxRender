@@ -37,7 +37,8 @@ namespace lux2
     {
         Run,
         Pause,
-        Terminate
+        Terminate,
+        Done // Render() returned normally (halt reached); not rendering.
     };
 
     // Driver for the SPPM integrator.

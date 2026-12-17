@@ -82,7 +82,10 @@ namespace lux2
                             film.YStart() + film.YCount()};
         const uint32_t totalPixels = pixelSampler.TotalPixels(fullTile);
         if (totalPixels == 0)
+        {
+            m_state.store(RenderState::Done);
             return;
+        }
 
         const int haltSpp = film.HaltSpp();
         const int haltTime = film.HaltTime();
@@ -138,6 +141,8 @@ namespace lux2
                 }
             });
             integrator.End(scene);
+            if (m_state.load() != RenderState::Terminate)
+                m_state.store(RenderState::Done);
             return;
         }
 
@@ -219,6 +224,9 @@ namespace lux2
         } // pass / pause loop
 
         integrator.End(scene);
+        // Halt reached (or terminated): no longer rendering.
+        if (m_state.load() != RenderState::Terminate)
+            m_state.store(RenderState::Done);
     }
 
     std::shared_ptr<Renderer> SamplerRenderer::CreateRenderer(

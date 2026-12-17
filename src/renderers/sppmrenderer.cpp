@@ -93,6 +93,9 @@ namespace lux2
                     std::this_thread::sleep_for(std::chrono::milliseconds(20));
             } });
         integrator.End(scene);
+        // Halt reached (or terminated), no longer rendering.
+        if (m_state.load() != SppmRenderState::Terminate)
+            m_state.store(SppmRenderState::Done);
     }
 
     std::shared_ptr<Renderer> SPPMRenderer::CreateRenderer(

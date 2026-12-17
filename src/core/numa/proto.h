@@ -51,9 +51,6 @@ namespace lux2
     // Byte transfer over a connected socket. Return false on EOF/error.
     bool SendAll(int fd, const void *data, std::size_t n);
     bool RecvAll(int fd, void *data, std::size_t n);
-    // Receive a frame into a buffer of at most cap bytes; sets *outLen.
-    // Returns false on EOF/error/oversize.
-    bool RecvFrame(int fd, void *buf, std::size_t cap, std::size_t *outLen);
 
 } // namespace lux2
 

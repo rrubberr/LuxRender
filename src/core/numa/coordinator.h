@@ -69,7 +69,6 @@ namespace lux2
         void Abort();
         // Global halttime reached so ask workers to stop cleanly.
         void Halt();
-        void Wait();
         bool IsRendering() const { return m_running; }
 
         Film *GetFilm() { return m_master.get(); }
@@ -150,7 +149,6 @@ namespace lux2
         void *m_ctlMap = nullptr;
         size_t m_ctlBytes = 0;
         int m_filmFd = -1;
-        size_t m_filmBytes = 0;
         size_t m_sliceBytes = 0; // page aligned worker slice
         void *m_filmMap = nullptr;
         std::vector<const std::byte *> m_snap; // one per worker

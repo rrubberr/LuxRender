@@ -57,18 +57,4 @@ namespace lux2
         return true;
     }
 
-    bool RecvFrame(int fd, void *buf, std::size_t cap, std::size_t *outLen)
-    {
-        uint32_t len = 0;
-        if (!RecvAll(fd, &len, sizeof(len)))
-            return false;
-        if (std::size_t(len) > cap)
-            return false;
-        if (len > 0 && !RecvAll(fd, buf, len))
-            return false;
-        if (outLen)
-            *outLen = len;
-        return true;
-    }
-
 } // namespace lux2
