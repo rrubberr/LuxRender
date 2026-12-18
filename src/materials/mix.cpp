@@ -204,6 +204,37 @@ namespace lux2
                    FloatP(0.f));
     }
 
+    void MixMaterial::ApplyBump(DifferentialGeometryP *dg, MaskP active) const
+    {
+        if (none(active))
+            return;
+
+        // Bump/alpha are not lobe filtered so weights come straight from the
+        // amount texture.
+        const SpectrumWavelengthsP sw0{};
+        const FloatP amt =
+            clamp(m_amount->Evaluate(*dg, sw0, active), FloatP(0.f), FloatP(1.f));
+        const MaskP pick1 = amt <= FloatP(0.5f);
+
+        const BSDF *b1 = m_mat1->GetBSDF(*dg);
+        const BSDF *b2 = m_mat2->GetBSDF(*dg);
+        // Each lane bumped by its dominant component only.
+        b1->ApplyBump(dg, active && pick1);
+        b2->ApplyBump(dg, active && (!pick1));
+    }
+
+    UInt32P MixMaterial::PickChildID(const DifferentialGeometryP &dg,
+                                     const SpectrumWavelengthsP &sw,
+                                     const FloatP &u, MaskP active) const
+    {
+        const FloatP amt =
+            clamp(m_amount->Evaluate(dg, sw, active), FloatP(0.f), FloatP(1.f));
+        // mat1 weight = 1 - amt (same convention as SampleF): picked while
+        // u < w1. amt=1 -> always mat2; amt=0 -> always mat1.
+        const MaskP pick1 = u < (FloatP(1.f) - amt);
+        return select(pick1, UInt32P(m_id1), UInt32P(m_id2));
+    }
+
     std::shared_ptr<Material> MixMaterial::CreateMaterial(const PluginContext &ctx)
     {
         auto amount = getFloatTex(ctx, "amount", 0.5f);

@@ -235,11 +235,12 @@ namespace lux2
         auto sigma = getFloatTex(ctx, "sigma", 0.f);
         const bool conserving =
             ctx.Params().FindOneBool("energyconserving", false);
+        auto bumpMap = getBumpTex(ctx);
         // Biased per bounce throughput cap (0 = off). Optional firefly guard.
         const float energyCap = ctx.Params().FindOneFloat("energycap", 0.f);
         return std::make_shared<MatteTranslucentMaterial>(
             std::move(Kr), std::move(Kt), std::move(sigma), conserving,
-            energyCap);
+            std::move(bumpMap), energyCap);
     }
 
     LUX2_REGISTER_MATERIAL(MatteTranslucentMaterial, "mattetranslucent");

@@ -22,6 +22,7 @@
 #ifndef LUX2_MATERIAL_SHINYMETAL_H
 #define LUX2_MATERIAL_SHINYMETAL_H
 
+#include "core/bump_util.h"
 #include "core/material.h"
 #include "core/bsdf.h"
 #include "core/bsdf_type.h"
@@ -46,10 +47,11 @@ namespace lux2
                            std::shared_ptr<FloatTexture> nv,
                            std::shared_ptr<FloatTexture> film,
                            std::shared_ptr<FloatTexture> filmindex,
-                           float energyCap = 0.f)
+                           std::shared_ptr<FloatTexture> bumpMap = nullptr, float energyCap = 0.f)
             : m_Kr(std::move(Kr)), m_Ks(std::move(Ks)), m_nu(std::move(nu)),
               m_nv(std::move(nv)), m_film(std::move(film)),
-              m_filmindex(std::move(filmindex)), m_energyCap(energyCap)
+              m_filmindex(std::move(filmindex)), m_bumpMap(std::move(bumpMap)),
+              m_energyCap(energyCap)
         {
         }
 
@@ -84,6 +86,11 @@ namespace lux2
                   TransportMode mode, BSDFEvalP *out,
                   uint32_t typeMask, MaskP active) const override;
 
+        void ApplyBump(DifferentialGeometryP *dg, MaskP active) const override
+        {
+            applyBump(m_bumpMap.get(), dg, active);
+        }
+
         static std::shared_ptr<Material> CreateMaterial(const PluginContext &ctx);
 
     private:
@@ -94,6 +101,8 @@ namespace lux2
         // Thin film thickness (nm) and index on the specular lobe.
         std::shared_ptr<FloatTexture> m_film;
         std::shared_ptr<FloatTexture> m_filmindex;
+        // Optional bump/normal map (null = off).
+        std::shared_ptr<FloatTexture> m_bumpMap;
         // Biased cap on throughput f (0 = off).
         float m_energyCap;
     };

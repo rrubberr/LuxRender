@@ -592,7 +592,7 @@ namespace lux2
         {
             std::cerr << "[lux2 MediumIDAt] split medium vote at (" << p.x()
                       << ", " << p.y() << ", " << p.z()
-                      << ") — leaky or overlapping volume boundary\n";
+                      << ") - leaky or overlapping volume boundary\n";
         }
         return win;
     }

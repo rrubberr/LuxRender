@@ -22,12 +22,15 @@
 #ifndef LUX2_MATERIAL_MATTE_H
 #define LUX2_MATERIAL_MATTE_H
 
+#include "core/bump_util.h"
 #include "core/material.h"
 #include "core/bsdf.h"
 #include "core/bsdf_type.h"
 #include "core/math/math.h"
 #include "core/sampling.h"
 #include "core/texture.h"
+
+#include <enoki/array.h>
 
 #include <memory>
 
@@ -37,17 +40,15 @@ namespace lux2
     class PluginContext;
 
     // Matte is a single diffuse reflection lobe that's Lambertian when sigma == 0
-    // and Oren-Nayar otherwise. Legacy picks the lobe in GetBSDF serially but Lux2
-    // evaluates the Oren-Nayar form with per-lane A/B coefficients to reduce to
-    // Lambertian at sigma == 0.
-
+    // and Oren-Nayar otherwise.
     class MatteMaterial : public Material, public BSDF
     {
     public:
         MatteMaterial(std::shared_ptr<ColorTexture> Kd,
-                      std::shared_ptr<FloatTexture> sigma, float energyCap = 0.f)
+                      std::shared_ptr<FloatTexture> sigma,
+                      std::shared_ptr<FloatTexture> bumpMap = nullptr, float energyCap = 0.f)
             : m_Kd(std::move(Kd)), m_sigma(std::move(sigma)),
-              m_energyCap(energyCap)
+              m_bumpMap(std::move(bumpMap)), m_energyCap(energyCap)
         {
         }
 
@@ -70,8 +71,7 @@ namespace lux2
                      MaskP active) const override;
 
         // Legacy BxDF::Pdf cosine density solid angle pdf where
-        // SameHemisphere ? |cos(wi)| * INVPI : 0. No ng side test, because
-        // Legacy SingleBSDF::Pdf only checks the lobe.
+        // SameHemisphere ? |cos(wi)| * INVPI : 0.
         FloatP Pdf(const SpectrumWavelengthsP &, const Vector3fP &wi,
                    const Vector3fP &wo, const DifferentialGeometryP &dg,
                    uint32_t, TransportMode, MaskP) const override
@@ -80,12 +80,18 @@ namespace lux2
                           abs(dot(wi, dg.n)) * INVPI, FloatP(0.f));
         }
 
-        // Legacy Lambertian/OrenNayar F() is non-empty. f carries
-        // |cos(light)|; pdf/pdfRev are the solid-angle densities for MIS.
+        // f carries |cos(light)|; pdf/pdfRev are solid angle densities for MIS.
         void Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
                   const Vector3fP &wo, const DifferentialGeometryP &dg,
                   TransportMode mode, BSDFEvalP *out,
                   uint32_t typeMask, MaskP active) const override;
+
+        // Bump/normal-map perturbation of dg->n (legacy GetShadingGeometry).
+        void ApplyBump(DifferentialGeometryP *dg, MaskP active) const override
+        {
+            applyBump(m_bumpMap.get(), dg, active);
+        }
+
 
         static std::shared_ptr<Material> CreateMaterial(const PluginContext &ctx);
 
@@ -97,6 +103,8 @@ namespace lux2
 
         std::shared_ptr<ColorTexture> m_Kd;
         std::shared_ptr<FloatTexture> m_sigma;
+        // Optional bump/normal map (null = off).
+        std::shared_ptr<FloatTexture> m_bumpMap;
         // Biased cap on throughput f (0 = off).
         float m_energyCap;
     };

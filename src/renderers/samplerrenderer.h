@@ -25,7 +25,9 @@
 #include "core/renderer.h"
 
 #include <atomic>
+#include <chrono>
 #include <memory>
+#include <thread>
 
 namespace lux2
 {
@@ -51,8 +53,26 @@ namespace lux2
 
         // Cooperative controls are safe to call from any thread while Render()
         // runs on another.
-        void Pause() override { m_state.store(RenderState::Pause); }
-        void Resume() override { m_state.store(RenderState::Run); }
+        //
+        // Pause is synchronous.
+        void Pause() override
+        {
+            RenderState expected = RenderState::Run;
+            if (!m_state.compare_exchange_strong(expected, RenderState::Pause))
+                return; // already paused/terminating/done
+            while (!m_parked.load(std::memory_order_acquire))
+            {
+                const RenderState s = m_state.load(std::memory_order_acquire);
+                if (s == RenderState::Done || s == RenderState::Terminate)
+                    break;
+                std::this_thread::sleep_for(std::chrono::microseconds(200));
+            }
+        }
+        void Resume() override
+        {
+            RenderState expected = RenderState::Pause;
+            m_state.compare_exchange_strong(expected, RenderState::Run);
+        }
         void Terminate() override { m_state.store(RenderState::Terminate); }
         bool IsRendering() const override
         {
@@ -64,6 +84,8 @@ namespace lux2
 
     private:
         std::atomic<RenderState> m_state{RenderState::Run};
+        // Set by the render loop while it waits in the Pause state.
+        std::atomic<bool> m_parked{false};
     };
 
 } // namespace lux2

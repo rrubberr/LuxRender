@@ -22,6 +22,7 @@
 
 #include "core/bsdf.h"
 #include "core/bsdf_type.h"
+#include "core/bump_util.h"
 #include "core/material.h"
 #include "core/texture.h"
 
@@ -50,13 +51,13 @@ namespace lux2
                          std::shared_ptr<FloatTexture> M1,
                          std::shared_ptr<FloatTexture> M2,
                          std::shared_ptr<FloatTexture> M3,
-                         float energyCap = 0.f)
+                         std::shared_ptr<FloatTexture> bumpMap = nullptr, float energyCap = 0.f)
             : m_Kd(std::move(Kd)), m_Ka(std::move(Ka)),
               m_depth(std::move(depth)), m_Ks1(std::move(Ks1)),
               m_Ks2(std::move(Ks2)), m_Ks3(std::move(Ks3)),
               m_R1(std::move(R1)), m_R2(std::move(R2)), m_R3(std::move(R3)),
               m_M1(std::move(M1)), m_M2(std::move(M2)), m_M3(std::move(M3)),
-              m_energyCap(energyCap)
+              m_bumpMap(std::move(bumpMap)), m_energyCap(energyCap)
         {
         }
 
@@ -101,6 +102,7 @@ namespace lux2
         std::shared_ptr<ColorTexture> m_Ks1, m_Ks2, m_Ks3;
         std::shared_ptr<FloatTexture> m_R1, m_R2, m_R3;
         std::shared_ptr<FloatTexture> m_M1, m_M2, m_M3;
+        std::shared_ptr<FloatTexture> m_bumpMap;
         // Biased cap on throughput f (0 = off).
         float m_energyCap;
     };

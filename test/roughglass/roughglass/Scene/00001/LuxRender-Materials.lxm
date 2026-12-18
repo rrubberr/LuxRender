@@ -1,0 +1,138 @@
+# Materials File
+
+MakeNamedMaterial "Roughglass"
+	"bool dispersion" ["false"]
+	"float cauchyb" [0.000000000000000]
+	"float index" [1.519999980926514]
+	"color Kr" [0.69999999 0.69999999 0.69999999]
+	"color Kt" [1.00000000 1.00000000 1.00000000]
+	"float uroughness" [0.165000006556511]
+	"float vroughness" [0.165000006556511]
+	"string type" ["roughglass"]
+
+MakeNamedMaterial "Glossy"
+	"bool multibounce" ["true"]
+	"bool separable" ["true"]
+	"color Kd" [0.10048150 0.44798833 0.44798833]
+	"color Ks" [0.04000000 0.04000000 0.04000000]
+	"float index" [0.000000000000000]
+	"float uroughness" [0.254999995231628]
+	"float vroughness" [0.254999995231628]
+	"float sigma" [0.050000000745058]
+	"string type" ["glossy"]
+
+MakeNamedMaterial "Mirror"
+	"float film" [0.000000000000000]
+	"float filmindex" [1.333299994468689]
+	"color Kr" [0.69999999 0.69999999 0.69999999]
+	"float energycap" [-1.000000000000000]
+	"string type" ["mirror"]
+
+Texture "Stripe_float" "float" "imagemap"
+	"string filename" ["/home/jbrenneman/Github/luxrender/test/roughglass/Stripe.tif"]
+	"integer discardmipmaps" [0]
+	"float gain" [1.000000000000000]
+	"float gamma" [2.200000047683716]
+	"float maxanisotropy" [8.000000000000000]
+	"string wrap" ["repeat"]
+	"string mapping" ["uv"]
+	"float uscale" [1.000000000000000]
+	"float vscale" [-1.000000000000000]
+	"float udelta" [0.000000000000000]
+	"float vdelta" [1.000000000000000]
+
+MakeNamedMaterial "Monkey-Mix"
+	"string namedmaterial1" ["Glossy"]
+	"string namedmaterial2" ["Mirror"]
+	"texture amount" ["Stripe_float"]
+	"string type" ["mix"]
+
+MakeNamedMaterial "White"
+	"color Kd" [0.44798833 0.44798833 0.44798833]
+	"float sigma" [0.000000000000000]
+	"string type" ["matte"]
+
+MakeNamedMaterial "Red"
+	"color Kd" [0.44798833 0.03630545 0.03630545]
+	"float sigma" [0.000000000000000]
+	"string type" ["matte"]
+
+MakeNamedMaterial "Green"
+	"color Kd" [0.07726244 0.44798833 0.03630617]
+	"float sigma" [0.000000000000000]
+	"string type" ["matte"]
+
+MakeNamedMaterial "Area.024"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.023"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.022"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.021"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.020"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.019"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.018"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.017"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.016"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.015"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.014"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.013"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.012"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.011"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.010"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.009"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.008"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.007"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.006"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.005"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.004"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.003"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.002"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.001"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area"
+	"string type" ["null"]

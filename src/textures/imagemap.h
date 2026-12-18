@@ -102,6 +102,10 @@ namespace lux2
                         const SpectrumWavelengthsP &sw,
                         MaskP active = MaskP(true)) const override;
 
+        // Scalar heightmap bump central difference of the height along u/v.
+        void GetDuv(const DifferentialGeometryP &dg, FloatP *du,
+                    FloatP *dv) const override;
+
         TexChannel GetChannel() const { return m_channel; }
 
         static std::shared_ptr<FloatTexture> CreateFloatTexture(const PluginContext &ctx);
@@ -127,7 +131,8 @@ namespace lux2
         }
 
         // Recover dh/du, dh/dv from the tangent space normal.
-        void GetDuv(const DifferentialGeometryP &dg, FloatP *du, FloatP *dv) const;
+        void GetDuv(const DifferentialGeometryP &dg, FloatP *du,
+                    FloatP *dv) const override;
 
         static std::shared_ptr<FloatTexture> CreateFloatTexture(const PluginContext &ctx);
     };

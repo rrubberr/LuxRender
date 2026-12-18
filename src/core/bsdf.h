@@ -170,6 +170,34 @@ namespace lux2
                           TransportMode mode, BSDFEvalP *out,
                           uint32_t typeMask, MaskP active) const = 0;
 
+        // Perturb dg->n in place from a bump/normal map.
+        virtual void ApplyBump(DifferentialGeometryP *dg, MaskP active) const
+        {
+            (void)dg;
+            (void)active;
+        }
+
+        // True only for materials that resolve to one child per hit.
+        virtual bool MayResolve() const { return false; }
+
+        // Hit choice of a child material id.
+        virtual UInt32P PickChildID(const DifferentialGeometryP &dg,
+                                    const SpectrumWavelengthsP &sw,
+                                    const FloatP &u, MaskP active) const
+        {
+            (void)dg;
+            (void)sw;
+            (void)u;
+            (void)active;
+            return UInt32P(LUX2_INVALID_MATID);
+        }
+
+        // Called once after the BsdfPtrTable is populated.
+        virtual void BindChildren(const class MaterialIdMap &ids)
+        {
+            (void)ids;
+        }
+
         ENOKI_CALL_SUPPORT_FRIEND()
     };
 

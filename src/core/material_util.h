@@ -22,6 +22,7 @@
 #ifndef LUX2_MATERIAL_UTIL_H
 #define LUX2_MATERIAL_UTIL_H
 
+#include "core/bump_util.h"
 #include "core/color/color.h"
 #include "core/dynload.h"
 #include "core/math/math.h"
@@ -82,6 +83,20 @@ namespace lux2
         }
         const float v = params.FindOneFloat(name, def);
         return std::make_shared<ConstantTexture<FloatP>>(FloatP(v));
+    }
+
+    // Resolve a named bump texture (normalmap or scalar height map).
+    inline std::shared_ptr<FloatTexture> getBumpTex(const PluginContext &ctx,
+                                                    const char *name = "bumpmap")
+    {
+        const std::string texName = ctx.Params().FindTexture(name);
+        if (!texName.empty() && ctx.floatTextures)
+        {
+            auto it = ctx.floatTextures->find(texName);
+            if (it != ctx.floatTextures->end())
+                return it->second;
+        }
+        return nullptr;
     }
 
     // Resolve a named color texture or fall back to constant RGB.

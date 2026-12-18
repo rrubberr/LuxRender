@@ -234,11 +234,12 @@ namespace lux2
         auto fresnel = getFresnelTex(ctx, "fresnel", 5.f);
         auto nu = getFloatTex(ctx, "uroughness", 0.1f);
         auto nv = getFloatTex(ctx, "vroughness", 0.1f);
+        auto bumpMap = getBumpTex(ctx);
         // Biased per bounce throughput cap (0 = off). Optional firefly guard.
         const float energyCap = ctx.Params().FindOneFloat("energycap", 0.f);
         return std::make_shared<Metal2Material>(std::move(fresnel),
                                                 std::move(nu), std::move(nv),
-                                                energyCap);
+                                                std::move(bumpMap), energyCap);
     }
 
     LUX2_REGISTER_MATERIAL(Metal2Material, "metal2");

@@ -222,6 +222,7 @@ namespace lux2
             // Emission on a real surface hit.
             if (any(hitMask))
             {
+                // First surface hit sets coverage. Transparency is geometric.
                 alpha = select(hitMask && eq(depth, Int32P(0)), FloatP(1.f),
                                alpha);
                 MaskP emCount =

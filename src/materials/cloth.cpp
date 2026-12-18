@@ -868,10 +868,13 @@ namespace lux2
                                  std::shared_ptr<ColorTexture> warpKs,
                                  std::shared_ptr<ColorTexture> weftKd,
                                  std::shared_ptr<ColorTexture> weftKs,
-                                 WeaveData weave, float energyCap)
+                                 WeaveData weave,
+                                 std::shared_ptr<FloatTexture> bumpMap,
+                                 float energyCap)
         : m_warpKd(std::move(warpKd)), m_warpKs(std::move(warpKs)),
           m_weftKd(std::move(weftKd)), m_weftKs(std::move(weftKs)),
-          m_weave(std::move(weave)), m_energyCap(energyCap)
+          m_weave(std::move(weave)), m_bumpMap(std::move(bumpMap)),
+          m_energyCap(energyCap)
     {
         // Flatten the yarn table for gather-based per-lane lookup.
         const size_t ny = m_weave.yarns.size();
@@ -1370,13 +1373,15 @@ namespace lux2
         else
             weave = denim(repeatU, repeatV);
 
+        auto bumpMap = getBumpTex(ctx);
         // Biased per bounce throughput cap (0 = off). Optional firefly guard.
         const float energyCap = params.FindOneFloat("energycap", 0.f);
         return std::make_shared<ClothMaterial>(std::move(warpKd),
                                                std::move(warpKs),
                                                std::move(weftKd),
                                                std::move(weftKs),
-                                               std::move(weave), energyCap);
+                                               std::move(weave),
+                                               std::move(bumpMap), energyCap);
     }
 
     LUX2_REGISTER_MATERIAL(ClothMaterial, "cloth");

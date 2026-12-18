@@ -151,10 +151,11 @@ namespace lux2
     {
         auto Kd = getColorTex(ctx, "Kd", RGBColor(0.9f));
         auto sigma = getFloatTex(ctx, "sigma", 0.f);
+        auto bumpMap = getBumpTex(ctx);
         // Biased per bounce throughput cap (0 = off). Optional firefly guard.
         const float energyCap = ctx.Params().FindOneFloat("energycap", 0.f);
-        return std::make_shared<MatteMaterial>(std::move(Kd),
-                                               std::move(sigma), energyCap);
+        return std::make_shared<MatteMaterial>(std::move(Kd), std::move(sigma),
+                                               std::move(bumpMap), energyCap);
     }
 
     LUX2_REGISTER_MATERIAL(MatteMaterial, "matte");

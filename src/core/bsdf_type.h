@@ -28,6 +28,8 @@
 
 namespace lux2
 {
+    // Material id meaning "no resolved child".
+    constexpr uint32_t LUX2_INVALID_MATID = 0xFFFFFFFFu;
 
     // BSDF lobe-type bitmask.
     enum class BSDFType : uint32_t

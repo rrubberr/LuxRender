@@ -22,6 +22,7 @@
 #ifndef LUX2_MATERIAL_METAL2_H
 #define LUX2_MATERIAL_METAL2_H
 
+#include "core/bump_util.h"
 #include "core/material.h"
 #include "core/bsdf.h"
 #include "core/bsdf_type.h"
@@ -45,9 +46,11 @@ namespace lux2
     public:
         Metal2Material(std::shared_ptr<FresnelTexture> fresnel,
                        std::shared_ptr<FloatTexture> nu,
-                       std::shared_ptr<FloatTexture> nv, float energyCap = 0.f)
+                       std::shared_ptr<FloatTexture> nv, std::shared_ptr<FloatTexture> bumpMap = nullptr,
+                       float energyCap = 0.f)
             : m_fresnel(std::move(fresnel)), m_nu(std::move(nu)),
-              m_nv(std::move(nv)), m_energyCap(energyCap)
+              m_nv(std::move(nv)), m_bumpMap(std::move(bumpMap)),
+              m_energyCap(energyCap)
         {
         }
 
@@ -80,12 +83,19 @@ namespace lux2
                   TransportMode mode, BSDFEvalP *out,
                   uint32_t typeMask, MaskP active) const override;
 
+        void ApplyBump(DifferentialGeometryP *dg, MaskP active) const override
+        {
+            applyBump(m_bumpMap.get(), dg, active);
+        }
+
         static std::shared_ptr<Material> CreateMaterial(const PluginContext &ctx);
 
     private:
         std::shared_ptr<FresnelTexture> m_fresnel;
         std::shared_ptr<FloatTexture> m_nu;
         std::shared_ptr<FloatTexture> m_nv;
+        // Optional bump/normal map (null = off).
+        std::shared_ptr<FloatTexture> m_bumpMap;
         // Biased cap on throughput f (0 = off).
         float m_energyCap;
     };

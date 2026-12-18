@@ -70,6 +70,15 @@ namespace lux2
                            const SpectrumWavelengthsP &sw,
                            MaskP active = MaskP(true)) const = 0;
 
+        // Height gradient in UV for bump mapping.
+        virtual void GetDuv(const DifferentialGeometryP &dg, FloatP *du,
+                            FloatP *dv) const
+        {
+            (void)dg;
+            *du = FloatP(0.f);
+            *dv = FloatP(0.f);
+        }
+
         // Constant textures let the integrator skip eval.
         virtual bool IsConstant() const { return false; }
 

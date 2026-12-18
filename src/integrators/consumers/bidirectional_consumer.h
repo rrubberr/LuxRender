@@ -208,8 +208,10 @@ namespace lux2
                 if (!any(writeV))
                     return;
 
-                // The first surface hit sets alpha.
-                mL.alpha = select(hitMask && eq(mL.v, Int32P(1)), FloatP(1.f), mL.alpha);
+                // The first surface hit sets coverage. Transparency is
+                // geometric.
+                const MaskP first = hitMask && eq(mL.v, Int32P(1));
+                mL.alpha = select(first, FloatP(1.f), mL.alpha);
 
                 const Point3fP pNew = ev.hit.p;
                 const Vector3fP dv = pNew - mL.prevP;

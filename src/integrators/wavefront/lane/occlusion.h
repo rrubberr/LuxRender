@@ -25,6 +25,7 @@
 #define LUX2_INTEGRATORS_LANE_OCCLUSION_H
 
 #include "integrators/wavefront/lane/geom.h"
+#include "integrators/wavefront/lane/resolve.h"
 
 #include "core/bsdf_type.h"
 #include "core/bsdfptr_table.h"
@@ -123,7 +124,20 @@ namespace lux2
                 break;
 
             // Null boundaries pass through, opaque occludes.
-            const BSDFPtr bsdf = c.table->Gather(hit.matID, tracing);
+            BSDFPtr bsdf = c.table->Gather(hit.matID, tracing);
+            const MaskP needsResolve = tracing && bsdf->MayResolve(tracing);
+            if (any(needsResolve))
+            {
+                DifferentialGeometryP rdg = MakeDG(hit, dir, needsResolve);
+                // Independent per crossing draw.
+                RNGP mrng = KeyedRNG(
+                    rng.seed, rng.sampleIdx, rng.bounce,
+                    rng.depth * Int32P(MAX_SHADOW_CROSSINGS + 1) + Int32P(i),
+                    rng.lightIdx, UInt64P(MIXPICK_SALT_BASE + 2ull));
+                hit.matID = ResolveMatID(*c.table, hit.matID, rdg, sw, mrng,
+                                         needsResolve);
+                bsdf = c.table->Gather(hit.matID, tracing);
+            }
             const MaskP opaque =
                 tracing && !has_flag(bsdf->flags(), BSDFType::Null);
             T = select(opaque, SWCSpectrumP(0.f), T);

@@ -73,11 +73,35 @@ namespace lux2
                   TransportMode mode, BSDFEvalP *out,
                   uint32_t typeMask, MaskP active) const override;
 
+        // Bump applies the per lane dominant component (w1 >= w2 -> mat1).
+        void ApplyBump(DifferentialGeometryP *dg, MaskP active) const override;
+
+        // Resolve to one child per hit only when a child can be null.
+        bool MayResolve() const override
+        {
+            constexpr uint32_t kNull = uint32_t(BSDFType::Null);
+            return ((m_mat1->flags() | m_mat2->flags()) & kNull) != 0u;
+        }
+
+        // mat1 weight = 1 - amt (same convention as SampleF): amt=1 -> mat2,
+        // amt=0 -> mat1. Returns the child's table id.
+        UInt32P PickChildID(const DifferentialGeometryP &dg,
+                            const SpectrumWavelengthsP &sw, const FloatP &u,
+                            MaskP active) const override;
+
+        void BindChildren(const MaterialIdMap &ids) override
+        {
+            m_id1 = ids.Find(m_mat1.get());
+            m_id2 = ids.Find(m_mat2.get());
+        }
+
         static std::shared_ptr<Material> CreateMaterial(const PluginContext &ctx);
 
     private:
         std::shared_ptr<FloatTexture> m_amount;
         std::shared_ptr<Material> m_mat1, m_mat2;
+        // Children's BsdfPtrTable indices, filled by BindChildren.
+        uint32_t m_id1 = LUX2_INVALID_MATID, m_id2 = LUX2_INVALID_MATID;
         // Biased cap on the combined mixture throughput f (0 = off).
         float m_energyCap;
     };

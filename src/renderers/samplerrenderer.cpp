@@ -135,9 +135,15 @@ namespace lux2
                     film.AddSampleCount(pixelCount);
                     film.NotePassComplete();
                     ++wpass;
-                    while (m_state.load() == RenderState::Pause)
-                        std::this_thread::sleep_for(
-                            std::chrono::milliseconds(20));
+                    // RenderPass has returned, so the film is no longer being written.
+                    if (m_state.load() == RenderState::Pause)
+                    {
+                        m_parked.store(true, std::memory_order_release);
+                        while (m_state.load() == RenderState::Pause)
+                            std::this_thread::sleep_for(
+                                std::chrono::milliseconds(1));
+                        m_parked.store(false, std::memory_order_release);
+                    }
                 }
             });
             integrator.End(scene);
@@ -219,8 +225,13 @@ namespace lux2
 
             // Pause blocks until Resume, then continues the same pass with
             // the cursor where it stopped.
-            while (m_state.load() == RenderState::Pause)
-                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            if (m_state.load() == RenderState::Pause)
+            {
+                m_parked.store(true, std::memory_order_release);
+                while (m_state.load() == RenderState::Pause)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                m_parked.store(false, std::memory_order_release);
+            }
         } // pass / pause loop
 
         integrator.End(scene);

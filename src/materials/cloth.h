@@ -22,6 +22,7 @@
 
 #include "core/bsdf.h"
 #include "core/bsdf_type.h"
+#include "core/bump_util.h"
 #include "core/material.h"
 #include "core/texture.h"
 
@@ -40,14 +41,14 @@ namespace lux2
         // One yarn entry of a weave pattern.
         struct Yarn
         {
-            float psi;     // fibre twist angle (radians); 0 => filament
-            float umax;    // maximum inclination angle (radians)
-            float kappa;   // spine curvature parameter
-            float width;   // segment rectangle width
-            float length;  // segment rectangle length
-            float centerU; // yarn centre in tile coordinates
+            float psi;      // fibre twist angle (radians); 0 => filament
+            float umax;     // maximum inclination angle (radians)
+            float kappa;    // spine curvature parameter
+            float width;    // segment rectangle width
+            float length;   // segment rectangle length
+            float centerU;  // yarn centre in tile coordinates
             float centerV;
-            bool warp; // true => Warp, false => Weft
+            bool warp;      // true => Warp, false => Weft
         };
 
         // A resolved weave pattern.
@@ -61,7 +62,7 @@ namespace lux2
             float weftArea = 1.f;
             int tileWidth = 1;
             int tileHeight = 1;
-            // Noise-related parameters (radians for the inclination slopes).
+            // Noise related parameters (radians for the inclination slopes).
             float dWarpUmaxOverDWarp = 0.f;
             float dWarpUmaxOverDWeft = 0.f;
             float dWeftUmaxOverDWarp = 0.f;
@@ -79,7 +80,7 @@ namespace lux2
                       std::shared_ptr<ColorTexture> warpKs,
                       std::shared_ptr<ColorTexture> weftKd,
                       std::shared_ptr<ColorTexture> weftKs, WeaveData weave,
-                      float energyCap = 0.f);
+                      std::shared_ptr<FloatTexture> bumpMap = nullptr, float energyCap = 0.f);
 
         // Legacy Lambertian lobe is DiffuseReflection, Irawan lobe is
         // GlossyReflection; both are two sided reflections.
@@ -112,17 +113,23 @@ namespace lux2
                   TransportMode mode, BSDFEvalP *out, uint32_t typeMask,
                   MaskP active) const override;
 
+        void ApplyBump(DifferentialGeometryP *dg, MaskP active) const override
+        {
+            applyBump(m_bumpMap.get(), dg, active);
+        }
+
+
         static std::shared_ptr<Material> CreateMaterial(const PluginContext &ctx);
 
     private:
         std::shared_ptr<ColorTexture> m_warpKd, m_warpKs, m_weftKd, m_weftKs;
         WeaveData m_weave;
         float m_specularNormalization = 0.f;
+        std::shared_ptr<FloatTexture> m_bumpMap;
         // Biased cap on throughput f (0 = off).
         float m_energyCap;
 
-        // Flattened yarn properties so the per-lane
-        // lookup can gather them directly.
+        // Flattened yarn properties so the lookup can gather them directly.
         std::vector<float> m_yPsi, m_yUmax, m_yKappa, m_yWidth, m_yLength,
             m_yCenterU, m_yCenterV, m_yWarp;
     };

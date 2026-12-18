@@ -25,8 +25,27 @@
 #include "core/bsdf.h"
 #include "core/bsdf_type.h"
 
+#include <unordered_map>
+
 namespace lux2
 {
+    class Material;
+
+    // Maps a Material instance to its BsdfPtrTable index.
+    class MaterialIdMap
+    {
+    public:
+        void Insert(const Material *m, uint32_t id) { m_map[m] = id; }
+
+        uint32_t Find(const Material *m) const
+        {
+            auto it = m_map.find(m);
+            return it != m_map.end() ? it->second : LUX2_INVALID_MATID;
+        }
+
+    private:
+        std::unordered_map<const Material *, uint32_t> m_map;
+    };
 
     // Abstract material.
     class Material

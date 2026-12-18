@@ -25,7 +25,9 @@
 #include "core/renderer.h"
 
 #include <atomic>
+#include <chrono>
 #include <memory>
+#include <thread>
 
 namespace lux2
 {
@@ -49,8 +51,28 @@ namespace lux2
 
         void Render(const Scene &scene, SurfaceIntegrator &integrator) override;
 
-        void Pause() override { m_state.store(SppmRenderState::Pause); }
-        void Resume() override { m_state.store(SppmRenderState::Run); }
+        // Pause is synchronous.
+        void Pause() override
+        {
+            SppmRenderState expected = SppmRenderState::Run;
+            if (!m_state.compare_exchange_strong(expected,
+                                                 SppmRenderState::Pause))
+                return; // already paused/terminating/done
+            while (!m_parked.load(std::memory_order_acquire))
+            {
+                const SppmRenderState s =
+                    m_state.load(std::memory_order_acquire);
+                if (s == SppmRenderState::Done ||
+                    s == SppmRenderState::Terminate)
+                    break;
+                std::this_thread::sleep_for(std::chrono::microseconds(200));
+            }
+        }
+        void Resume() override
+        {
+            SppmRenderState expected = SppmRenderState::Pause;
+            m_state.compare_exchange_strong(expected, SppmRenderState::Run);
+        }
         void Terminate() override
         {
             m_state.store(SppmRenderState::Terminate);
@@ -65,6 +87,8 @@ namespace lux2
 
     private:
         std::atomic<SppmRenderState> m_state{SppmRenderState::Run};
+        // Set by the driver loop while it waits in the Pause state.
+        std::atomic<bool> m_parked{false};
     };
 
 } // namespace lux2

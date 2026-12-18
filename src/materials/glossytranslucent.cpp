@@ -310,6 +310,7 @@ namespace lux2
         auto nu = getFloatTex(ctx, "uroughness", 0.1f);
         auto nv = getFloatTex(ctx, "vroughness", 0.1f);
         const bool mb = ctx.Params().FindOneBool("multibounce", false);
+        auto bumpMap = getBumpTex(ctx);
         // Biased per bounce throughput cap (0 = off). Optional firefly guard.
         const float energyCap = ctx.Params().FindOneFloat("energycap", 0.f);
 
@@ -319,7 +320,7 @@ namespace lux2
         {
             return std::make_shared<GlossyTranslucentMaterial>(
                 Kd, Kt, Ks, Ks, Ka, Ka, index, index, depth, depth, nu, nu, nv,
-                nv, mb, mb, energyCap);
+                nv, mb, mb, bumpMap, energyCap);
         }
 
         auto Ks2 = getColorTex(ctx, "backface_Ks", RGBColor(0.f));
@@ -333,7 +334,7 @@ namespace lux2
 
         return std::make_shared<GlossyTranslucentMaterial>(
             Kd, Kt, Ks, Ks2, Ka, Ka2, index, index2, depth, depth2, nu, nu2, nv,
-            nv2, mb, mb2, energyCap);
+            nv2, mb, mb2, std::move(bumpMap), energyCap);
     }
 
     LUX2_REGISTER_MATERIAL(GlossyTranslucentMaterial, "glossytranslucent");

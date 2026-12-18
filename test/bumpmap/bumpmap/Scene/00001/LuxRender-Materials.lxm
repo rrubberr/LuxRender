@@ -1,0 +1,183 @@
+# Materials File
+
+Texture "leaves-alpha_float" "float" "imagemap"
+	"string filename" ["/home/jbrenneman/Github/luxrender/test/bumpmap/textures/leaves-alpha.tif"]
+	"integer discardmipmaps" [0]
+	"float gain" [1.000000000000000]
+	"float gamma" [2.200000047683716]
+	"float maxanisotropy" [8.000000000000000]
+	"string wrap" ["repeat"]
+	"string mapping" ["uv"]
+	"float uscale" [1.000000000000000]
+	"float vscale" [-1.000000000000000]
+	"float udelta" [0.000000000000000]
+	"float vdelta" [1.000000000000000]
+
+Texture "leaves-normal" "float" "normalmap"
+	"string filename" ["/home/jbrenneman/Github/luxrender/test/bumpmap/textures/leaves-normal.tif"]
+	"string filtertype" ["bilinear"]
+	"float gamma" [1.000000000000000]
+	"string mapping" ["uv"]
+	"float uscale" [1.000000000000000]
+	"float vscale" [-1.000000000000000]
+	"float udelta" [0.000000000000000]
+	"float vdelta" [1.000000000000000]
+
+Texture "leaves-bump_float" "float" "imagemap"
+	"string filename" ["/home/jbrenneman/Github/luxrender/test/bumpmap/textures/leaves-bump.tif"]
+	"integer discardmipmaps" [0]
+	"float gain" [1.000000000000000]
+	"float gamma" [2.200000047683716]
+	"float maxanisotropy" [8.000000000000000]
+	"string wrap" ["repeat"]
+	"string mapping" ["uv"]
+	"float uscale" [1.000000000000000]
+	"float vscale" [-1.000000000000000]
+	"float udelta" [0.000000000000000]
+	"float vdelta" [1.000000000000000]
+
+Texture "leaves-bump_float_scaled_1" "float" "scale"
+	"float tex1" [0.009999999776483]
+	"texture tex2" ["leaves-bump_float"]
+
+Texture "Leaves_bump_normal_mix" "float" "multimix"
+	"texture tex1" ["leaves-bump_float"]
+	"texture tex2" ["leaves-normal"]
+	"float weights" [0.009999999776483 1.000000000000000]
+
+Texture "leaves-transluscency_color" "color" "imagemap"
+	"string filename" ["/home/jbrenneman/Github/luxrender/test/bumpmap/textures/leaves-transluscency.tif"]
+	"integer discardmipmaps" [0]
+	"float gain" [1.000000000000000]
+	"float gamma" [2.200000047683716]
+	"float maxanisotropy" [8.000000000000000]
+	"string wrap" ["repeat"]
+	"string mapping" ["uv"]
+	"float uscale" [1.000000000000000]
+	"float vscale" [-1.000000000000000]
+	"float udelta" [0.000000000000000]
+	"float vdelta" [1.000000000000000]
+
+Texture "leaves-diffuse_color" "color" "imagemap"
+	"string filename" ["/home/jbrenneman/Github/luxrender/test/bumpmap/textures/leaves-diffuse.tif"]
+	"integer discardmipmaps" [0]
+	"float gain" [1.000000000000000]
+	"float gamma" [2.200000047683716]
+	"float maxanisotropy" [8.000000000000000]
+	"string wrap" ["repeat"]
+	"string mapping" ["uv"]
+	"float uscale" [1.000000000000000]
+	"float vscale" [-1.000000000000000]
+	"float udelta" [0.000000000000000]
+	"float vdelta" [1.000000000000000]
+
+MakeNamedMaterial "Leaves_null"
+	"string type" ["null"]
+
+MakeNamedMaterial "Leaves_mat"
+	"texture bumpmap" ["Leaves_bump_normal_mix"]
+	"bool onesided" ["true"]
+	"bool multibounce" ["false"]
+	"texture Kt" ["leaves-transluscency_color"]
+	"texture Kd" ["leaves-diffuse_color"]
+	"color Ks" [0.04000000 0.04000000 0.04000000]
+	"float index" [0.000000000000000]
+	"texture uroughness" ["leaves-bump_float"]
+	"texture vroughness" ["leaves-bump_float"]
+	"string type" ["glossytranslucent"]
+
+MakeNamedMaterial "Leaves"
+	"string namedmaterial1" ["Leaves_null"]
+	"string namedmaterial2" ["Leaves_mat"]
+	"texture amount" ["leaves-alpha_float"]
+	"string type" ["mix"]
+
+MakeNamedMaterial "White"
+	"color Kd" [0.44798833 0.44798833 0.44798833]
+	"float sigma" [0.000000000000000]
+	"string type" ["matte"]
+
+MakeNamedMaterial "Red"
+	"color Kd" [0.44798833 0.03630545 0.03630545]
+	"float sigma" [0.000000000000000]
+	"string type" ["matte"]
+
+MakeNamedMaterial "Green"
+	"color Kd" [0.07726244 0.44798833 0.03630617]
+	"float sigma" [0.000000000000000]
+	"string type" ["matte"]
+
+MakeNamedMaterial "Area.024"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.023"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.022"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.021"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.020"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.019"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.018"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.017"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.016"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.015"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.014"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.013"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.012"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.011"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.010"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.009"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.008"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.007"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.006"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.005"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.004"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.003"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.002"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area.001"
+	"string type" ["null"]
+
+MakeNamedMaterial "Area"
+	"string type" ["null"]

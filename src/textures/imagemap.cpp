@@ -165,6 +165,36 @@ namespace lux2
         return enoki::load_unaligned<FloatP>(out);
     }
 
+    void ImageFloatTexture::GetDuv(const DifferentialGeometryP &dg, FloatP *du,
+                                   FloatP *dv) const
+    {
+        // Central difference of the height along texture u/v.
+        alignas(64) float uArr[PACKET_WIDTH], vArr[PACKET_WIDTH];
+        alignas(64) float wArr[PACKET_WIDTH];
+        MapUV(dg, uArr, vArr, wArr);
+
+        alignas(64) float duOut[PACKET_WIDTH], dvOut[PACKET_WIDTH];
+        for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        {
+            const float w = wArr[i];
+            // Guard the step so a zero footprint still yields a
+            // finite forward difference.
+            const float step = (w > 1e-6f) ? w : 1e-4f;
+            auto H = [&](float s, float t) {
+                const float raw = m_mipmap->LookupFloat(m_channel, s, t, w);
+                return std::pow(m_gain * raw, m_gamma);
+            };
+            duOut[i] = (H(uArr[i] + step, vArr[i]) -
+                        H(uArr[i] - step, vArr[i])) /
+                       (2.f * step);
+            dvOut[i] = (H(uArr[i], vArr[i] + step) -
+                        H(uArr[i], vArr[i] - step)) /
+                       (2.f * step);
+        }
+        *du = enoki::load_unaligned<FloatP>(duOut);
+        *dv = enoki::load_unaligned<FloatP>(dvOut);
+    }
+
     std::shared_ptr<FloatTexture> ImageFloatTexture::CreateFloatTexture(
         const PluginContext &ctx)
     {

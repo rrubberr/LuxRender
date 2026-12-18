@@ -25,6 +25,7 @@
 #include "core/material.h"
 #include "core/bsdf.h"
 #include "core/bsdf_type.h"
+#include "core/bump_util.h"
 #include "core/texture.h"
 
 #include <memory>
@@ -48,12 +49,12 @@ namespace lux2
                        std::shared_ptr<FloatTexture> nu,
                        std::shared_ptr<FloatTexture> nv,
                        std::shared_ptr<FloatTexture> sigma, bool multibounce,
-                       float energyCap = 0.f)
+                       std::shared_ptr<FloatTexture> bumpMap = nullptr, float energyCap = 0.f)
             : m_Kd(std::move(Kd)), m_Ks(std::move(Ks)), m_Ka(std::move(Ka)),
               m_index(std::move(index)), m_depth(std::move(depth)),
               m_nu(std::move(nu)), m_nv(std::move(nv)),
               m_sigma(std::move(sigma)), m_multibounce(multibounce),
-              m_energyCap(energyCap)
+              m_bumpMap(std::move(bumpMap)), m_energyCap(energyCap)
         {
         }
 
@@ -88,6 +89,12 @@ namespace lux2
                   TransportMode mode, BSDFEvalP *out,
                   uint32_t typeMask, MaskP active) const override;
 
+        void ApplyBump(DifferentialGeometryP *dg, MaskP active) const override
+        {
+            applyBump(m_bumpMap.get(), dg, active);
+        }
+
+
         static std::shared_ptr<Material> CreateMaterial(const PluginContext &ctx);
 
     private:
@@ -100,6 +107,7 @@ namespace lux2
         std::shared_ptr<FloatTexture> m_nv;
         std::shared_ptr<FloatTexture> m_sigma;
         bool m_multibounce;
+        std::shared_ptr<FloatTexture> m_bumpMap;
         // Biased cap on throughput f (0 = off).
         float m_energyCap;
     };

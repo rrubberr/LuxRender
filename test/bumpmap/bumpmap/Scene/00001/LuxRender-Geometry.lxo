@@ -1,0 +1,71 @@
+# Geometry File
+
+AttributeBegin #  "Icosphere"
+
+Transform [-0.500000000000000 -0.000000162920685 0.000000000000000 0.000000000000000 0.000000162920685 -0.500000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.500000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.500000000000000 1.000000000000000]
+
+NamedMaterial "Leaves"
+
+Shape "plymesh"
+	"string filename" ["bumpmap/Scene/00001/Icosphere_0000_m000.ply"]
+	"bool generatetangents" ["false"]
+	"bool generatequadrilaterals" ["false"]
+	"string name" ["Icosphere"]
+
+AttributeEnd # ""
+
+AttributeBegin #  "Cube.001"
+
+Transform [1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 1.000000000000000]
+
+AttributeBegin #  ""
+
+NamedMaterial "White"
+
+Shape "plymesh"
+	"string filename" ["bumpmap/Scene/00001/Cube_001_0000_m000.ply"]
+	"bool generatetangents" ["false"]
+	"bool generatequadrilaterals" ["false"]
+	"string name" ["Cube.001"]
+
+AttributeEnd # ""
+
+AttributeBegin #  ""
+
+NamedMaterial "Red"
+
+Shape "plymesh"
+	"string filename" ["bumpmap/Scene/00001/Cube_001_0000_m001.ply"]
+	"bool generatetangents" ["false"]
+	"bool generatequadrilaterals" ["false"]
+	"string name" ["Cube.001"]
+
+AttributeEnd # ""
+
+AttributeBegin #  ""
+
+NamedMaterial "Green"
+
+Shape "plymesh"
+	"string filename" ["bumpmap/Scene/00001/Cube_001_0000_m002.ply"]
+	"bool generatetangents" ["false"]
+	"bool generatequadrilaterals" ["false"]
+	"string name" ["Cube.001"]
+
+AttributeEnd # ""
+
+AttributeEnd # ""
+
+AttributeBegin #  "Cube"
+
+Transform [1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 1.000000000000000]
+
+NamedMaterial "White"
+
+Shape "plymesh"
+	"string filename" ["bumpmap/Scene/00001/Cube_0000_m000.ply"]
+	"bool generatetangents" ["false"]
+	"bool generatequadrilaterals" ["false"]
+	"string name" ["Cube"]
+
+AttributeEnd # ""

@@ -387,6 +387,7 @@ namespace lux2
         auto nv = getFloatTex(ctx, "vroughness", 0.1f);
         auto sigma = getFloatTex(ctx, "sigma", 0.f);
         const bool mb = ctx.Params().FindOneBool("multibounce", false);
+        auto bumpMap = getBumpTex(ctx);
         // Biased per bounce throughput cap (0 = off). Optional firefly guard.
         const float energyCap =
             ctx.Params().FindOneFloat("energycap", 0.f);
@@ -394,7 +395,7 @@ namespace lux2
         return std::make_shared<GlossyMaterial>(
             std::move(Kd), std::move(Ks), std::move(Ka), std::move(index),
             std::move(depth), std::move(nu), std::move(nv), std::move(sigma),
-            mb, energyCap);
+            mb, std::move(bumpMap), energyCap);
     }
 
     // Aliased to the legacy lossy names "glossy_lossy" and "substrate".

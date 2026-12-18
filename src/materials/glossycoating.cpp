@@ -348,6 +348,16 @@ namespace lux2
         enoki::masked(out->pdfRev, active) = rev;
     }
 
+    void GlossyCoatingMaterial::ApplyBump(DifferentialGeometryP *dg,
+                                          MaskP active) const
+    {
+        if (none(active))
+            return;
+        // The coating has no bump texture; defer to the base.
+        const BSDF *base = m_base->GetBSDF(*dg);
+        base->ApplyBump(dg, active);
+    }
+
     std::shared_ptr<Material> GlossyCoatingMaterial::CreateMaterial(
         const PluginContext &ctx)
     {

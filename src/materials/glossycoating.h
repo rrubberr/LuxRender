@@ -81,6 +81,9 @@ namespace lux2
                   TransportMode mode, BSDFEvalP *out,
                   uint32_t typeMask, MaskP active) const override;
 
+        // The coating layer carries no bump; defer to the base.
+        void ApplyBump(DifferentialGeometryP *dg, MaskP active) const override;
+
         static std::shared_ptr<Material> CreateMaterial(const PluginContext &ctx);
 
     private:

@@ -266,13 +266,14 @@ namespace lux2
         auto film = getFloatTex(ctx, "film", 0.f);
         auto filmindex = getFloatTex(ctx, "filmindex", 1.5f);
         const bool archi = ctx.Params().FindOneBool("architectural", false);
+        auto bumpMap = getBumpTex(ctx);
         // Biased per bounce throughput cap (0 = off). Optional firefly guard.
         const float energyCap = ctx.Params().FindOneFloat("energycap", 0.f);
 
         return std::make_shared<GlassMaterial>(
             std::move(Kr), std::move(Kt), std::move(index),
             std::move(cauchyb), std::move(film), std::move(filmindex), archi,
-            energyCap);
+            std::move(bumpMap), energyCap);
     }
 
     LUX2_REGISTER_MATERIAL(GlassMaterial, "glass");

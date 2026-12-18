@@ -28,6 +28,7 @@
 #include "integrators/wavefront/lane/geom.h"
 #include "integrators/wavefront/lane/lane_core.h"
 #include "integrators/wavefront/lane/math.h"
+#include "integrators/wavefront/lane/resolve.h"
 #include "integrators/wavefront/lane/tile_ctx.h"
 
 #include "core/bsdf.h"
@@ -101,6 +102,20 @@ namespace lux2
         v.bsdf = ev.bsdf;  // null on medium lanes
         v.med = ev.med;
         return v;
+    }
+
+    // Project the world beam diameter at a hit into UV space for mip selection.
+    inline FloatP ComputeFootprint(const DifferentialGeometryP &dg,
+                                   const RayCone &cone, const FloatP &tHit,
+                                   MaskP active)
+    {
+        const Vector3fP cr = enoki::cross(dg.dp_du, dg.dp_dv);
+        const FloatP area = enoki::sqrt(dot(cr, cr));
+        const FloatP worldPerUV = enoki::sqrt(area);
+        const FloatP wWorld = cone.width + cone.spread * tHit;
+        return select(active && (area > FloatP(EPS_DENOM)),
+                      divp(wWorld, max(worldPerUV, FloatP(EPS_DENOM))),
+                      FloatP(0.f)); // degenerate UVs -> finest mip.
     }
 
     // Spawn the continuation ray from a vertex event.
@@ -220,11 +235,28 @@ namespace lux2
             tracing = tracing && !stop;
             const MaskP seen = didHit && !stop;
 
-            // An emissive Null is accumulated but is not a vertex.
+            // An emissive Null is accumulated but is not a vertex. Resolves
+            // conditionally null materials.
             MaskP isNull(false);
             if (k < MAX_NULL_CROSSINGS && any(seen))
             {
-                const BSDFPtr b = c.table->Gather(h.matID, seen);
+                BSDFPtr b = c.table->Gather(h.matID, seen);
+                const MaskP needsResolve = seen && b->MayResolve(seen);
+                if (any(needsResolve))
+                {
+                    // The alpha texture needs UVs, so build a DG here.
+                    DifferentialGeometryP rdg = MakeDG(h, ray.d, needsResolve);
+                    rdg.footprint = ComputeFootprint(rdg, lane.cone, h.t,
+                                                     needsResolve);
+                    const uint64_t salt = MIXPICK_SALT_BASE +
+                                          (D == Dir::Light ? 1ull : 0ull);
+                    RNGP rng = KeyedRNG(lane.seed, lane.sampleIdx, bounce,
+                                        depthBase + Int32P(k), UInt32P(0u),
+                                        UInt64P(salt));
+                    h.matID = ResolveMatID(*c.table, h.matID, rdg, sw, rng,
+                                           needsResolve);
+                    b = c.table->Gather(h.matID, seen);
+                }
                 isNull = seen && has_flag(b->flags(seen), BSDFType::Null);
                 if (any(isNull))
                     cons.OnPassThrough(lane, h, isNull);
@@ -267,16 +299,12 @@ namespace lux2
         {
             ev.bsdf = c.table->Gather(ev.hit.matID, ev.surface);
 
+            // Bump perturbs dg.n.
+            ev.bsdf->ApplyBump(&ev.dg, ev.surface);
+
             // Project the world beam diameter at the hit into UV space.
-            const Vector3fP cr = enoki::cross(ev.dg.dp_du, ev.dg.dp_dv);
-            const FloatP area = enoki::sqrt(dot(cr, cr));
-            const FloatP worldPerUV = enoki::sqrt(area);
-            const FloatP wWorld =
-                lane.cone.width + lane.cone.spread * ev.tHit;
             ev.dg.footprint =
-                select(area > FloatP(EPS_DENOM),
-                       divp(wWorld, max(worldPerUV, FloatP(EPS_DENOM))),
-                       FloatP(0.f)); // degenerate UVs! finest mip.
+                ComputeFootprint(ev.dg, lane.cone, ev.tHit, ev.surface);
         }
 
         // Advance the stored beam to the hit point for PostVertex.

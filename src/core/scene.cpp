@@ -521,6 +521,17 @@ namespace lux2
             }
         }
 
+        // Bind resolving materials (alpha cutout mixes) to table ids.
+        {
+            MaterialIdMap ids;
+            for (size_t i = 0; i < desc.materials.size(); ++i)
+                ids.Insert(desc.materials[i].get(),
+                           static_cast<uint32_t>(i));
+            for (const BSDF *b : m_bsdfTable.ptrs)
+                if (b && b->MayResolve())
+                    const_cast<BSDF *>(b)->BindChildren(ids);
+        }
+
         // Light instantiation.
         auto &lightReg = DynamicLoader::registeredLights();
 

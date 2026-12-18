@@ -22,6 +22,7 @@
 #ifndef LUX2_MATERIAL_GLASS_H
 #define LUX2_MATERIAL_GLASS_H
 
+#include "core/bump_util.h"
 #include "core/material.h"
 #include "core/bsdf.h"
 #include "core/bsdf_type.h"
@@ -48,11 +49,13 @@ namespace lux2
                       std::shared_ptr<FloatTexture> cauchyb,
                       std::shared_ptr<FloatTexture> film,
                       std::shared_ptr<FloatTexture> filmindex,
-                      bool architectural, float energyCap = 0.f)
+                      bool architectural, std::shared_ptr<FloatTexture> bumpMap = nullptr,
+                      float energyCap = 0.f)
             : m_Kr(std::move(Kr)), m_Kt(std::move(Kt)),
               m_index(std::move(index)), m_cauchyb(std::move(cauchyb)),
               m_film(std::move(film)), m_filmindex(std::move(filmindex)),
-              m_architectural(architectural), m_energyCap(energyCap)
+              m_architectural(architectural), m_bumpMap(std::move(bumpMap)),
+              m_energyCap(energyCap)
         {
         }
 
@@ -89,6 +92,12 @@ namespace lux2
                   TransportMode mode, BSDFEvalP *out,
                   uint32_t typeMask, MaskP active) const override;
 
+        // Bump perturbs dg.n used by both the reflection and refraction lobes.
+        void ApplyBump(DifferentialGeometryP *dg, MaskP active) const override
+        {
+            applyBump(m_bumpMap.get(), dg, active);
+        }
+
         static std::shared_ptr<Material> CreateMaterial(const PluginContext &ctx);
 
     private:
@@ -105,6 +114,8 @@ namespace lux2
         std::shared_ptr<FloatTexture> m_film;
         std::shared_ptr<FloatTexture> m_filmindex;
         bool m_architectural;
+        // Optional bump/normal map (null = off).
+        std::shared_ptr<FloatTexture> m_bumpMap;
         // Biased cap on throughput f (0 = off).
         float m_energyCap;
     };

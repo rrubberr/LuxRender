@@ -261,8 +261,17 @@ namespace lux2
                         hitMask && has_flag(bflags, BSDFType::Diffuse);
                     const MaskP hasGlossy =
                         hitMask && has_flag(bflags, BSDFType::Glossy);
+                    // A glossy-transmissive surface (e.g. frosted glass) must
+                    // not become a hitpoint: storing it would stop the eye path
+                    // there (Specular-only continuation finds no lobe) and leave
+                    // only a slow photon-density estimate, hiding what is behind
+                    // the glass. Let those lanes continue normally instead.
+                    const MaskP hasGlossyT =
+                        hitMask &&
+                        has_flag(bflags, BSDFType::GlossyTransmission);
                     storeSurf = hasDiffuse ||
-                                (hasGlossy && MaskP(m_h.prm->storeGlossy));
+                                (hasGlossy && MaskP(m_h.prm->storeGlossy) &&
+                                 !hasGlossyT);
                 }
                 const MaskP storeVol = mediumEvent && MaskP(m_h.prm->storeVolume);
 

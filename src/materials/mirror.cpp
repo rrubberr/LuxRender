@@ -115,12 +115,14 @@ namespace lux2
         auto film = getFloatTex(ctx, "film", 0.f);
         // Thin film index of refraction.
         auto filmindex = getFloatTex(ctx, "filmindex", 1.5f);
+        auto bumpMap = getBumpTex(ctx);
         // Biased per bounce throughput cap (0 = off). Optional firefly guard.
         const float energyCap = ctx.Params().FindOneFloat("energycap", 0.f);
 
         return std::make_shared<MirrorMaterial>(std::move(Kr),
                                                 std::move(film),
-                                                std::move(filmindex), energyCap);
+                                                std::move(filmindex),
+                                                std::move(bumpMap), energyCap);
     }
 
     LUX2_REGISTER_MATERIAL(MirrorMaterial, "mirror");

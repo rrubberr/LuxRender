@@ -181,11 +181,13 @@ namespace lux2
         auto P2 = getFloatTex(ctx, "p2", 20.f);
         auto P3 = getFloatTex(ctx, "p3", 2.f);
         auto thickness = getFloatTex(ctx, "thickness", 0.1f);
+        auto bumpMap = getBumpTex(ctx);
         // Biased per bounce throughput cap (0 = off). Optional firefly guard.
         const float energyCap = ctx.Params().FindOneFloat("energycap", 0.f);
         return std::make_shared<VelvetMaterial>(std::move(Kd), std::move(P1),
                                                 std::move(P2), std::move(P3),
-                                                std::move(thickness), energyCap);
+                                                std::move(thickness),
+                                                std::move(bumpMap), energyCap);
     }
 
     LUX2_REGISTER_MATERIAL(VelvetMaterial, "velvet");
