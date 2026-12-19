@@ -30,6 +30,7 @@ namespace lux2
 {
 
     constexpr float PI = 3.14159265358979323846f;
+    constexpr float TWOPI = 6.28318530717958647692f;
     constexpr float INVPI = 0.31830988618379067154f;
     constexpr float INV_TWOPI = 0.15915494309189533577f;
     constexpr float INV_FOURPI = 0.07957747154594766788f;
