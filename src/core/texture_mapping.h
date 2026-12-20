@@ -32,6 +32,7 @@
 namespace lux2
 {
     class ParamSet;
+    class GeomXformTable;
 
     // -----------------------------------------------------------------------
     // 2D mapping
@@ -97,43 +98,46 @@ namespace lux2
     enum class Map3DKind : std::uint8_t
     {
         Global,
-        Local,       // TODO: needs the hit shape transform channel!
+        Local,
         UV,
         GlobalNormal,
-        LocalNormal  // TODO: same channel and dndu/dndv!
+        LocalNormal
     };
 
     // Value type 3D texture mapping.
     class TextureMapping3D
     {
     public:
-        // Build from the "coordinates" parameter plus the
-        // scale/rotate/translate options.
+        // Build from the "coordinates" parameter plus the per-texture
+        // "scale"/"rotate"/"translate" options.
         static TextureMapping3D FromParams(const Transform &tex2world,
-                                           const ParamSet &tp);
+                                           const ParamSet &tp,
+                                           const GeomXformTable *table = nullptr);
 
-        static TextureMapping3D Global(const Transform &w2t)
+        static TextureMapping3D Global(const Transform &texXform)
         {
             TextureMapping3D m;
             m.m_kind = Map3DKind::Global;
-            m.m_worldToTexture = w2t;
+            m.m_texXform = texXform;
             return m;
         }
 
         Map3DKind Kind() const { return m_kind; }
 
-        // Mapped point at a shading packet.
-        Point3fP Map(const DifferentialGeometryP &dg) const;
+        // Mapped point at a shading packet. `active` is forwarded to the Local
+        // path for table lookup.
+        Point3fP Map(const DifferentialGeometryP &dg,
+                     MaskP active = MaskP(true)) const;
 
-        // The mapped point plus the texture space tangents.
-        Point3fP MapDuv(const DifferentialGeometryP &dg, Vector3fP *dpdu,
-                        Vector3fP *dpdv) const;
+        // TODO: There is deliberately NO 3D MapDuv.
 
     private:
         TextureMapping3D() = default;
 
         Map3DKind m_kind = Map3DKind::Global;
-        Transform m_worldToTexture;
+        // tex2world
+        Transform m_texXform;
+        const GeomXformTable *m_table = nullptr;
     };
 
 } // namespace lux2

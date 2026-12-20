@@ -456,7 +456,8 @@ namespace lux2
                 r.dp_dt = v3(dg.dp_dt);
                 r.uv = Point2fP(dg.uv_u, dg.uv_v);
                 r.beta = FloatP(core.beta);
-                r.spare = FloatP(0.f);
+                // GeomXformTable slot geomID + 1 (record 0 == identity).
+                r.xformSlot = h.geomID + UInt32P(1u);
                 // Pair with matID low half, entering in the high half.
                 r.matID = h.matID & UInt32P(0xFFFFu);
                 r.flags = select(dg.entering, UInt32P(1u), UInt32P(0u));

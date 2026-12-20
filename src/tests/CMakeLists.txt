@@ -188,6 +188,12 @@ add_lux2_check(
 )
 
 add_lux2_check(
+	NAME lux2mappingcheck
+	SOURCES mapping_check.cpp
+	LINKS lux2 Threads::Threads
+)
+
+add_lux2_check(
 	NAME lux2materialcheck
 	SOURCES material_check.cpp
 	LINKS lux2 Threads::Threads

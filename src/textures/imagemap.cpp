@@ -46,7 +46,7 @@ namespace lux2
             float gamma;
             std::string filename;
             int discardmm;
-            UVTransform uvt;
+            TextureMapping2D map = TextureMapping2D::UV();
         };
 
         ImageParams ParseImageParams(const PluginContext &ctx)
@@ -80,16 +80,8 @@ namespace lux2
             p.filename = params.FindOneString("filename", "");
             p.discardmm = params.FindOneInt("discardmipmaps", 0);
 
-            // Only the "uv" 2D mapping is implemented here.
-            const std::string sMapping = params.FindOneString("mapping", "uv");
-            if (sMapping != "uv")
-                LOG(LUX_WARNING, LUX_BADTOKEN)
-                    << "Imagemap mapping '" << sMapping
-                    << "' is not supported, using 'uv'";
-            p.uvt.su = params.FindOneFloat("uscale", 1.f);
-            p.uvt.sv = params.FindOneFloat("vscale", 1.f);
-            p.uvt.du = params.FindOneFloat("udelta", 0.f);
-            p.uvt.dv = params.FindOneFloat("vdelta", 0.f);
+            // Shared 2D mapping (uv / spherical / cylindrical / planar).
+            p.map = TextureMapping2D::FromParams(ctx.transform, params);
 
             return p;
         }
@@ -98,11 +90,15 @@ namespace lux2
     void ImageTextureBase::MapUV(const DifferentialGeometryP &dg, float *s,
                                  float *t, float *width) const
     {
-        const float widthScale =
-            std::max(std::fabs(m_uvt.su), std::fabs(m_uvt.sv));
-        enoki::store_unaligned(s, FloatP(dg.uv_u * m_uvt.su + m_uvt.du));
-        enoki::store_unaligned(t, FloatP(dg.uv_v * m_uvt.sv + m_uvt.dv));
-        enoki::store_unaligned(width, FloatP(dg.footprint * widthScale));
+        // One path for every mapping kind.
+        FloatP S, T, dsdu, dtdu, dsdv, dtdv;
+        m_map.MapDuv(dg, &S, &T, &dsdu, &dtdu, &dsdv, &dtdv);
+        const FloatP stretch =
+            max(enoki::sqrt(dsdu * dsdu + dtdu * dtdu),
+                enoki::sqrt(dsdv * dsdv + dtdv * dtdv));
+        enoki::store_unaligned(s, S);
+        enoki::store_unaligned(t, T);
+        enoki::store_unaligned(width, dg.footprint * stretch);
     }
 
     // =========================================================================
@@ -141,7 +137,7 @@ namespace lux2
         ImageParams p = ParseImageParams(ctx);
         auto mipmap = GetCachedMIPMap(
             TexInfo{p.filterType, p.filename, p.discardmm, p.maxAniso, p.wrapMode});
-        return std::make_shared<ImageColorTexture>(mipmap, p.gain, p.gamma, false, p.uvt);
+        return std::make_shared<ImageColorTexture>(mipmap, p.gain, p.gamma, false, p.map);
     }
 
     // =========================================================================
@@ -168,12 +164,28 @@ namespace lux2
     void ImageFloatTexture::GetDuv(const DifferentialGeometryP &dg, FloatP *du,
                                    FloatP *dv) const
     {
-        // Central difference of the height along texture u/v.
-        alignas(64) float uArr[PACKET_WIDTH], vArr[PACKET_WIDTH];
-        alignas(64) float wArr[PACKET_WIDTH];
-        MapUV(dg, uArr, vArr, wArr);
+        // Central difference of the height in mapped (s,t) space gives dH/ds
+        // and dH/dt.
+        FloatP S, T, dsdu, dtdu, dsdv, dtdv;
+        m_map.MapDuv(dg, &S, &T, &dsdu, &dtdu, &dsdv, &dtdv);
 
-        alignas(64) float duOut[PACKET_WIDTH], dvOut[PACKET_WIDTH];
+        alignas(64) float sArr[PACKET_WIDTH], tArr[PACKET_WIDTH];
+        alignas(64) float wArr[PACKET_WIDTH];
+        alignas(64) float dsduA[PACKET_WIDTH], dtduA[PACKET_WIDTH];
+        alignas(64) float dsdvA[PACKET_WIDTH], dtdvA[PACKET_WIDTH];
+        enoki::store_unaligned(sArr, S);
+        enoki::store_unaligned(tArr, T);
+        // Filter width in texture space.
+        const FloatP stretch =
+            max(enoki::sqrt(dsdu * dsdu + dtdu * dtdu),
+                enoki::sqrt(dsdv * dsdv + dtdv * dtdv));
+        enoki::store_unaligned(wArr, dg.footprint * stretch);
+        enoki::store_unaligned(dsduA, dsdu);
+        enoki::store_unaligned(dtduA, dtdu);
+        enoki::store_unaligned(dsdvA, dsdv);
+        enoki::store_unaligned(dtdvA, dtdv);
+
+        alignas(64) float dHds[PACKET_WIDTH], dHdt[PACKET_WIDTH];
         for (size_t i = 0; i < PACKET_WIDTH; ++i)
         {
             const float w = wArr[i];
@@ -184,12 +196,19 @@ namespace lux2
                 const float raw = m_mipmap->LookupFloat(m_channel, s, t, w);
                 return std::pow(m_gain * raw, m_gamma);
             };
-            duOut[i] = (H(uArr[i] + step, vArr[i]) -
-                        H(uArr[i] - step, vArr[i])) /
-                       (2.f * step);
-            dvOut[i] = (H(uArr[i], vArr[i] + step) -
-                        H(uArr[i], vArr[i] - step)) /
-                       (2.f * step);
+            dHds[i] = (H(sArr[i] + step, tArr[i]) -
+                       H(sArr[i] - step, tArr[i])) /
+                      (2.f * step);
+            dHdt[i] = (H(sArr[i], tArr[i] + step) -
+                       H(sArr[i], tArr[i] - step)) /
+                      (2.f * step);
+        }
+
+        alignas(64) float duOut[PACKET_WIDTH], dvOut[PACKET_WIDTH];
+        for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        {
+            duOut[i] = dHds[i] * dsduA[i] + dHdt[i] * dtduA[i];
+            dvOut[i] = dHds[i] * dsdvA[i] + dHdt[i] * dtdvA[i];
         }
         *du = enoki::load_unaligned<FloatP>(duOut);
         *dv = enoki::load_unaligned<FloatP>(dvOut);
@@ -217,7 +236,7 @@ namespace lux2
 
         auto mipmap = GetCachedMIPMap(
             TexInfo{p.filterType, p.filename, p.discardmm, p.maxAniso, p.wrapMode});
-        return std::make_shared<ImageFloatTexture>(mipmap, p.gain, p.gamma, ch, p.uvt);
+        return std::make_shared<ImageFloatTexture>(mipmap, p.gain, p.gamma, ch, p.map);
     }
 
     // =========================================================================
@@ -301,7 +320,7 @@ namespace lux2
         ImageParams p = ParseImageParams(ctx);
         auto mipmap = GetCachedMIPMap(
             TexInfo{p.filterType, p.filename, p.discardmm, p.maxAniso, p.wrapMode});
-        return std::make_shared<NormalMapTexture>(mipmap, p.gain, p.gamma, p.uvt);
+        return std::make_shared<NormalMapTexture>(mipmap, p.gain, p.gamma, p.map);
     }
 
     // =========================================================================

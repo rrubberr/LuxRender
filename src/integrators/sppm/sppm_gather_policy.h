@@ -74,6 +74,7 @@ namespace lux2
                 hv.dg.dp_dv = recx::V3(hf, HpTag::dp_dv::Word);
                 hv.dg.dp_ds = recx::V3(hf, HpTag::dp_ds::Word);
                 hv.dg.dp_dt = recx::V3(hf, HpTag::dp_dt::Word);
+                hv.dg.xformSlot = recx::U(hf, HpTag::xformSlot::Word);
                 hv.k = FloatP(0.f);
                 hv.bsdf = bsdfTable->Gather(mw & UInt32P(0xFFFFu), ok);
                 hv.med = MediumPtr(nullptr);

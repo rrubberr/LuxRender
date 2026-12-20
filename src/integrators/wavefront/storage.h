@@ -200,7 +200,7 @@ namespace lux2
     X(V3, n)                                                   \
     X(V3, ng) X(V3, wb) X(V3, dp_du) X(V3, dp_dv)              \
         X(V3, dp_ds) X(V3, dp_dt) X(V2, uv) X(F, flux) X(F, k) \
-            X(F, footprint) X(F, spare0)
+            X(F, footprint) X(U, xformSlot)
 
 // Packed pairs.
 #define LUX2_GEOM_PAIRS(X) X(matID, medID) X(medFront, medBack)
@@ -508,7 +508,7 @@ namespace lux2
                       "geom tile-0 layout moved");
         static_assert(GeomTag::flux::Word == 26 && GeomTag::k::Word == 27 &&
                           GeomTag::footprint::Word == 28 &&
-                          GeomTag::spare0::Word == 29 &&
+                          GeomTag::xformSlot::Word == 29 &&
                           GeomTag::matID::Word == 30 &&
                           GeomTag::medFront::Word == 31,
                       "geom tile-1 layout moved");

@@ -136,6 +136,7 @@ namespace lux2
             v.dg.dp_ds = g.dp_ds;
             v.dg.dp_dt = g.dp_dt;
             v.dg.footprint = g.footprint;
+            v.dg.xformSlot = g.xformSlot;
 
             // Surface if not a medium scatter.
             v.isMed = neq(g.medID, UInt32P(LUX2_MEDIUM_CLEAR)) && act;

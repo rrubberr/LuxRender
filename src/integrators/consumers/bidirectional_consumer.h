@@ -74,7 +74,8 @@ namespace lux2
             g.k = ev.k;
             // Footprint comes from the resolved dg (0 until cone plumbing).
             g.footprint = select(surf, ev.dg.footprint, FloatP(0.f));
-            g.spare0 = FloatP(0.f);
+            // GeomXformTable slot.
+            g.xformSlot = select(surf, h.geomID + UInt32P(1u), UInt32P(0u));
             g.matID = select(ev.surface, h.matID, UInt32P(0u));
             // Scatter lanes sit in the ray medium; surface lanes store both
             // sides from the hit.
@@ -512,7 +513,7 @@ namespace lux2
                 g.flux = select(ok, Le * invp(aF0), SWCSpectrumP(0.f));
                 g.k = FloatP(0.f);
                 g.footprint = FloatP(0.f);
-                g.spare0 = FloatP(0.f);
+                g.xformSlot = UInt32P(0u); // emitter origin identity slot
                 g.matID = UInt32P(0u); // origin BSDF is the emitter
                 // Origin medium.
                 const UInt32P med = enoki::gather<UInt32P>(

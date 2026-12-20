@@ -46,6 +46,7 @@ namespace lux2
 {
 
     class ParamSet;
+    class GeomXformTable;
 
     // Everything a plugin factory needs to construct an instance.
     struct PluginContext
@@ -55,6 +56,9 @@ namespace lux2
 
         // Object/texture/material-to-world transform for this plugin.
         Transform transform;
+
+        // Per-geometry transform table.
+        const GeomXformTable *geomXforms = nullptr;
 
         // Named texture tables.
         const std::map<std::string, std::shared_ptr<FloatTexture>> *floatTextures = nullptr;

@@ -63,6 +63,8 @@ namespace lux2
         dg.dp_dv = hit.dp_dv;
         dg.dp_ds = hit.dp_ds;
         dg.dp_dt = hit.dp_dt;
+        // GeomXformTable slot.
+        dg.xformSlot = select(m, hit.geomID + UInt32P(1u), UInt32P(0u));
         return dg;
     }
 

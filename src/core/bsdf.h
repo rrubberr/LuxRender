@@ -103,9 +103,13 @@ namespace lux2
     {
         using FloatP    = Value;
         using MaskP     = mask_t<Value>;
+        using UInt32P   = uint32_array_t<Value>;
         using Point3fP  = Point<Value, 3>;
         using Normal3fP = Normal<Value, 3>;
         using Vector3fP = Vector<Value, 3>;
+
+        // GeomXformTable slot for local texture coordinates.
+        UInt32P xformSlot = UInt32P(0);
 
         Point3fP p;      // worldspace hit position
         Normal3fP n;     // shading normal (cosine terms only)
@@ -121,8 +125,8 @@ namespace lux2
         // Texture filter footprint width for mip selection.
         FloatP footprint = FloatP(0.f);
 
-        ENOKI_STRUCT(DifferentialGeometry, p, n, ng, entering, uv_u, uv_v,
-                     dp_du, dp_dv, dp_ds, dp_dt, footprint)
+        ENOKI_STRUCT(DifferentialGeometry, xformSlot, p, n, ng, entering, uv_u,
+                     uv_v, dp_du, dp_dv, dp_ds, dp_dt, footprint)
     };
 
     using DifferentialGeometryP = DifferentialGeometry<FloatP>;
@@ -211,7 +215,7 @@ namespace lux2
 // ---------------------------------------------------------------------------
 ENOKI_STRUCT_SUPPORT(lux2::BSDFSample, wi, f, pdf, eta, sampledType, specular)
 ENOKI_STRUCT_SUPPORT(lux2::BSDFEval, f, pdf, pdfRev)
-ENOKI_STRUCT_SUPPORT(lux2::DifferentialGeometry, p, n, ng, entering, uv_u,
-                     uv_v, dp_du, dp_dv, dp_ds, dp_dt, footprint)
+ENOKI_STRUCT_SUPPORT(lux2::DifferentialGeometry, xformSlot, p, n, ng, entering,
+                     uv_u, uv_v, dp_du, dp_dv, dp_ds, dp_dt, footprint)
 
 #endif // LUX2_BSDF_H

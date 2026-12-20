@@ -23,6 +23,7 @@
 #define LUX2_GRAPHICSSTATE_H
 
 #include "core/paramset.h"
+#include "core/math/transform.h"
 
 #include <map>
 #include <string>
@@ -36,6 +37,7 @@ namespace lux2
         std::string textureType; // "float" | "color" | "fresnel"
         std::string pluginName;  // e.g. "fresnelcolor", "constant"
         ParamSet params;
+        Transform toWorld;       // transform in effect at the Texture statement
     };
 
     // A material binding on a shape.

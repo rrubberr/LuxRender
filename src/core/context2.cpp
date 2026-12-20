@@ -222,7 +222,7 @@ namespace lux2
     {
         if (!RequireWorld("Texture"))
             return;
-        TextureDesc d{texType, pluginName, params};
+        TextureDesc d{texType, pluginName, params, m_xform.current()};
         m_desc.textures[texName] = d;
         if (texType == "float")
             gs().floatTextures[texName] = d;

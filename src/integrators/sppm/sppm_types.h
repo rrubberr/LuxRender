@@ -38,7 +38,7 @@ namespace lux2
     X(V3, n)                            \
     X(V3, ng)                           \
     X(V3, wo) X(V3, dp_du) X(V3, dp_dv) \
-        X(V3, dp_ds) X(V3, dp_dt) X(V2, uv) X(F, beta) X(F, spare)
+        X(V3, dp_ds) X(V3, dp_dt) X(V2, uv) X(F, beta) X(U, xformSlot)
         // matID in the low half, flags in the high half (bit0 = entering).
 #define SPPM_HP_PAIRS(X) X(matID, flags)
 

@@ -72,6 +72,7 @@ namespace lux2
             std::map<std::string, std::shared_ptr<ColorTexture>> &colorTexTable;
             std::map<std::string, std::shared_ptr<FloatTexture>> &floatTexTable;
             std::map<std::string, std::shared_ptr<FresnelTexture>> &fresnelTexTable;
+            const GeomXformTable *geomXforms; // already Resize'd
             std::set<std::string> done;
             std::set<std::string> resolving;
 
@@ -99,6 +100,8 @@ namespace lux2
                 // Wire all three tables.
                 PluginContext pctx;
                 pctx.params = const_cast<ParamSet *>(&td.params);
+                pctx.transform = td.toWorld;
+                pctx.geomXforms = geomXforms;
                 pctx.colorTextures = &colorTexTable;
                 pctx.floatTextures = &floatTexTable;
                 pctx.fresnelTextures = &fresnelTexTable;
@@ -144,10 +147,13 @@ namespace lux2
         std::map<std::string, std::shared_ptr<FloatTexture>> floatTexTable;
         std::map<std::string, std::shared_ptr<FresnelTexture>> fresnelTexTable;
 
+        // Size the local coordinate table before textures resolve.
+        m_geomXforms.Resize(desc.shapes.size());
+
         // Resolve every declared texture (and, recursively, the subtextures
         // each one references) into the type tables.
         TextureResolver resolver{desc.textures, colorTexTable, floatTexTable,
-                                 fresnelTexTable};
+                                 fresnelTexTable, &m_geomXforms};
         for (const auto &kv : desc.textures)
             resolver.resolve(kv.first);
 
@@ -499,6 +505,9 @@ namespace lux2
             }
             md.bound = s->WorldBound();
             m_summary.triangleCount += static_cast<int>(md.tris.size());
+            // Record this mesh's object to world at the slot its Embree geomID
+            // will occupy.
+            m_geomXforms.Set(desc.meshes.size(), shape.toWorld);
             desc.meshes.push_back(std::move(md));
         }
 

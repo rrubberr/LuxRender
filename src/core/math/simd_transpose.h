@@ -284,12 +284,15 @@ namespace lux2
     } // namespace transpose_detail
 #endif
 
-    template <int RECORD_WORDS>
+    // Loads RECORD_WORDS words from each of up to 16 records.
+    template <int RECORD_WORDS, int STRIDE = RECORD_WORDS>
     inline void LoadRecords(SimdVec f[RECORD_WORDS], const std::uint32_t *base,
                             const std::uint32_t *recA, unsigned laneBits)
     {
         static_assert(RECORD_WORDS % RecordGranule == 0,
                       "record must be a whole number of 8-word half tiles");
+        static_assert(STRIDE >= RECORD_WORDS,
+                      "STRIDE must cover the loaded words");
 #if defined(__AVX512F__)
         constexpr int TILES = RECORD_WORDS / SimdLanes;
         constexpr bool HALF = (RECORD_WORDS % SimdLanes) != 0;
@@ -301,7 +304,7 @@ namespace lux2
                 rows[i] = _mm512_maskz_loadu_ps(
                     (laneBits & (1u << i)) ? __mmask16(0xFFFFu) : __mmask16(0u),
                     reinterpret_cast<const float *>(
-                        base + std::size_t(recA[i]) * RECORD_WORDS + off));
+                        base + std::size_t(recA[i]) * STRIDE + off));
             Transpose16x16Shuffle(rows, f + off);
         }
         if constexpr (HALF)
@@ -309,7 +312,7 @@ namespace lux2
             // 16 records x 8 words at word offset 16 * TILES.
             constexpr std::size_t off = std::size_t(SimdLanes) * TILES;
             auto P = [&](int i)
-            { return base + std::size_t(recA[i]) * RECORD_WORDS + off; };
+            { return base + std::size_t(recA[i]) * STRIDE + off; };
             auto A = [&](int i) { return (laneBits >> i & 1u) != 0u; };
             SimdVec rows[8];
             for (int j = 0; j < 4; ++j)
@@ -330,7 +333,7 @@ namespace lux2
                 rows[i] = (laneBits & (1u << i))
                               ? _mm256_castsi256_ps(_mm256_loadu_si256(
                                     reinterpret_cast<const __m256i *>(
-                                        base + std::size_t(recA[i]) * RECORD_WORDS + off)))
+                                        base + std::size_t(recA[i]) * STRIDE + off)))
                               : _mm256_setzero_ps();
             Transpose8x8(rows, f + off);
         }

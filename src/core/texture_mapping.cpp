@@ -22,6 +22,7 @@
 #include "core/texture_mapping.h"
 
 #include "core/error.h"
+#include "core/geom_xform.h"
 #include "core/math/math.h"
 #include "core/paramset.h"
 
@@ -199,9 +200,11 @@ namespace lux2
     // -----------------------------------------------------------------------
 
     TextureMapping3D TextureMapping3D::FromParams(const Transform &tex2world,
-                                                  const ParamSet &tp)
+                                                  const ParamSet &tp,
+                                                  const GeomXformTable *table)
     {
         TextureMapping3D m;
+        m.m_table = table;
         const std::string coords = tp.FindOneString("coordinates", "global");
         if (coords == "global")
             m.m_kind = Map3DKind::Global;
@@ -211,12 +214,20 @@ namespace lux2
             m.m_kind = Map3DKind::GlobalNormal;
         else if (coords == "local" || coords == "localnormal")
         {
-            // TODO: Needs the hit-shape toWorld channel.
-            LOG(LUX_WARNING, LUX_UNIMPLEMENT)
-                << "3D texture coordinates '" << coords
-                << "' are not supported yet, falling back to 'global'";
-            m.m_kind = (coords == "local") ? Map3DKind::Global
+            // Local resolves through the GeomXformTable dg.xformSlot.
+            if (coords == "localnormal")
+                LOG(LUX_WARNING, LUX_UNIMPLEMENT)
+                    << "'localnormal' not yet evaluated (needs pre-bump "
+                    << "normal); falling back to 'globalnormal'";
+            m.m_kind = (coords == "local") ? Map3DKind::Local
                                            : Map3DKind::GlobalNormal;
+            if (m.m_kind == Map3DKind::Local && table == nullptr)
+            {
+                LOG(LUX_ERROR, LUX_UNIMPLEMENT)
+                    << "'local' coordinates need the scene transform table; "
+                    << "falling back to 'global'";
+                m.m_kind = Map3DKind::Global;
+            }
         }
         else
         {
@@ -225,67 +236,52 @@ namespace lux2
             m.m_kind = Map3DKind::Global;
         }
 
-        // Legacy Apply3DTextureMappingOptions inverted scale, rotations
-        // X/Y/Z, negated translation.
-        Transform w2t = tex2world; // "WorldToTexture" in legacy naming
+        // Legacy Apply3DTextureMappingOptions: inverted scale, then rotations
+        // X/Y/Z, then negated translation post multiplied in that order.
+        Transform texXform = tex2world;
         const Vector3f scale =
             tp.FindOneVector("scale", Vector3f(1.f, 1.f, 1.f));
-        w2t = w2t * Transform::scale(
+        texXform = texXform * Transform::scale(
                       Vector3f(1.f / scale.x(), 1.f / scale.y(), 1.f / scale.z()));
         const Vector3f rotate =
             tp.FindOneVector("rotate", Vector3f(0.f, 0.f, 0.f));
-        w2t = w2t * Transform::rotate(Vector3f(1.f, 0.f, 0.f), rotate.x());
-        w2t = w2t * Transform::rotate(Vector3f(0.f, 1.f, 0.f), rotate.y());
-        w2t = w2t * Transform::rotate(Vector3f(0.f, 0.f, 1.f), rotate.z());
+        texXform = texXform * Transform::rotate(Vector3f(1.f, 0.f, 0.f), rotate.x());
+        texXform = texXform * Transform::rotate(Vector3f(0.f, 1.f, 0.f), rotate.y());
+        texXform = texXform * Transform::rotate(Vector3f(0.f, 0.f, 1.f), rotate.z());
         const Vector3f translate =
             tp.FindOneVector("translate", Vector3f(0.f, 0.f, 0.f));
-        w2t = w2t * Transform::translate(
+        texXform = texXform * Transform::translate(
                       Vector3f(-translate.x(), -translate.y(), -translate.z()));
-        m.m_worldToTexture = w2t;
+        m.m_texXform = texXform;
         return m;
     }
 
-    Point3fP TextureMapping3D::Map(const DifferentialGeometryP &dg) const
+    Point3fP TextureMapping3D::Map(const DifferentialGeometryP &dg,
+                                   MaskP active) const
     {
         switch (m_kind)
         {
+        case Map3DKind::Local:
+        {
+            // p_tex = texXform . invL2W_g . p_world, where the
+            // geometry part comes from m_table->ToObject(dg.xformSlot).
+            const Point3fP p_obj =
+                m_table->ToObject(dg.xformSlot, dg.p, active);
+            return m_texXform.transform_affine(p_obj);
+        }
         case Map3DKind::UV:
-            return m_worldToTexture.transform_affine(
+            return m_texXform.transform_affine(
                 Point3fP(dg.uv_u, dg.uv_v, FloatP(0.f)));
         case Map3DKind::GlobalNormal:
         {
-            // Normal path uses inverse transpose.
-            const Normal3fP n = m_worldToTexture * dg.n;
+            // Normal path uses inverse_transpose.
+            const Normal3fP n = m_texXform * dg.n;
             return Point3fP(n.x(), n.y(), n.z());
         }
         case Map3DKind::Global:
         default:
-            return m_worldToTexture.transform_affine(dg.p);
+            return m_texXform.transform_affine(dg.p);
         }
-    }
-
-    // Legacy MapDuv for the kinds that exist today.
-    // TODO: GlobalNormal needs dndu/dndv, returns zero tangents until those exist!
-    Point3fP TextureMapping3D::MapDuv(const DifferentialGeometryP &dg,
-                                      Vector3fP *dpdu, Vector3fP *dpdv) const
-    {
-        switch (m_kind)
-        {
-        case Map3DKind::UV:
-            *dpdu = m_worldToTexture * Vector3fP(1.f, 0.f, 0.f);
-            *dpdv = m_worldToTexture * Vector3fP(0.f, 1.f, 0.f);
-            break;
-        case Map3DKind::GlobalNormal: // TODO: needs dndu/dndv!
-            *dpdu = Vector3fP(0.f);
-            *dpdv = Vector3fP(0.f);
-            break;
-        case Map3DKind::Global:
-        default:
-            *dpdu = m_worldToTexture * dg.dp_du;
-            *dpdv = m_worldToTexture * dg.dp_dv;
-            break;
-        }
-        return Map(dg);
     }
 
 } // namespace lux2

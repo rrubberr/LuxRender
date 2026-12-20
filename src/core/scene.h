@@ -37,6 +37,7 @@
 #include "core/paramset.h"
 #include "core/graphicsstate.h"
 #include "core/bsdfptr_table.h"
+#include "core/geom_xform.h"
 
 #include "core/math/bbox.h"
 #include "core/math/transform.h"
@@ -254,6 +255,9 @@ namespace lux2
         // Medium pointer table (id 0 = clear).
         const MediumPtrTable &GetMediumTable() const { return m_mediumTable; }
 
+        // Geometry object space transform table.
+        const GeomXformTable &GetGeomXforms() const { return m_geomXforms; }
+
         // True if any non-clear medium is registered. Gates the integrator
         // sample stride and media branches so geometry-only scenes stay exact.
         bool HasMedia() const { return m_mediumTable.HasMedia(); }
@@ -301,6 +305,9 @@ namespace lux2
         std::vector<std::shared_ptr<Material>> m_materials;
         std::vector<std::shared_ptr<Medium>> m_media;
         MediumPtrTable m_mediumTable;
+
+        // Transforms for local texture coordinates.
+        GeomXformTable m_geomXforms;
 
         // Lightgroup tables.
         std::vector<std::string> m_lightGroups;                // use order
