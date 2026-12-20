@@ -89,6 +89,13 @@ namespace lux2
                 << dim << " dimensional checkerboard texture not supported";
             return 2;
         }
+
+        // Signed cell index and fractional offset within the cell.
+        inline void CellCoord(const FloatP &v, Int32P *cell, FloatP *frac)
+        {
+            *cell = enoki::floor2int<Int32P>(v); // floored value is an integer
+            *frac = v - enoki::floor(v);         // [0, 1)
+        }
     } // namespace
 
     MaskP CheckerboardCore::FirstCheck(const DifferentialGeometryP &dg,
@@ -97,16 +104,16 @@ namespace lux2
         if (m_is3D)
         {
             const Point3fP p = m_map3.Map(dg, active);
-            const UInt32P ix = enoki::floor2int<UInt32P>(p.x());
-            const UInt32P iy = enoki::floor2int<UInt32P>(p.y());
-            const UInt32P iz = enoki::floor2int<UInt32P>(p.z());
-            return eq((ix + iy + iz) & UInt32P(1u), UInt32P(0u));
+            const Int32P ix = enoki::floor2int<Int32P>(p.x());
+            const Int32P iy = enoki::floor2int<Int32P>(p.y());
+            const Int32P iz = enoki::floor2int<Int32P>(p.z());
+            return eq((ix + iy + iz) & Int32P(1), Int32P(0));
         }
         FloatP s, t;
         m_map2.Map(dg, &s, &t);
-        const UInt32P is = enoki::floor2int<UInt32P>(s);
-        const UInt32P it = enoki::floor2int<UInt32P>(t);
-        return eq((is + it) & UInt32P(1u), UInt32P(0u));
+        const Int32P is = enoki::floor2int<Int32P>(s);
+        const Int32P it = enoki::floor2int<Int32P>(t);
+        return eq((is + it) & Int32P(1), Int32P(0));
     }
 
     void CheckerboardCore::MapDuvJacobian(const DifferentialGeometryP &dg,
@@ -148,11 +155,11 @@ namespace lux2
 
         FloatP s, t, dsdu, dtdu, dsdv, dtdv;
         m_map2.MapDuv(dg, &s, &t, &dsdu, &dtdu, &dsdv, &dtdv);
-        const UInt32P is = enoki::floor2int<UInt32P>(s);
-        const UInt32P it = enoki::floor2int<UInt32P>(t);
-        const MaskP first = eq((is + it) & UInt32P(1u), UInt32P(0u));
-        const FloatP fs = s - FloatP(is);
-        const FloatP ft = t - FloatP(it);
+        Int32P is, it;
+        FloatP fs, ft;
+        CellCoord(s, &is, &fs);
+        CellCoord(t, &it, &ft);
+        const MaskP first = eq((is + it) & Int32P(1), Int32P(0));
 
         // Base gradient from the active texture.
         FloatP bu1, bv1, bu2, bv2;
@@ -228,11 +235,11 @@ namespace lux2
 
         FloatP s, t, dsdu, dtdu, dsdv, dtdv;
         m_map2.MapDuv(dg, &s, &t, &dsdu, &dtdu, &dsdv, &dtdv);
-        const UInt32P is = enoki::floor2int<UInt32P>(s);
-        const UInt32P it = enoki::floor2int<UInt32P>(t);
-        const MaskP first = eq((is + it) & UInt32P(1u), UInt32P(0u));
-        const FloatP fs = s - FloatP(is);
-        const FloatP ft = t - FloatP(it);
+        Int32P is, it;
+        FloatP fs, ft;
+        CellCoord(s, &is, &fs);
+        CellCoord(t, &it, &ft);
+        const MaskP first = eq((is + it) & Int32P(1), Int32P(0));
 
         FloatP bu1, bv1, bu2, bv2;
         m_tex1->GetDuv(dg, &bu1, &bv1);
@@ -246,8 +253,10 @@ namespace lux2
                          (fs > FloatP(1.f) - ds * FloatP(0.5f));
         const MaskP bt = (ft < dt * FloatP(0.5f)) ||
                          (ft > FloatP(1.f) - dt * FloatP(0.5f));
-        const SpectrumWavelengthsP sw;
-        const FloatP d = m_tex2->Evaluate(dg, sw) - m_tex1->Evaluate(dg, sw);
+        // A default constructed sw has no wavelengths.
+        SpectrumWavelengthsP refSw;
+        refSw.FromWavelength(FloatP(550.f));
+        const FloatP d = m_tex2->Evaluate(dg, refSw) - m_tex1->Evaluate(dg, refSw);
 
         const MaskP sgnS = bs && (first != (fs < FloatP(0.5f)));
         *du = select(sgnS, *du + d * dsdu, *du - d * dsdu);

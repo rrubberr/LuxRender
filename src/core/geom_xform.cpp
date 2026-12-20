@@ -21,6 +21,7 @@
 
 #include "core/geom_xform.h"
 
+#include "core/error.h"
 #include "core/math/simd_transpose.h"
 
 #include <cassert>
@@ -61,7 +62,10 @@ namespace lux2
     {
         m_records = meshCount + 1;
         m_words.assign(m_records * STRIDE, 0u);
-        assert(reinterpret_cast<std::uintptr_t>(m_words.data()) % 64 == 0);
+        // LoadRecords dereferences the base as aligned vectors.
+        if (reinterpret_cast<std::uintptr_t>(m_words.data()) % 64 != 0)
+            LOG(LUX_ERROR, LUX_ILLSTATE)
+                << "GeomXformTable: base pointer is not 64-byte aligned";
 
         // A mesh that never got Set() degrades to local == global.
         const Transform id;
@@ -71,7 +75,14 @@ namespace lux2
 
     void GeomXformTable::Set(std::size_t meshIndex, const Transform &L2W)
     {
-        assert(meshIndex + 1 < m_records);
+        // A shapes/meshes count mismatch would be an out-of-bounds write.
+        if (meshIndex + 1 >= m_records)
+        {
+            LOG(LUX_ERROR, LUX_ILLSTATE)
+                << "GeomXformTable::Set: meshIndex " << meshIndex
+                << " out of range for " << m_records << " records";
+            return;
+        }
         WriteRecord(m_words.data() + (meshIndex + 1) * STRIDE, L2W);
     }
 

@@ -1010,6 +1010,61 @@ void CheckCheckerboardColor() {
     Check(ok, "Checkerboard color: SPD equals the selected constant's Smits SPD");
 }
 
+// -----------------------------------------------------------------------
+// Checkerboard negative coordinates.
+// -----------------------------------------------------------------------
+void CheckCheckerboardNegative() {
+    auto t1 = std::make_shared<ConstantTexture<FloatP>>(FloatP(0.8f));
+    auto t2 = std::make_shared<ConstantTexture<FloatP>>(FloatP(0.2f));
+
+    // Negative uscale.
+    {
+        CheckerboardFloatTexture cb(TextureMapping2D::UV(-1.f, 1.f, 0.f, 0.f),
+                                    TextureMapping3D::Global(Transform()), false,
+                                    t1, t2);
+        DifferentialGeometryP dg = MakeDG();
+        for (size_t i = 0; i < PACKET_WIDTH; ++i) {
+            dg.uv_u[i] = float(i) - float(PACKET_WIDTH / 2) + 0.5f;
+            dg.uv_v[i] = -1.5f;
+        }
+        FloatP v = cb.Evaluate(dg, MakeSW(), MaskP(true));
+        bool ok = true;
+        for (size_t i = 0; i < PACKET_WIDTH; ++i) {
+            const float s = -dg.uv_u[i];
+            const float t = dg.uv_v[i];
+            const int cell = int(std::floor(s)) + int(std::floor(t));
+            const bool first = (cell & 1) == 0;
+            const float want = first ? 0.8f : 0.2f;
+            if (!Close(v[i], want)) ok = false;
+        }
+        Check(ok, "Checkerboard 2D negative uscale: signed-floor parity");
+    }
+
+    // A point spanning negative x/y/z under an identity texXform.
+    {
+        CheckerboardFloatTexture cb(TextureMapping2D::UV(),
+                                    TextureMapping3D::Global(Transform()), true,
+                                    t1, t2);
+        DifferentialGeometryP dg = MakeDG();
+        for (size_t i = 0; i < PACKET_WIDTH; ++i) {
+            dg.p.x()[i] = float(i) - float(PACKET_WIDTH / 2) + 0.5f;
+            dg.p.y()[i] = -0.5f;
+            dg.p.z()[i] = -1.5f;
+        }
+        FloatP v = cb.Evaluate(dg, MakeSW(), MaskP(true));
+        bool ok = true;
+        for (size_t i = 0; i < PACKET_WIDTH; ++i) {
+            const int cell = int(std::floor(dg.p.x()[i])) +
+                             int(std::floor(dg.p.y()[i])) +
+                             int(std::floor(dg.p.z()[i]));
+            const bool first = (cell & 1) == 0;
+            const float want = first ? 0.8f : 0.2f;
+            if (!Close(v[i], want)) ok = false;
+        }
+        Check(ok, "Checkerboard 3D negative coords: signed-floor parity");
+    }
+}
+
 } // namespace
 
 int main() {
@@ -1042,6 +1097,7 @@ int main() {
     CheckCheckerboard3D();
     CheckCheckerboard3DLocal();
     CheckCheckerboardColor();
+    CheckCheckerboardNegative();
 
     if (g_failures == 0) {
         std::cout << "lux2mappingcheck: ALL CHECKS PASSED\n";

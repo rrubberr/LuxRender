@@ -25,18 +25,53 @@
 #include "core/math/geometry.h"
 #include "core/math/transform.h"
 #include "core/math/vecp.h"
-#include "core/memory/huge_alloc.h"
 
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 namespace lux2
 {
+    // STL allocator guaranteeing a 64 byte aligned base.
+    template <class T>
+    struct AlignedAllocator
+    {
+        using value_type = T;
+
+        AlignedAllocator() = default;
+        template <class U>
+        AlignedAllocator(const AlignedAllocator<U> &)
+        {
+        }
+
+        T *allocate(std::size_t n)
+        {
+            return static_cast<T *>(
+                ::operator new(n * sizeof(T), std::align_val_t(64)));
+        }
+        void deallocate(T *p, std::size_t n) noexcept
+        {
+            ::operator delete(p, n * sizeof(T), std::align_val_t(64));
+        }
+        template <class U>
+        bool operator==(const AlignedAllocator<U> &) const
+        {
+            return true;
+        }
+        template <class U>
+        bool operator!=(const AlignedAllocator<U> &) const
+        {
+            return false;
+        }
+    };
+
     // Table of geometry object space transforms.
     class GeomXformTable
     {
     public:
         static constexpr std::uint32_t STRIDE = 32; // words per record
+
+        GeomXformTable() { Resize(0); }
 
         // (meshCount + 1) records.
         void Resize(std::size_t meshCount);
@@ -54,8 +89,8 @@ namespace lux2
                           const MaskP &active) const;
 
     private:
-        // HugeVector guarantees a 64-byte aligned base.
-        HugeVector<std::uint32_t> m_words;
+        // 64 byte aligned base for LoadRecords; small enough for normal pages.
+        std::vector<std::uint32_t, AlignedAllocator<std::uint32_t>> m_words;
         std::size_t m_records = 1;
     };
 
