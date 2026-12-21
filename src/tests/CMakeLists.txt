@@ -194,6 +194,24 @@ add_lux2_check(
 )
 
 add_lux2_check(
+	NAME lux2noisecheck
+	SOURCES noise_check.cpp
+	LINKS lux2 Threads::Threads
+)
+
+add_lux2_check(
+	NAME lux2noisefamilycheck
+	SOURCES noise_family_check.cpp
+	LINKS lux2 Threads::Threads
+)
+
+add_lux2_check(
+	NAME lux2combinercheck
+	SOURCES combiner_check.cpp
+	LINKS lux2 Threads::Threads
+)
+
+add_lux2_check(
 	NAME lux2materialcheck
 	SOURCES material_check.cpp
 	LINKS lux2 Threads::Threads
