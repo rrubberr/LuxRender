@@ -109,12 +109,18 @@ namespace lux2
                 auto build = [&](auto &reg, auto &table)
                 {
                     auto rit = reg.find(td.pluginName);
-                    if (rit != reg.end())
-                        table[name] = rit->second(pctx);
-                    else
+                    if (rit == reg.end())
+                    {
                         LOG(LUX_ERROR, LUX_BADHANDLE)
                             << "No '" << td.textureType
                             << "' texture plugin '" << td.pluginName << "'";
+                        return;
+                    }
+                    // A factory may decline (e.g. an unreadable file based
+                    // plugin). Do not store null.
+                    auto tex = rit->second(pctx);
+                    if (tex)
+                        table[name] = std::move(tex);
                 };
 
                 if (td.textureType == "color")

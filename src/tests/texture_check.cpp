@@ -25,10 +25,14 @@
 #include "core/math/vecp.h"
 #include "textures/constant.h"
 #include "textures/fresnelcolor.h"
+#include "textures/cauchytexture.h"
+#include "textures/sellmeiertexture.h"
+#include "textures/tabulatedfresnel.h"
 
 #include <cmath>
 #include <iostream>
 #include <memory>
+#include <vector>
 
 using namespace lux2;
 
@@ -66,6 +70,14 @@ DifferentialGeometryP MakeDG() {
 SpectrumWavelengthsP MakeSW() {
     SpectrumWavelengthsP sw;
     sw.Sample(FloatP(0.5f));
+    return sw;
+}
+
+// A SpectrumWavelengthsP at one explicit wavelength (all lanes), for the
+// dispersion checks that need a known lambda.
+SpectrumWavelengthsP MakeSWAt(float wl) {
+    SpectrumWavelengthsP sw;
+    sw.FromWavelength(FloatP(wl));
     return sw;
 }
 
@@ -181,6 +193,101 @@ void CheckFresnelColor() {
     Check(kOk, "fresnelcolor k == FresnelApproxK(color)");
 }
 
+// -----------------------------------------------------------------------
+// 6. cauchy: dispersive dielectric eta(w) = a + cb*1e6/w^2, k == 0.
+// -----------------------------------------------------------------------
+void CheckCauchy() {
+    // a = 1.5, cauchyb = 1e-8 -> cb*1e6 = 0.01; at w=500nm eta = 1.5 + .01/250000.
+    const float a = 1.5f, b = 1e-8f;
+    CauchyTexture tex(a, b);
+    Check(tex.IsConstant(), "cauchy IsConstant() == true");
+
+    FresnelGeneralP f = tex.Evaluate(MakeDG(), MakeSWAt(500.f), MaskP(true));
+    Check(f.model == FresnelModel::Dielectric, "cauchy model == Dielectric");
+
+    const float refEta = a + (b * 1e6f) / (500.f * 500.f);
+    bool etaOk = true, kOk = true;
+    for (size_t lane = 0; lane < PACKET_WIDTH; ++lane) {
+        if (!Close(f.eta[lane], refEta)) etaOk = false;
+        if (!Close(f.k[lane], 0.f)) kOk = false;
+    }
+    std::cout << "    cauchy eta(500)=" << f.eta[0] << " (ref " << refEta << ")\n";
+    Check(etaOk, "cauchy eta matches a + cb*1e6/w^2 at 500nm");
+    Check(kOk, "cauchy k == 0 across wavelengths");
+
+    // Dispersion: eta must decrease with increasing wavelength (cb > 0).
+    FresnelGeneralP fBlue = tex.Evaluate(MakeDG(), MakeSWAt(450.f), MaskP(true));
+    FresnelGeneralP fRed = tex.Evaluate(MakeDG(), MakeSWAt(650.f), MaskP(true));
+    Check(fBlue.eta[0] > fRed.eta[0],
+          "cauchy eta(blue) > eta(red): normal dispersion");
+}
+
+// -----------------------------------------------------------------------
+// 7. sellmeier: eta^2 = A + sum B_i w^2/(w^2 - C_i*1e6).
+// -----------------------------------------------------------------------
+void CheckSellmeier() {
+    // BK7 Sellmeier coefficients (C given in um^2, scaled to nm^2 internally).
+    const float A = 1.f;
+    const float B[3] = {0.6961663f, 0.4079426f, 0.8974794f};
+    const float C[3] = {0.0684043f * 0.0684043f, 0.1162414f * 0.1162414f,
+                        9.896161f * 9.896161f};
+    SellmeierTexture tex(A, B, C, 3);
+    Check(tex.IsConstant(), "sellmeier IsConstant() == true");
+
+    FresnelGeneralP f = tex.Evaluate(MakeDG(), MakeSWAt(587.5618f), MaskP(true));
+    Check(f.model == FresnelModel::Dielectric, "sellmeier model == Dielectric");
+
+    // Reference: eta^2 = A + sum B_i w^2/(w^2 - C_i*1e6), w in nm.
+    const float w = 587.5618f, w2 = w * w;
+    float ior2 = A;
+    for (int i = 0; i < 3; ++i)
+        ior2 += B[i] * w2 / (w2 - C[i] * 1e6f);
+    const float refEta = std::sqrt(ior2);
+
+    bool etaOk = true, kOk = true;
+    for (size_t lane = 0; lane < PACKET_WIDTH; ++lane) {
+        if (!Close(f.eta[lane], refEta)) etaOk = false;
+        if (!Close(f.k[lane], 0.f)) kOk = false;
+    }
+    std::cout << "    sellmeier eta(587.56)=" << f.eta[0] << " (ref " << refEta
+              << ", BK7 ~1.5168)\n";
+    Check(etaOk, "sellmeier eta matches the Sellmeier sum at the d-line");
+    Check(kOk, "sellmeier k == 0 across wavelengths");
+    Check(Close(refEta, 1.5168f, 2e-3f),
+          "sellmeier BK7 d-line IOR ~ 1.5168 (sanity)");
+}
+
+// -----------------------------------------------------------------------
+// 8. tabulatedfresnel: n/k resampled onto a regular grid, FULL model.
+// -----------------------------------------------------------------------
+void CheckTabulatedFresnel() {
+    // A tiny synthetic n/k table spanning the visible range.
+    const std::vector<float> wl = {380.f, 550.f, 720.f};
+    const std::vector<float> n = {2.0f, 1.5f, 1.0f};
+    const std::vector<float> k = {0.1f, 0.2f, 0.3f};
+    TabulatedFresnel tex(wl, n, k);
+    Check(tex.IsConstant(), "tabulatedfresnel IsConstant() == true");
+
+    FresnelGeneralP f = tex.Evaluate(MakeDG(), MakeSWAt(550.f), MaskP(true));
+    Check(f.model == FresnelModel::Full,
+          "tabulatedfresnel model == Full");
+
+    bool etaOk = true, kOk = true;
+    for (size_t lane = 0; lane < PACKET_WIDTH; ++lane) {
+        if (!Close(f.eta[lane], 1.5f)) etaOk = false;
+        if (!Close(f.k[lane], 0.2f)) kOk = false;
+    }
+    std::cout << "    tabulated n(550)=" << f.eta[0] << " k(550)=" << f.k[0]
+              << "\n";
+    Check(etaOk, "tabulatedfresnel n matches table at a grid node (550nm)");
+    Check(kOk, "tabulatedfresnel k matches table at a grid node (550nm)");
+
+    // Midpoint linear interpolation between 380 (n=2.0) and 550 (n=1.5).
+    FresnelGeneralP fm = tex.Evaluate(MakeDG(), MakeSWAt(465.f), MaskP(true));
+    Check(Close(fm.eta[0], 1.75f, 5e-3f),
+          "tabulatedfresnel n interpolates linearly at the midpoint");
+}
+
 } // namespace
 
 int main() {
@@ -192,6 +299,9 @@ int main() {
     CheckApproxEtaK();
     CheckFrCondNormal();
     CheckFresnelColor();
+    CheckCauchy();
+    CheckSellmeier();
+    CheckTabulatedFresnel();
 
     if (g_failures == 0) {
         std::cout << "lux2texturecheck: ALL CHECKS PASSED\n";
