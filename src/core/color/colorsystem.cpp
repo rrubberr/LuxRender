@@ -246,10 +246,10 @@ namespace lux2
             switch (method)
             {
             case 2:
-                return clamp(rgb, RGBColor(0.f), RGBColor(1.f));
+                return enoki::clamp(rgb, RGBColor(0.f), RGBColor(1.f));
             case 3:
-                return lerp(RGBColor(0.f), rgb,
-                            1.f / max(rgb[0], max(rgb[1], rgb[2])));
+                return enoki::lerp(RGBColor(0.f), rgb,
+                            1.f / enoki::max(rgb[0], enoki::max(rgb[1], rgb[2])));
             default:
             {
                 const float lum = (method == 0)

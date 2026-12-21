@@ -62,7 +62,7 @@ namespace lux2
     template <typename Value>
     struct Vertex
     {
-        using MaskP     = mask_t<Value>;
+        using MaskP     = enoki::mask_t<Value>;
         using FloatP    = Value;
         using Point3fP  = Point<Value, 3>;
         using Vector3fP = Vector<Value, 3>;

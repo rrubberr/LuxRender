@@ -177,9 +177,9 @@ namespace lux2
                 for (int b = 0; b < ss; ++b)
                 {
                     const float t =
-                        clamp((float(v) + (float(b) + 0.5f) / float(ss)) /
-                                  float(nv),
-                              kPoleEps, 1.f - kPoleEps);
+                        enoki::clamp((float(v) + (float(b) + 0.5f) / float(ss)) /
+                                         float(nv),
+                                     kPoleEps, 1.f - kPoleEps);
                     for (int a = 0; a < ss; ++a)
                     {
                         const float s =
@@ -314,7 +314,7 @@ namespace lux2
                 float uv[2];
                 m_distrib->SampleContinuous(u0A[i], u1A[i], uv, nullptr);
                 sA[i] = uv[0];
-                tA[i] = clamp(uv[1], kPoleEps, 1.f - kPoleEps);
+                tA[i] = enoki::clamp(uv[1], kPoleEps, 1.f - kPoleEps);
             }
             const Vector3fP wEnv = FromLatLong(
                 enoki::load_unaligned<FloatP>(sA),

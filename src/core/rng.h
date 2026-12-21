@@ -48,7 +48,10 @@ namespace lux2
         FloatP NextFloat() { return gen.template next_float<FloatP>(); }
 
         // Uniform float in [0, 1) for active lanes.
-        FloatP NextFloat(const MaskP & /*mask*/) { return gen.template next_float<FloatP>(); }
+        FloatP NextFloat(const MaskP &mask)
+        {
+            return gen.template next_float<FloatP>(mask);
+        }
 
         // Uniform integer in [0, n) per lane.
         UInt32P NextUInt32() { return gen.next_uint32(); }

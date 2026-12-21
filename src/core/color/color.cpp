@@ -269,54 +269,62 @@ namespace lux2
 
     namespace
     {
-        // BlackbodySPD cache grid.
-        constexpr float BB_CACHE_START = 380.f;
-        constexpr float BB_CACHE_END = 720.f;
-        constexpr int BB_CACHE_SAMPLES = 256;
-
-        // Linear interpolation on the sample grid at wavelength lambda (nm).
+        // Linear interpolation on the blackbody sample grid at wavelength
+        // lambda (nm).
         float SampleBB(const float *samples, float lambda)
         {
             constexpr float delta =
-                (BB_CACHE_END - BB_CACHE_START) / float(BB_CACHE_SAMPLES - 1);
+                (WAVELENGTH_END - WAVELENGTH_START) /
+                float(BLACKBODY_SAMPLES - 1);
             constexpr float invDelta = 1.f / delta;
-            if (lambda < BB_CACHE_START || lambda > BB_CACHE_END)
+            if (lambda < WAVELENGTH_START || lambda > WAVELENGTH_END)
                 return 0.f;
-            const float x = (lambda - BB_CACHE_START) * invDelta;
+            const float x = (lambda - WAVELENGTH_START) * invDelta;
             const int b0 = static_cast<int>(x);
-            const int b1 = b0 + 1 < BB_CACHE_SAMPLES ? b0 + 1 : BB_CACHE_SAMPLES - 1;
+            const int b1 =
+                b0 + 1 < BLACKBODY_SAMPLES ? b0 + 1 : BLACKBODY_SAMPLES - 1;
             const float dx = x - static_cast<float>(b0);
             return samples[b0] + dx * (samples[b1] - samples[b0]);
         }
     } // namespace
 
-    XYZColor BlackbodyToXYZ(float tempK)
+    void BuildBlackbodySPD(float tempK, float out[BLACKBODY_SAMPLES])
     {
         // Fill the Planck curve, then normalize to peak and clamp.
-        float samples[BB_CACHE_SAMPLES];
         const float delta =
-            (BB_CACHE_END - BB_CACHE_START) / float(BB_CACHE_SAMPLES - 1);
-        for (int i = 0; i < BB_CACHE_SAMPLES; ++i)
+            (WAVELENGTH_END - WAVELENGTH_START) /
+            float(BLACKBODY_SAMPLES - 1);
+        for (int i = 0; i < BLACKBODY_SAMPLES; ++i)
         {
-            const float w = 1e-9f * (BB_CACHE_START + delta * i);
-            samples[i] = 0.4e-9f * (3.74183e-16f * std::pow(w, -5.f)) /
-                         (std::exp(1.4388e-2f / (w * tempK)) - 1.f);
+            const float w = 1e-9f * (WAVELENGTH_START + delta * i);
+            out[i] = 0.4e-9f * (3.74183e-16f * std::pow(w, -5.f)) /
+                     (std::exp(1.4388e-2f / (w * tempK)) - 1.f);
         }
 
         float max = 0.f;
-        for (int i = 0; i < BB_CACHE_SAMPLES; ++i)
-            if (samples[i] > max)
-                max = samples[i];
-        // Very low temperature.
+        for (int i = 0; i < BLACKBODY_SAMPLES; ++i)
+            if (out[i] > max)
+                max = out[i];
+        // Very low temperature all black SPD.
         if (!(max > 0.f))
-            return XYZColor(0.f);
-        const float scale = 1.f / max;
-        for (int i = 0; i < BB_CACHE_SAMPLES; ++i)
         {
-            samples[i] *= scale;
-            if (!(samples[i] > 0.f))
-                samples[i] = 0.f;
+            for (int i = 0; i < BLACKBODY_SAMPLES; ++i)
+                out[i] = 0.f;
+            return;
         }
+        const float scale = 1.f / max;
+        for (int i = 0; i < BLACKBODY_SAMPLES; ++i)
+        {
+            out[i] *= scale;
+            if (!(out[i] > 0.f))
+                out[i] = 0.f;
+        }
+    }
+
+    XYZColor BlackbodyToXYZ(float tempK)
+    {
+        float samples[BLACKBODY_SAMPLES];
+        BuildBlackbodySPD(tempK, samples);
 
         // Integrate against the CIE matching functions over the full table.
         XYZColor c(0.f);

@@ -45,8 +45,8 @@ namespace lux2
     struct Ray
     {
         using FloatP = Value;
-        using UInt32P = uint32_array_t<Value>;
-        using MaskP = mask_t<Value>;
+        using UInt32P = enoki::uint32_array_t<Value>;
+        using MaskP = enoki::mask_t<Value>;
         using Point3fP = Point<Value, 3>;
         using Vector3fP = Vector<Value, 3>;
 
@@ -92,9 +92,9 @@ namespace lux2
     template <typename Value>
     struct Hit
     {
-        using UInt32P = uint32_array_t<Value>;
+        using UInt32P = enoki::uint32_array_t<Value>;
         using FloatP = Value;
-        using MaskP = mask_t<Value>;
+        using MaskP = enoki::mask_t<Value>;
         using Point3fP = Point<Value, 3>;
         using Normal3fP = Normal<Value, 3>;
         using Point2fP = Point<Value, 2>;

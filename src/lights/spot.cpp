@@ -281,8 +281,9 @@ namespace lux2
         // Clamp the smooth region to [0, coneangle] so cosFalloffStart >=
         // cosTotalWidth and the falloff denominator stays positive.
         conedelta = std::clamp(conedelta, 0.f, coneangle);
-        const float cosTotalWidth = std::cos(Radians(coneangle));
-        const float cosFalloffStart = std::cos(Radians(coneangle - conedelta));
+        const float cosTotalWidth = std::cos(enoki::deg_to_rad(coneangle));
+        const float cosFalloffStart =
+            std::cos(enoki::deg_to_rad(coneangle - conedelta));
 
         // Build the light->world frame from `from`/`to`.
         const Point3f from = params.FindOnePoint("from", Point3f(0.f, 0.f, 0.f));

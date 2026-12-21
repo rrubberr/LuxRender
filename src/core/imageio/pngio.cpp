@@ -25,6 +25,8 @@
 #include "core/error.h"
 #include "core/math/math.h"
 
+#include <enoki/array.h>
+
 #include <png.h>
 
 #include <algorithm>
@@ -175,39 +177,39 @@ namespace lux2
                 {
                     if (gray)
                         row16[i++] = static_cast<png_uint_16>(
-                            ClampF(65535.f * pixels[src].Y(), 0.f, 65535.f));
+                            enoki::clamp(65535.f * pixels[src].Y(), 0.f, 65535.f));
                     else
                     {
                         const RGBColor &c = pixels[src];
                         row16[i++] = static_cast<png_uint_16>(
-                            ClampF(65535.f * c[0], 0.f, 65535.f));
+                            enoki::clamp(65535.f * c[0], 0.f, 65535.f));
                         row16[i++] = static_cast<png_uint_16>(
-                            ClampF(65535.f * c[1], 0.f, 65535.f));
+                            enoki::clamp(65535.f * c[1], 0.f, 65535.f));
                         row16[i++] = static_cast<png_uint_16>(
-                            ClampF(65535.f * c[2], 0.f, 65535.f));
+                            enoki::clamp(65535.f * c[2], 0.f, 65535.f));
                     }
                     if (hasAlpha)
                         row16[i++] = static_cast<png_uint_16>(
-                            ClampF(65535.f * alpha[src], 0.f, 65535.f));
+                            enoki::clamp(65535.f * alpha[src], 0.f, 65535.f));
                 }
                 else
                 {
                     if (gray)
                         row8[i++] = static_cast<png_byte>(
-                            ClampF(255.f * pixels[src].Y(), 0.f, 255.f));
+                            enoki::clamp(255.f * pixels[src].Y(), 0.f, 255.f));
                     else
                     {
                         const RGBColor &c = pixels[src];
                         row8[i++] = static_cast<png_byte>(
-                            ClampF(255.f * c[0], 0.f, 255.f));
+                            enoki::clamp(255.f * c[0], 0.f, 255.f));
                         row8[i++] = static_cast<png_byte>(
-                            ClampF(255.f * c[1], 0.f, 255.f));
+                            enoki::clamp(255.f * c[1], 0.f, 255.f));
                         row8[i++] = static_cast<png_byte>(
-                            ClampF(255.f * c[2], 0.f, 255.f));
+                            enoki::clamp(255.f * c[2], 0.f, 255.f));
                     }
                     if (hasAlpha)
                         row8[i++] = static_cast<png_byte>(
-                            ClampF(255.f * alpha[src], 0.f, 255.f));
+                            enoki::clamp(255.f * alpha[src], 0.f, 255.f));
                 }
             }
             writeZeroRow();

@@ -639,14 +639,11 @@ namespace lux2
             }
         }
 
-        // Inject the world bounding-sphere radius into infinite lights so
-        // Power()'s env-sphere area term is correct (legacy derives R from
-        // Scene::WorldBound().BoundingSphere()).
+        // Inject the world bounding sphere radius.
         if (m_worldBound.IsValid())
         {
             const Vector3f diag = m_worldBound.Diagonal();
-            const float worldRadius =
-                0.5f * std::sqrt(enoki::dot(diag, diag));
+            const float worldRadius = 0.5f * enoki::norm(diag);
             for (const auto &l : m_lights)
                 if (l->IsInfinite())
                     if (auto *env = dynamic_cast<InfiniteLight *>(l.get()))

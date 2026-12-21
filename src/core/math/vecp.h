@@ -30,12 +30,8 @@
 namespace lux2
 {
 
-// Number of lanes in an SoA packet = the SIMD width of the target.
-#if defined(__AVX512F__)
-    constexpr size_t PACKET_WIDTH = 16;
-#elif defined(__AVX2__)
-    constexpr size_t PACKET_WIDTH = 8;
-#endif
+    // Number of lanes in a packet is the SIMD width of the target.
+    constexpr size_t PACKET_WIDTH = enoki::array_default_size;
 
     // Scalar element types.
     using Float = float;

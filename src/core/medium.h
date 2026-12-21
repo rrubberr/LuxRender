@@ -57,7 +57,7 @@ namespace lux2
     struct MediumSample
     {
         using FloatP = Value;
-        using MaskP = mask_t<Value>;
+        using MaskP = enoki::mask_t<Value>;
         using Point3fP = Point<Value, 3>;
         using SWCSpectrumP = Value;
 
@@ -261,7 +261,7 @@ namespace lux2
                                    MaskP active) const
         {
             *t0 = ray.mint;
-            *t1 = FloatP(std::numeric_limits<float>::infinity());
+            *t1 = FloatP(INF_F);
             *hit = active;
         }
 

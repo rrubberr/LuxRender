@@ -42,7 +42,7 @@ namespace lux2
     inline FloatP SchlickKClamp(const FloatP &k)
     {
         constexpr float kMax = 1.f - 1e-6f;
-        return enoki::max(FloatP(-kMax), enoki::min(k, FloatP(kMax)));
+        return enoki::clamp(k, FloatP(-kMax), FloatP(kMax));
     }
 
     // Phase pdf for (wo, wi) where wo points toward the previous
@@ -71,8 +71,7 @@ namespace lux2
                          (FloatP(1.f) + k * (FloatP(2.f) * u - FloatP(1.f)));
 
         const FloatP phi = FloatP(2.f * PI) * u2;
-        const FloatP sinT =
-            enoki::sqrt(enoki::max(FloatP(1.f) - c * c, FloatP(0.f)));
+        const FloatP sinT = enoki::safe_sqrt(FloatP(1.f) - c * c);
 
         const Vector3fP fwd = -wo;
         const auto basis = coordinate_system(fwd);

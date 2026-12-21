@@ -33,9 +33,10 @@ namespace lux2
     {
         // raw p = number of offsets <= a.
         const int n = int(m_offsets.size());
-        Int32P p(0);
-        for (int i = 0; i < n; ++i)
-            p += select(a >= FloatP(m_offsets[i]), Int32P(1), Int32P(0));
+        const float *off = m_offsets.data();
+        const Int32P p = enoki::binary_search(
+            0, n, [&](const Int32P &mid) -> MaskP
+            { return enoki::gather<FloatP>(off, mid) <= a; });
         // Clamp to [1, n-1].
         return clamp(p, Int32P(1), Int32P(n - 1));
     }
@@ -66,8 +67,8 @@ namespace lux2
             const FloatP denom = FloatP(m_offsets[i] - m_offsets[i - 1]);
             FloatP t = (a - FloatP(m_offsets[i - 1])) / max(denom, FloatP(EPS_DENOM));
             t = clamp(t, FloatP(0.f), FloatP(1.f));
-            const FloatP blended = vals[size_t(i - 1)] +
-                                   t * (vals[size_t(i)] - vals[size_t(i - 1)]);
+            const FloatP blended =
+                enoki::lerp(vals[size_t(i - 1)], vals[size_t(i)], t);
             result = select(seg, blended, result);
         }
         return result;
@@ -118,10 +119,10 @@ namespace lux2
 
             const FloatP d = valT[size_t(i)] - valT[size_t(i - 1)];
             // Lerp(a, du1, du2) + d * dua, with a broadcast as the lerp weight.
-            const FloatP duB = duT[size_t(i - 1)] +
-                               a * (duT[size_t(i)] - duT[size_t(i - 1)]) + d * dua;
-            const FloatP dvB = dvT[size_t(i - 1)] +
-                               a * (dvT[size_t(i)] - dvT[size_t(i - 1)]) + d * dva;
+            const FloatP duB = enoki::lerp(duT[size_t(i - 1)], duT[size_t(i)], a) +
+                               d * dua;
+            const FloatP dvB = enoki::lerp(dvT[size_t(i - 1)], dvT[size_t(i)], a) +
+                               d * dva;
             duOut = select(seg, duB, duOut);
             dvOut = select(seg, dvB, dvOut);
         }

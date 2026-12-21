@@ -153,7 +153,7 @@ namespace lux2
                                 origS = Mod(origS, xres);
                                 break;
                             case ImageWrap::Clamp:
-                                origS = ClampF(origS, 0, xres - 1);
+                                origS = enoki::clamp(origS, 0, xres - 1);
                                 break;
                             default:
                                 break;
@@ -186,7 +186,7 @@ namespace lux2
                                 origT = Mod(origT, yres);
                                 break;
                             case ImageWrap::Clamp:
-                                origT = ClampF(origT, 0, yres - 1);
+                                origT = enoki::clamp(origT, 0, yres - 1);
                                 break;
                             default:
                                 break;
@@ -253,8 +253,8 @@ namespace lux2
             t = Mod(t, l.vs);
             break;
         case ImageWrap::Clamp:
-            s = ClampF(s, 0, l.us - 1);
-            t = ClampF(t, 0, l.vs - 1);
+            s = enoki::clamp(s, 0, l.us - 1);
+            t = enoki::clamp(t, 0, l.vs - 1);
             break;
         case ImageWrap::Black:
         case ImageWrap::White:
@@ -299,7 +299,7 @@ namespace lux2
 
     void MIPMap::Triangle(int level, float s, float t, float out[4]) const
     {
-        level = ClampF(level, 0, int(m_levels.size()) - 1);
+        level = enoki::clamp(level, 0, int(m_levels.size()) - 1);
         const Level &l = m_levels[level];
         s *= l.us;
         t *= l.vs;

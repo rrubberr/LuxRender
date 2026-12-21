@@ -69,7 +69,7 @@ namespace lux2
     struct SpectrumWavelengths
     {
         using FloatP  = Value;
-        using Int32P  = int32_array_t<Value>;
+        using Int32P  = enoki::int32_array_t<Value>;
 
         FloatP w; // nm, one per lane.
         FloatP pdf; // Sampling pdf p(w); see WavelengthPdf.
@@ -149,6 +149,12 @@ namespace lux2
     // ---------------------------------------------------------------------------
     // Blackbody
     // ---------------------------------------------------------------------------
+
+    // Blackbody SPD cache grid.
+    constexpr int BLACKBODY_SAMPLES = 256;
+
+    // Fill a clamped Planck curve over [WAVELENGTH_START, WAVELENGTH_END].
+    void BuildBlackbodySPD(float tempK, float out[BLACKBODY_SAMPLES]);
 
     // CIE XYZ of a blackbody at the given temperature (Kelvin).
     XYZColor BlackbodyToXYZ(float tempK);

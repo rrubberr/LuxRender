@@ -24,6 +24,8 @@
 #include "core/error.h"
 #include "core/math/math.h"
 
+#include <enoki/array.h>
+
 extern "C"
 {
 #include <jpeglib.h>
@@ -88,7 +90,7 @@ namespace lux2
         const bool gray = channeltype <= 0;
         const int outChannels = gray ? 1 : 3;
 
-        quality = ClampF(float(quality), 1.f, 100.f);
+        quality = enoki::clamp(float(quality), 1.f, 100.f);
 
         FILE *fp = fopen(name.c_str(), "wb");
         if (!fp)
@@ -152,12 +154,12 @@ namespace lux2
                     const RGBColor &c = pixels[src];
                     JSAMPLE *dst = &row[std::size_t(x) * outChannels];
                     if (gray)
-                        dst[0] = JSAMPLE(ClampF(255.f * c.Y(), 0.f, 255.f));
+                        dst[0] = JSAMPLE(enoki::clamp(255.f * c.Y(), 0.f, 255.f));
                     else
                     {
-                        dst[0] = JSAMPLE(ClampF(255.f * c[0], 0.f, 255.f));
-                        dst[1] = JSAMPLE(ClampF(255.f * c[1], 0.f, 255.f));
-                        dst[2] = JSAMPLE(ClampF(255.f * c[2], 0.f, 255.f));
+                        dst[0] = JSAMPLE(enoki::clamp(255.f * c[0], 0.f, 255.f));
+                        dst[1] = JSAMPLE(enoki::clamp(255.f * c[1], 0.f, 255.f));
+                        dst[2] = JSAMPLE(enoki::clamp(255.f * c[2], 0.f, 255.f));
                     }
                 }
             }

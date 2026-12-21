@@ -26,6 +26,8 @@
 
 #include <enoki/array.h>
 
+#include <bit>
+
 namespace lux2
 {
 
@@ -58,9 +60,8 @@ namespace lux2
                            const UInt32P &seed, int rounds = 2)
     {
         UInt32P index = index_;
-        uint32_t n = 0;
-        while ((1u << n) < sample_count)
-            ++n; // n = log2(sample_count)
+        // n = ceil(log2(sample_count)).
+        const uint32_t n = std::bit_width(sample_count - 1u);
         for (uint32_t level = 0; level < n; ++level)
         {
             const UInt32P bit(1u << level);

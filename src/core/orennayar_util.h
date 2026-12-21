@@ -44,18 +44,14 @@ namespace lux2
                 FloatP(0.45f) * sigma2 / (sigma2 + FloatP(0.09f))};
     }
 
-    // The Oren-Nayar multiplier:
-    //   A + B * maxcos * sinA * sinB / max(|cosA|, |cosB|)
-    // where maxcos = cos(phi_a - phi_b) is the cosine of the angle between the
-    // tangent-plane projections of a and b, forced to 0 when either sine is
-    // below 1e-4.
+    // The Oren-Nayar A + B * maxcos * sinA * sinB / max(|cosA|, |cosB|).
     inline FloatP orenNayarTerm(const OrenNayarCoeffs &c, const Vector3fP &a,
                                 const Vector3fP &b, const Normal3fP &n)
     {
         const FloatP cosA = dot(a, n);
         const FloatP cosB = dot(b, n);
-        const FloatP sinA = sqrt(max(FloatP(1.f) - cosA * cosA, FloatP(0.f)));
-        const FloatP sinB = sqrt(max(FloatP(1.f) - cosB * cosB, FloatP(0.f)));
+        const FloatP sinA = safe_sqrt(FloatP(1.f) - cosA * cosA);
+        const FloatP sinB = safe_sqrt(FloatP(1.f) - cosB * cosB);
 
         const Vector3fP nn(n.x(), n.y(), n.z());
         const Vector3fP aT = a - nn * cosA;

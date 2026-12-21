@@ -26,29 +26,23 @@
 #include "core/paramset.h"
 #include "core/register.h"
 
+#include <enoki/array.h>
+
 #include <cmath>
 
 namespace lux2
 {
-
-    namespace
-    {
-        float Clampf(float v, float lo, float hi)
-        {
-            return v < lo ? lo : (v > hi ? hi : v);
-        }
-    } // namespace
 
     SphereShape::SphereShape(const Transform &toWorld, float radius, float zMin,
                              float zMax, float phiMaxDeg, int phiSegments,
                              int thetaSegments)
         : m_toWorld(toWorld), m_radius(radius)
     {
-        m_zMin = Clampf(zMin < zMax ? zMin : zMax, -radius, radius);
-        m_zMax = Clampf(zMin < zMax ? zMax : zMin, -radius, radius);
-        m_thetaMin = std::acos(Clampf(m_zMin / radius, -1.f, 1.f));
-        m_thetaMax = std::acos(Clampf(m_zMax / radius, -1.f, 1.f));
-        m_phiMax = Radians(Clampf(phiMaxDeg, 0.f, 360.f));
+        m_zMin = enoki::clamp(zMin < zMax ? zMin : zMax, -radius, radius);
+        m_zMax = enoki::clamp(zMin < zMax ? zMax : zMin, -radius, radius);
+        m_thetaMin = std::acos(enoki::clamp(m_zMin / radius, -1.f, 1.f));
+        m_thetaMax = std::acos(enoki::clamp(m_zMax / radius, -1.f, 1.f));
+        m_phiMax = enoki::deg_to_rad(enoki::clamp(phiMaxDeg, 0.f, 360.f));
         m_nu = phiSegments > 1 ? phiSegments : 2;
         m_nv = thetaSegments > 1 ? thetaSegments : 2;
     }

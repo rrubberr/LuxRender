@@ -871,11 +871,11 @@ namespace lux2
 
                     const RGBColor &g = displayRgb[i];
                     m_frameBuffer[3 * off] = static_cast<unsigned char>(
-                        ClampF(255.f * g[0], 0.f, 255.f));
+                        enoki::clamp(255.f * g[0], 0.f, 255.f));
                     m_frameBuffer[3 * off + 1] = static_cast<unsigned char>(
-                        ClampF(255.f * g[1], 0.f, 255.f));
+                        enoki::clamp(255.f * g[1], 0.f, 255.f));
                     m_frameBuffer[3 * off + 2] = static_cast<unsigned char>(
-                        ClampF(255.f * g[2], 0.f, 255.f));
+                        enoki::clamp(255.f * g[2], 0.f, 255.f));
 
                     m_alphaBuffer[off] = alpha[i];
                 }

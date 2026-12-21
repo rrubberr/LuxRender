@@ -35,9 +35,6 @@ namespace lux2
     constexpr float INV_TWOPI = 0.15915494309189533577f;
     constexpr float INV_FOURPI = 0.07957747154594766788f;
 
-    inline constexpr float Radians(float deg) { return PI * (1.f / 180.f) * deg; }
-    inline constexpr float Degrees(float rad) { return rad * (180.f / PI); }
-
     // Guard against division by near zero.
     constexpr float EPS_DENOM = 1e-8f;
     // LuxRender's MachineEpsilon::E(1.f).
@@ -53,12 +50,6 @@ namespace lux2
     constexpr int MAX_NULL_CROSSINGS = 16;   // passthrough boundary cap
     constexpr int MAX_SHADOW_CROSSINGS = 16; // shadow ray boundary crossings
     constexpr int RR_START = 3;              // Russian roulette begins after this depth
-
-    // Scalar clamp to [low, high].
-    inline constexpr float ClampF(float v, float low, float high)
-    {
-        return v < low ? low : (v > high ? high : v);
-    }
 
 } // namespace lux2
 

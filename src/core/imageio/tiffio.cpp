@@ -25,6 +25,8 @@
 #include "core/error.h"
 #include "core/math/math.h"
 
+#include <enoki/array.h>
+
 extern "C"
 {
 #include <tiffio.h>
@@ -242,10 +244,10 @@ namespace lux2
                         reinterpret_cast<float *>(dst)[ch] = values[ch];
                     else if (bitdepth == 16)
                         reinterpret_cast<uint16 *>(dst)[ch] = uint16(
-                            std::lround(ClampF(scale * values[ch], 0.f, scale)));
+                            std::lround(enoki::clamp(scale * values[ch], 0.f, scale)));
                     else
                         reinterpret_cast<uint8 *>(dst)[ch] = uint8(std::lround(
-                            ClampF(scale * values[ch], 0.f, scale)));
+                            enoki::clamp(scale * values[ch], 0.f, scale)));
                 }
             }
         };

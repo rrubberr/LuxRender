@@ -118,7 +118,7 @@ namespace lux2
                     select(ms.sigBar > FloatP(0.f),
                            -enoki::log(FloatP(1.f) - uSafe) /
                                enoki::max(ms.sigBar, FloatP(EPS_DENOM)),
-                           FloatP(std::numeric_limits<float>::infinity()));
+                           FloatP(INF_F));
                 const FloatP tn = t + step;
 
                 // Past the segment end, clamp and fetch next

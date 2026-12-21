@@ -134,18 +134,15 @@ namespace lux2
         // Clamp u into [0, 1) so u >= 1 cannot walk past the last bucket.
         const FloatP u = enoki::min(uIn, FloatP(1.f - 1e-6f));
         const UInt32P nb = UInt32P(uint32_t(cdf.size() - 1u));
-        UInt32P lo(0u), hi(nb + UInt32P(1u));
-        for (;;)
-        {
-            const MaskP live = active && (lo < hi);
-            if (!enoki::any(live))
-                break;
-            const UInt32P mid = (lo + hi) >> 1u;
-            const FloatP cdfMid = enoki::gather<FloatP>(cdf.data(), mid, live);
-            const MaskP advance = live && (cdfMid <= u);
-            lo = enoki::select(advance, mid + UInt32P(1u), lo);
-            hi = enoki::select(live && !advance, mid, hi);
-        }
+        // lo = first index with cdf[lo] > u (upper_bound). enoki::binary_search
+        // runs a fixed log2(n)+1 vectorized iterations; every lane shares the
+        // same cdf size, so this matches the old early-exit loop's iteration
+        // count. Gather indices stay within [0, cdf.size()); inactive lanes are
+        // masked out at the end.
+        const float *data = cdf.data();
+        const UInt32P lo = enoki::binary_search(
+            0u, uint32_t(cdf.size()), [&](const UInt32P &mid) -> MaskP
+            { return enoki::gather<FloatP>(data, mid) <= u; });
         UInt32P idx = lo - UInt32P(1u); // first index with cdf[lo] > u, minus 1
         idx = enoki::min(idx, nb - UInt32P(1u));
         return enoki::select(active, idx, UInt32P(0u));

@@ -55,8 +55,8 @@ namespace lux2
     struct BSDFSample
     {
         using FloatP       = Value;
-        using UInt32P      = uint32_array_t<Value>;
-        using MaskP        = mask_t<Value>;
+        using UInt32P      = enoki::uint32_array_t<Value>;
+        using MaskP        = enoki::mask_t<Value>;
         using Vector3fP    = Vector<Value, 3>;
         using SWCSpectrumP = Value;
 
@@ -102,8 +102,8 @@ namespace lux2
     struct DifferentialGeometry
     {
         using FloatP    = Value;
-        using MaskP     = mask_t<Value>;
-        using UInt32P   = uint32_array_t<Value>;
+        using MaskP     = enoki::mask_t<Value>;
+        using UInt32P   = enoki::uint32_array_t<Value>;
         using Point3fP  = Point<Value, 3>;
         using Normal3fP = Normal<Value, 3>;
         using Vector3fP = Vector<Value, 3>;

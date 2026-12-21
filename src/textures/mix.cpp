@@ -33,8 +33,7 @@ namespace lux2
         const FloatP t1 = m_t1->Evaluate(dg, sw, active);
         const FloatP t2 = m_t2->Evaluate(dg, sw, active);
         const FloatP amt = m_amount->Evaluate(dg, sw, active);
-        // Lerp(amt, t1, t2) = t1 + amt * (t2 - t1)
-        return t1 + amt * (t2 - t1);
+        return enoki::lerp(t1, t2, amt);
     }
 
     void MixTexture::GetDuv(const DifferentialGeometryP &dg, FloatP *du,
@@ -52,8 +51,8 @@ namespace lux2
         const FloatP d = m_t2->Evaluate(dg, refSw) - m_t1->Evaluate(dg, refSw);
 
         // Lerp(a, du1, du2) + d * dua.
-        *du = du1 + a * (du2 - du1) + d * dua;
-        *dv = dv1 + a * (dv2 - dv1) + d * dva;
+        *du = enoki::lerp(du1, du2, a) + d * dua;
+        *dv = enoki::lerp(dv1, dv2, a) + d * dva;
     }
 
     std::shared_ptr<FloatTexture> MixTexture::CreateFloatTexture(

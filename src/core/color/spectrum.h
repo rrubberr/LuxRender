@@ -29,9 +29,6 @@
 namespace lux2
 {
 
-    // Pull Enoki's math/compare functions.
-    using namespace enoki;
-
     // Number of wavelength samples per spectrum.
     constexpr int WAVELENGTH_SAMPLES = 4;
 
@@ -132,9 +129,9 @@ namespace lux2
         // Rec.709 luma.
         Value_ Y() const
         {
-            return fmadd(Value_(REC709_LUMA_R), (*this)[0],
-                         fmadd(Value_(REC709_LUMA_G), (*this)[1],
-                               Value_(REC709_LUMA_B) * (*this)[2]));
+            return enoki::fmadd(Value_(REC709_LUMA_R), (*this)[0],
+                         enoki::fmadd(Value_(REC709_LUMA_G), (*this)[1],
+                                      Value_(REC709_LUMA_B) * (*this)[2]));
         }
 
         // Unweighted mean of the channels.

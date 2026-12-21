@@ -189,9 +189,7 @@ namespace lux2
                     (i & 1) ? m_extent.pMax.x() : m_extent.pMin.x(),
                     (i & 2) ? m_extent.pMax.y() : m_extent.pMin.y(),
                     (i & 4) ? m_extent.pMax.z() : m_extent.pMin.z());
-                float h = (c - m_base).x() * m_dir.x() +
-                          (c - m_base).y() * m_dir.y() +
-                          (c - m_base).z() * m_dir.z();
+                float h = dot(c - m_base, m_dir);
                 minH = std::min(minH, h);
             }
             m_maxDensity = m_scale * std::exp(-m_decay * minH);
@@ -200,17 +198,12 @@ namespace lux2
         FloatP Eval(const Point3fP &pField, MaskP active) const override
         {
             Vector3fP dp = pField - Point3fP(m_base);
-            FloatP h = dp.x() * FloatP(m_dir.x()) +
-                       dp.y() * FloatP(m_dir.y()) +
-                       dp.z() * FloatP(m_dir.z());
+            FloatP h = dot(dp, Vector3fP(m_dir));
             FloatP d = m_scale * enoki::exp(-m_decay * h);
             // Zero outside extent.
-            MaskP inExtent = (pField.x() >= FloatP(m_extent.pMin.x())) &&
-                             (pField.x() <= FloatP(m_extent.pMax.x())) &&
-                             (pField.y() >= FloatP(m_extent.pMin.y())) &&
-                             (pField.y() <= FloatP(m_extent.pMax.y())) &&
-                             (pField.z() >= FloatP(m_extent.pMin.z())) &&
-                             (pField.z() <= FloatP(m_extent.pMax.z()));
+            MaskP inExtent =
+                all(pField >= Point3fP(m_extent.pMin) &&
+                    pField <= Point3fP(m_extent.pMax));
             return select(active && inExtent, d, FloatP(0.f));
         }
 
@@ -267,9 +260,9 @@ namespace lux2
     private:
         float D(int x, int y, int z) const
         {
-            x = ClampF(x, 0, m_nx - 1);
-            y = ClampF(y, 0, m_ny - 1);
-            z = ClampF(z, 0, m_nz - 1);
+            x = enoki::clamp(x, 0, m_nx - 1);
+            y = enoki::clamp(y, 0, m_ny - 1);
+            z = enoki::clamp(z, 0, m_nz - 1);
             return m_density[z * m_nx * m_ny + y * m_nx + x];
         }
 

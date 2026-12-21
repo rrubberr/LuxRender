@@ -38,7 +38,7 @@ namespace lux2
         // Rotate a scalar vector about Y then Z.
         inline void RotY(float deg, float *x, float *y, float *z)
         {
-            const float r = Radians(deg);
+            const float r = enoki::deg_to_rad(deg);
             const float c = std::cos(r), s = std::sin(r);
             const float nx = c * (*x) + s * (*z);
             const float nz = -s * (*x) + c * (*z);
@@ -47,7 +47,7 @@ namespace lux2
         }
         inline void RotZ(float deg, float *x, float *y, float *z)
         {
-            const float r = Radians(deg);
+            const float r = enoki::deg_to_rad(deg);
             const float c = std::cos(r), s = std::sin(r);
             const float nx = c * (*x) - s * (*y);
             const float ny = s * (*x) + c * (*y);
@@ -140,8 +140,8 @@ namespace lux2
         {
             const Point3fP mp{p.x() + FloatP(m_noiseOffset * 4.f), p.y(), p.z()};
             const FloatP mask = NoiseMask(mp);
-            noiseAmount = FloatP(1.f - m_variability) +
-                          FloatP(m_variability) * mask; // Lerp(var, 1, mask)
+            noiseAmount =
+                enoki::lerp(FloatP(1.f), mask, FloatP(m_variability));
         }
         noiseAmount = clamp(noiseAmount, FloatP(0.f), FloatP(1.f));
 

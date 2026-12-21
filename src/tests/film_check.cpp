@@ -23,6 +23,8 @@
 #include "filters/box.h"
 #include "filters/gaussian.h"
 
+#include <enoki/array.h>
+
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -402,7 +404,7 @@ RefPixel ExpectedPixel(const FlexImageFilm &film, int x, int y,
 
     const RGBColor g = limited.Pow(1.f / film.Gamma());
     for (int c = 0; c < 3; ++c)
-        out.byte[c] = static_cast<unsigned char>(ClampF(255.f * g[c], 0.f, 255.f));
+        out.byte[c] = static_cast<unsigned char>(enoki::clamp(255.f * g[c], 0.f, 255.f));
     return out;
 }
 

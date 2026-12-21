@@ -85,12 +85,6 @@ namespace lux2
             return t3 * (FloatP(6.f) * (t * t) - FloatP(15.f) * t + FloatP(10.f));
         }
 
-        // Lerp(t, a, b) = a + t(b - a), legacy argument order.
-        inline FloatP Lerp(FloatP t, FloatP a, FloatP b)
-        {
-            return a + t * (b - a);
-        }
-
         // -----------------------------------------------------------------
         // Perlin noise 3D.
         // -----------------------------------------------------------------
@@ -122,13 +116,13 @@ namespace lux2
 
             const FloatP wx = InterpQuintic(xf0), wy = InterpQuintic(yf0),
                          wz = InterpQuintic(zf0);
-            const FloatP x00 = Lerp(wx, w000, w100);
-            const FloatP x10 = Lerp(wx, w010, w110);
-            const FloatP x01 = Lerp(wx, w001, w101);
-            const FloatP x11 = Lerp(wx, w011, w111);
-            const FloatP y0v = Lerp(wy, x00, x10);
-            const FloatP y1v = Lerp(wy, x01, x11);
-            return Lerp(wz, y0v, y1v);
+            const FloatP x00 = enoki::lerp(w000, w100, wx);
+            const FloatP x10 = enoki::lerp(w010, w110, wx);
+            const FloatP x01 = enoki::lerp(w001, w101, wx);
+            const FloatP x11 = enoki::lerp(w011, w111, wx);
+            const FloatP y0v = enoki::lerp(x00, x10, wy);
+            const FloatP y1v = enoki::lerp(x01, x11, wy);
+            return enoki::lerp(y0v, y1v, wz);
         }
 
 
@@ -151,7 +145,8 @@ namespace lux2
             const FloatP w01 = Grad(HashPrimes(x0, y1) & m15, xf0, yf1, zf);
             const FloatP w11 = Grad(HashPrimes(x1, y1) & m15, xf1, yf1, zf);
             const FloatP wx = InterpQuintic(xf0), wy = InterpQuintic(yf0);
-            return Lerp(wy, Lerp(wx, w00, w10), Lerp(wx, w01, w11));
+            return enoki::lerp(enoki::lerp(w00, w10, wx),
+                               enoki::lerp(w01, w11, wx), wy);
         }
 
         // -----------------------------------------------------------------
