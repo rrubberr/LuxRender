@@ -36,11 +36,10 @@ namespace lux2
         inline UInt32P AllocPaths(PathStore &ps, const MaskP &fill)
         {
             alignas(64) uint32_t pathA[PACKET_WIDTH];
-            alignas(64) float fillA[PACKET_WIDTH];
-            enoki::store_unaligned(fillA, select(fill, FloatP(1.f), FloatP(0.f)));
+            const unsigned fillBits = LaneBits(fill);
             for (size_t i = 0; i < PACKET_WIDTH; ++i)
             {
-                if (fillA[i] > 0.f && !ps.freePaths.empty())
+                if (((fillBits >> i) & 1u) && !ps.freePaths.empty())
                 {
                     const uint32_t p = ps.freePaths.back();
                     ps.freePaths.pop_back();
@@ -95,16 +94,15 @@ namespace lux2
             (void)c;
 
             // Sample table row per lane (slot == lane index).
-            alignas(64) float fillA[PACKET_WIDTH];
             alignas(64) uint32_t slotA[PACKET_WIDTH], seedA[PACKET_WIDTH],
                 sidxA[PACKET_WIDTH];
-            enoki::store_unaligned(fillA, select(fill, FloatP(1.f), FloatP(0.f)));
+            const unsigned fillBits = LaneBits(fill);
             enoki::store_unaligned(slotA, lane.slot);
             enoki::store_unaligned(seedA, lane.core.seed);
             enoki::store_unaligned(sidxA, lane.core.sampleIdx);
             for (size_t i = 0; i < PACKET_WIDTH; ++i)
             {
-                if (fillA[i] <= 0.f)
+                if (!((fillBits >> i) & 1u))
                     continue;
                 const uint32_t s = slotA[i];
                 tbl.L[s] = 0.f;
@@ -194,13 +192,12 @@ namespace lux2
                             plan, freeN, LensDimBase(c)))
                 return false;
             const MaskP fill = plan.fill;
-            alignas(64) float fillA[PACKET_WIDTH];
-            enoki::store_unaligned(fillA, select(fill, FloatP(1.f), FloatP(0.f)));
+            const unsigned fillBits = LaneBits(fill);
 
             // Acquire one slot per filling lane.
             alignas(64) uint32_t slotA[PACKET_WIDTH];
             for (size_t i = 0; i < PACKET_WIDTH; ++i)
-                slotA[i] = fillA[i] > 0.f ? tbl.AcquireSlot() : 0u;
+                slotA[i] = ((fillBits >> i) & 1u) ? tbl.AcquireSlot() : 0u;
             const UInt32P slots = enoki::load_unaligned<UInt32P>(slotA);
 
             const UInt32P paths = AllocPaths(ps, fill);
@@ -238,7 +235,7 @@ namespace lux2
             const uint32_t pend = nT;
             for (size_t i = 0; i < PACKET_WIDTH; ++i)
             {
-                if (fillA[i] <= 0.f)
+                if (!((fillBits >> i) & 1u))
                     continue;
                 const uint32_t s = slotA[i];
                 tbl.x[s] = xA[i];
@@ -351,11 +348,8 @@ namespace lux2
 #endif
 
             // Choose one admissible sample per dead lane (nextLight < nT).
-            alignas(64) float deadA[PACKET_WIDTH];
-            enoki::store_unaligned(deadA, select(dead, FloatP(1.f), FloatP(0.f)));
-            uint32_t nDead = 0;
-            for (size_t i = 0; i < PACKET_WIDTH; ++i)
-                nDead += deadA[i] > 0.f;
+            const unsigned deadBits = LaneBits(dead);
+            const uint32_t nDead = uint32_t(enoki::count(dead));
 
             // Pop admissible samples from the ready ring.
             uint32_t chosenS[PACKET_WIDTH];
@@ -373,17 +367,17 @@ namespace lux2
             alignas(64) float swA[PACKET_WIDTH];
             alignas(64) uint32_t seedA[PACKET_WIDTH], sidxA[PACKET_WIDTH];
             alignas(64) uint32_t slotA[PACKET_WIDTH], loBaseA[PACKET_WIDTH];
-            alignas(64) float fillF[PACKET_WIDTH] = {};
+            unsigned fillBits = 0u;
             const uint32_t oneLoBase = LightOriginBase(c);
             {
                 uint32_t k = 0;
                 for (size_t i = 0; i < PACKET_WIDTH; ++i)
                 {
-                    if (deadA[i] <= 0.f || k >= nChosen)
+                    if (!((deadBits >> i) & 1u) || k >= nChosen)
                         continue;
                     const uint32_t s = chosenS[k++];
                     const uint32_t j = tbl.nextLight[s]; // slot this lane will fill
-                    fillF[i] = 1.f;
+                    fillBits |= 1u << i;
                     sSelA[i] = s;
                     swA[i] = tbl.w[s];
                     seedA[i] = tbl.seed[s];
@@ -392,8 +386,7 @@ namespace lux2
                     loBaseA[i] = allKind ? AllLightBase(c, j) : oneLoBase;
                 }
             }
-            const MaskP fill =
-                enoki::load_unaligned<FloatP>(fillF) > FloatP(0.5f);
+            const MaskP fill = BitsToMask(fillBits);
             const UInt32P loBaseV = enoki::load_unaligned<UInt32P>(loBaseA);
             const UInt32P slotV = enoki::load_unaligned<UInt32P>(slotA);
 

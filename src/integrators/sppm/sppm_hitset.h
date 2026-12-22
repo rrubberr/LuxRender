@@ -66,9 +66,7 @@ namespace lux2
             }
             inline float AsFloat(uint32_t w)
             {
-                float f;
-                std::memcpy(&f, &w, 4);
-                return f;
+                return enoki::reinterpret_array<float>(w);
             }
         } // namespace hitset_detail
 

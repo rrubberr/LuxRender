@@ -24,6 +24,7 @@
 #ifndef LUX2_INTEGRATORS_SPPM_LOGS_H
 #define LUX2_INTEGRATORS_SPPM_LOGS_H
 
+#include "core/math/math.h"
 #include "core/math/simd_transpose.h"
 #include "core/math/vecp.h"
 #include "core/memory/record_pool.h"
@@ -32,7 +33,6 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <limits>
 
 namespace lux2
 {
@@ -46,11 +46,10 @@ namespace lux2
             VBox() { Clear(); }
             void Clear()
             {
-                const float inf = std::numeric_limits<float>::infinity();
                 for (int k = 0; k < 3; ++k)
                 {
-                    lo[k] = FloatP(inf);
-                    hi[k] = FloatP(-inf);
+                    lo[k] = FloatP(INF_F);
+                    hi[k] = FloatP(-INF_F);
                 }
             }
             void Add(const MaskP &m, const FloatP &x, const FloatP &y,
@@ -79,11 +78,10 @@ namespace lux2
             float lo[3], hi[3];
             Box()
             {
-                const float inf = std::numeric_limits<float>::infinity();
                 for (int k = 0; k < 3; ++k)
                 {
-                    lo[k] = inf;
-                    hi[k] = -inf;
+                    lo[k] = INF_F;
+                    hi[k] = -INF_F;
                 }
             }
             void Merge(const float l[3], const float h[3])
@@ -97,9 +95,7 @@ namespace lux2
             bool Valid() const { return lo[0] <= hi[0]; }
         };
 
-        // Append one record per set lane of `m`, reserve consecutive ids,
-        // store the transposed register file f[WORDS] into them in one
-        // StoreRecords, and the per lane side word.
+        // Append one record per set lane of `m`, reserve consecutive ids.
         template <uint32_t WORDS>
         inline uint32_t AppendRecords(RecordLog &log, RecordPool &pool,
                                       const SimdVec f[], const MaskP &m,
@@ -108,30 +104,19 @@ namespace lux2
             const unsigned bits = LaneBits(m);
             if (!bits)
                 return 0u;
-            const uint32_t c = uint32_t(__builtin_popcount(bits));
+            const uint32_t c = uint32_t(enoki::count(m));
             const uint32_t first = log.Reserve(c);
             if (first == kNoRecord)
                 return 0u;
 
-            alignas(64) uint32_t ids[SimdLanes];
-            for (uint32_t l = 0; l < uint32_t(SimdLanes); ++l)
-                ids[l] = first; // unmasked lanes: any valid id
-            uint32_t k = 0;
-            for (unsigned b = bits; b; b &= b - 1u)
-                ids[__builtin_ctz(b)] = first + k++;
-            StoreRecords<int(WORDS)>(pool.Base(), f, ids, bits);
+            // Consecutive ids on set lanes.
+            const UInt32P ids = UInt32P(first) + LaneRank(m);
+            alignas(64) uint32_t idA[SimdLanes];
+            enoki::store_unaligned(idA, ids);
+            StoreRecords<int(WORDS)>(pool.Base(), f, idA, bits);
 
             if (side)
-            {
-                alignas(64) uint32_t sv[SimdLanes];
-                enoki::store_unaligned(sv, *side);
-                uint32_t *sb = pool.SideBase();
-                for (unsigned b = bits; b; b &= b - 1u)
-                {
-                    const unsigned l = unsigned(__builtin_ctz(b));
-                    sb[ids[l]] = sv[l];
-                }
-            }
+                enoki::scatter(pool.SideBase(), *side, ids, m);
             return c;
         }
 

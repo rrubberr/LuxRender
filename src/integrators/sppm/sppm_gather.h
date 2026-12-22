@@ -154,13 +154,6 @@ namespace lux2
                 }
             }
 
-            static MaskP MaskFromBits(unsigned bits)
-            {
-                const UInt32P lane = enoki::arange<UInt32P>();
-                return enoki::neq(UInt32P(bits) & (UInt32P(1u) << lane),
-                                  UInt32P(0u));
-            }
-
             void Process(const MaskP &m, const Regs &r, uint32_t base,
                          Scratch &sc) const
             {
@@ -169,14 +162,13 @@ namespace lux2
                 const PointGrid &g = *m_c.grid;
 
                 // Padded AABB of the active lanes.
-                const float inf = std::numeric_limits<float>::infinity();
                 float lo[3], hi[3];
-                lo[0] = enoki::hmin(select(m, r.x, FloatP(inf)));
-                lo[1] = enoki::hmin(select(m, r.y, FloatP(inf)));
-                lo[2] = enoki::hmin(select(m, r.z, FloatP(inf)));
-                hi[0] = enoki::hmax(select(m, r.x, FloatP(-inf)));
-                hi[1] = enoki::hmax(select(m, r.y, FloatP(-inf)));
-                hi[2] = enoki::hmax(select(m, r.z, FloatP(-inf)));
+                lo[0] = enoki::hmin(select(m, r.x, FloatP(INF_F)));
+                lo[1] = enoki::hmin(select(m, r.y, FloatP(INF_F)));
+                lo[2] = enoki::hmin(select(m, r.z, FloatP(INF_F)));
+                hi[0] = enoki::hmax(select(m, r.x, FloatP(-INF_F)));
+                hi[1] = enoki::hmax(select(m, r.y, FloatP(-INF_F)));
+                hi[2] = enoki::hmax(select(m, r.z, FloatP(-INF_F)));
                 const float maxR =
                     std::sqrt(enoki::hmax(select(m, r.r2, FloatP(0.f))));
                 const float pad =
@@ -196,16 +188,13 @@ namespace lux2
                     cells *= long(c1[k] - c0[k] + 1);
                 }
 
-                const unsigned bits = LaneBits(m);
-                if (cells > kMaxBlockCells && __builtin_popcount(bits) > 1)
+                const uint32_t n = uint32_t(enoki::count(m));
+                if (cells > kMaxBlockCells && n > 1)
                 {
-                    // Split the set lanes in two.
-                    unsigned lowBits = 0;
-                    int take = __builtin_popcount(bits) / 2;
-                    for (unsigned b = bits; take > 0; b &= b - 1u, --take)
-                        lowBits |= 1u << __builtin_ctz(b);
-                    Process(m && MaskFromBits(lowBits), r, base, sc);
-                    Process(m && MaskFromBits(bits & ~lowBits), r, base, sc);
+                    // Split the set lanes in two by lane rank.
+                    const MaskP low = m && (LaneRank(m) < UInt32P(n / 2));
+                    Process(low, r, base, sc);
+                    Process(m && !low, r, base, sc);
                     return;
                 }
 
@@ -234,7 +223,7 @@ namespace lux2
                 const bool plane = m_c.planeTol > 0.f;
                 const FloatP tol2(m_c.planeTol * m_c.planeTol);
                 const UInt32P lane = enoki::arange<UInt32P>();
-                const uint32_t nActive = uint32_t(__builtin_popcount(bits));
+                const uint32_t nActive = n;
 
                 for (int j = 0; j < ns; ++j)
                 {
@@ -268,9 +257,7 @@ namespace lux2
 
             static float AsFloat(uint32_t w)
             {
-                float f;
-                std::memcpy(&f, &w, 4);
-                return f;
+                return enoki::reinterpret_array<float>(w);
             }
 
             static void Push(Queue &q, const MaskP &hit, const UInt32P &l,

@@ -756,11 +756,11 @@ namespace lux2
                 const uint32_t *lid = m_ps->lightIdx.data();
                 UInt32P selIdx(PACKET_WIDTH, 0u);
                 {
-                    uint32_t pathA[PACKET_WIDTH], idxA[PACKET_WIDTH], mkA[PACKET_WIDTH];
+                    uint32_t pathA[PACKET_WIDTH], idxA[PACKET_WIDTH];
                     enoki::store_unaligned(pathA, mL.path);
-                    enoki::store_unaligned(mkA, select(v1, FloatP(1.f), FloatP(0.f)));
+                    const unsigned v1Bits = LaneBits(v1);
                     for (size_t i = 0; i < PACKET_WIDTH; ++i)
-                        idxA[i] = mkA[i] > 0.f ? lid[pathA[i]] : 0u;
+                        idxA[i] = ((v1Bits >> i) & 1u) ? lid[pathA[i]] : 0u;
                     selIdx = enoki::load_unaligned<UInt32P>(idxA);
                 }
                 const LightPtr selLight =

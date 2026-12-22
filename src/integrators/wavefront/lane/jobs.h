@@ -27,6 +27,7 @@
 #include "core/camera.h"
 #include "core/color/color.h"
 #include "core/math/ray.h"
+#include "core/math/simd_transpose.h"
 #include "core/math/vecp.h"
 #include "core/pixelblocksource.h"
 #include "core/pixelsampler.h"
@@ -169,9 +170,8 @@ namespace lux2
         if (enoki::count(!alive) < k)
             return false;
 
-        alignas(64) float aliveF[PACKET_WIDTH];
-        enoki::store_unaligned(aliveF, select(alive, FloatP(1.f), FloatP(0.f)));
-        alignas(64) float fillF[PACKET_WIDTH] = {};
+        const unsigned aliveBits = LaneBits(alive);
+        unsigned fillBits = 0u;
         alignas(64) float pxs[PACKET_WIDTH] = {}, pys[PACKET_WIDTH] = {};
         alignas(64) uint32_t seeds[PACKET_WIDTH] = {}, sidxs[PACKET_WIDTH] = {};
 
@@ -181,7 +181,7 @@ namespace lux2
         uint32_t filled = 0u;
         for (size_t i = 0; i < PACKET_WIDTH; ++i)
         {
-            if (aliveF[i] > 0.f)
+            if ((aliveBits >> i) & 1u)
                 continue; // lane still live
             if (maxFill != 0u && filled >= maxFill)
                 break; // no more slots to admit
@@ -189,7 +189,7 @@ namespace lux2
             if (!jobs.Next(j))
                 break; // jobs exhausted
             ++filled;
-            fillF[i] = 1.f;
+            fillBits |= 1u << i;
             pxs[i] = float(j.px);
             pys[i] = float(j.py);
             sidxs[i] = j.s;
@@ -200,8 +200,7 @@ namespace lux2
         if (!anyFill)
             return false;
 
-        // fillF holds 1.0/0.0 floats; derive the mask from a comparison.
-        out.fill = enoki::load_unaligned<FloatP>(fillF) > FloatP(0.5f);
+        out.fill = BitsToMask(fillBits);
         out.seed = enoki::load_unaligned<UInt32P>(seeds);
         out.sampleIdx = enoki::load_unaligned<UInt32P>(sidxs);
         const FloatP pxf = enoki::load_unaligned<FloatP>(pxs);

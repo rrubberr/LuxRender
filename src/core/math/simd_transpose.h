@@ -259,6 +259,20 @@ namespace lux2
         return m.bitmask_();
     }
 
+    // Inverse of LaneBits, so lane bitset -> packet mask.
+    inline MaskP BitsToMask(unsigned bits)
+    {
+        const UInt32P lane = enoki::arange<UInt32P>();
+        return enoki::neq(UInt32P(bits) & (UInt32P(1u) << lane), UInt32P(0u));
+    }
+
+    // Exclusive rank of each lane among the set lanes of m.
+    inline UInt32P LaneRank(const MaskP &m)
+    {
+        const UInt32P ones = select(m, UInt32P(1u), UInt32P(0u));
+        return psum(ones) - ones;
+    }
+
     // Load one record per lane and transpose to field-major where f[w] holds
     // word w of every lane. recA[i] is lane i's record index; laneBits has
     // bit i set for active lanes.
