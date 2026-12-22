@@ -26,7 +26,6 @@
 #include "core/dynload.h"
 #include "core/material_util.h"
 #include "core/math/math.h"
-#include "core/orennayar_util.h"
 #include "core/register.h"
 #include "core/sampling.h"
 #include "materials/coating_util.h"
@@ -39,34 +38,28 @@ namespace lux2
     namespace
     {
         using coating::coatingAbsorption;
-        using coating::coatingFEval;
-        using coating::coatingPdfEval;
-        using coating::coatingWeight;
         using coating::Frame;
         using coating::makeFrame;
-        using coating::slick;
+        using coating::slick; // == FresnelBlend::SchlickFresnel
 
-        // Local frame unit normal (z axis) for the shared Oren-Nayar helper.
-        inline Normal3fP localN() { return Normal3fP(0.f, 0.f, 1.f); }
-
-        // Coefficient resolution (plus lordcrc clamps).
+        // Coefficient resolution (legacy Glossy::GetBSDF, lordcrc clamps).
+        // NOTE: lossy does NOT clamp roughness so r == 0 yields D == INF!
         struct Coeffs
         {
             SWCSpectrumP d, s, a; // diffuse, index modulated spec, absorption
             FloatP roughness, anisotropy, depth;
-            OrenNayarCoeffs on;
         };
 
         inline Coeffs evaluateCoeffs(const DifferentialGeometryP &dg,
-                                     const SpectrumWavelengthsP &sw, MaskP active,
+                                     const SpectrumWavelengthsP &sw,
+                                     MaskP active,
                                      const std::shared_ptr<ColorTexture> &Kd,
                                      const std::shared_ptr<ColorTexture> &Ks,
                                      const std::shared_ptr<ColorTexture> &Ka,
                                      const std::shared_ptr<FloatTexture> &index,
                                      const std::shared_ptr<FloatTexture> &depth,
                                      const std::shared_ptr<FloatTexture> &nu,
-                                     const std::shared_ptr<FloatTexture> &nv,
-                                     const std::shared_ptr<FloatTexture> &sigma)
+                                     const std::shared_ptr<FloatTexture> &nv)
         {
             Coeffs c;
             c.d = min(max(Kd->Evaluate(dg, sw, active), FloatP(0.f)),
@@ -82,40 +75,69 @@ namespace lux2
             c.a = min(max(Ka->Evaluate(dg, sw, active), FloatP(0.f)),
                       FloatP(1.f));
 
-            // glossy2 clamps roughness to [1e-6, 1] (Schlick handles small r).
-            const FloatP u =
-                clamp(nu->Evaluate(dg, sw, active), FloatP(1e-6f), FloatP(1.f));
-            const FloatP v =
-                clamp(nv->Evaluate(dg, sw, active), FloatP(1e-6f), FloatP(1.f));
+            const FloatP u = nu->Evaluate(dg, sw, active);
+            const FloatP v = nv->Evaluate(dg, sw, active);
             const FloatP u2 = sqr(u), v2 = sqr(v);
             c.roughness = u * v;
-            const FloatP an =
+            // Signed anisotropy in [-1, 1].
+            c.anisotropy =
                 select(u2 < v2, FloatP(1.f) - u2 / max(v2, EPS_DENOM),
                        v2 / max(u2, EPS_DENOM) - FloatP(1.f));
-            // Signed anisotropy in [-1, 1].
-            c.anisotropy = an;
-
             c.depth = depth->Evaluate(dg, sw, active);
-            c.on = orenNayarCoeffs(sigma->Evaluate(dg, sw, active));
             return c;
         }
 
-        // Diffuse base F (Lambertian/OrenNayar): INVPI * |a.z| * on * d.
-        inline SWCSpectrumP baseFEval(const OrenNayarCoeffs &on,
-                                      const SWCSpectrumP &d,
-                                      const Vector3fP &a, const Vector3fP &b)
+        // FresnelBlend diffuse S-cosine factor 1 - (1 - c/2)^5.
+        inline FloatP scos(const FloatP &c)
         {
-            const MaskP sameHemi = a.z() * b.z() > FloatP(0.f);
-            const FloatP t = orenNayarTerm(on, a, b, localN());
-            return select(sameHemi, INVPI * abs(a.z()) * t * d,
-                          SWCSpectrumP(0.f));
+            const FloatP t = max(FloatP(1.f) - FloatP(0.5f) * c, FloatP(0.f));
+            return FloatP(1.f) - sqr(sqr(t)) * t;
         }
 
-        // Diffuse base solid angle density: sameHemi ? |b.z| * INVPI : 0.
-        inline FloatP basePdfEval(const Vector3fP &a, const Vector3fP &b)
+        // Half vector of (a, b), normalized and flipped to z > 0.
+        inline Vector3fP blendH(const Vector3fP &a, const Vector3fP &b)
         {
-            return select(a.z() * b.z() > FloatP(0.f), abs(b.z()) * INVPI,
-                          FloatP(0.f));
+            Vector3fP h = a + b;
+            h = h * rsqrt(max(dot(h, h), EPS_DENOM));
+            return select(h.z() < FloatP(0.f), -h, h);
+        }
+
+        // FresnelBlend::F at local (a, b).
+        inline SWCSpectrumP blendFEval(const SchlickDistribution &md,
+                                       const SWCSpectrumP &Rd,
+                                       const SWCSpectrumP &Rs,
+                                       const SWCSpectrumP &aAbs,
+                                       const Vector3fP &a, const Vector3fP &b)
+        {
+            const FloatP cosi = abs(b.z()), coso = abs(a.z());
+            // Diffuse scos(i)*scos(o) * coso*28/(23*pi) * a*Rd*(1-Rs).
+            const SWCSpectrumP fd =
+                scos(cosi) * scos(coso) *
+                (coso * (FloatP(28.f) / (FloatP(23.f) * PI))) * aAbs * Rd *
+                (FloatP(1.f) - Rs);
+            // Specular D(H)*coso/(4*cosih*max(cosi,coso)) * slick(Rs, cosih).
+            const Vector3fP H = blendH(a, b);
+            const FloatP cosih = abs(dot(b, H));
+            const SWCSpectrumP fs =
+                md.D(H) * coso /
+                (FloatP(4.f) * max(cosih, EPS_DENOM) *
+                     max(max(cosi, coso), EPS_DENOM)) *
+                slick(Rs, cosih);
+            return fd + fs;
+        }
+
+        // FresnelBlend::Pdf(reference, other) same hemisphere only.
+        inline FloatP blendPdf(const SchlickDistribution &md,
+                               const Vector3fP &refL, const Vector3fP &otherL)
+        {
+            const MaskP sameHemi = refL.z() * otherL.z() > FloatP(0.f);
+            const Vector3fP H = blendH(refL, otherL);
+            const FloatP pdf =
+                FloatP(0.5f) * (abs(otherL.z()) * INVPI +
+                                md.Pdf(H) /
+                                    (FloatP(4.f) *
+                                     max(abs(dot(refL, H)), EPS_DENOM)));
+            return select(sameHemi, pdf, FloatP(0.f));
         }
     } // namespace
 
@@ -123,152 +145,68 @@ namespace lux2
                                  const Vector3fP &wo,
                                  const DifferentialGeometryP &dg,
                                  const FloatP &u0, const FloatP &u1,
-                                 const FloatP &u3, BSDFSampleP *sample,
+                                 const FloatP &, BSDFSampleP *sample,
                                  TransportMode mode, uint32_t typeMask,
                                  MaskP active) const
     {
         if (none(active))
             return;
+        // Single BxDF typed REFLECTION|GLOSSY.
+        if (!(typeMask & uint32_t(BSDFType::GlossyReflection)))
+        {
+            enoki::masked(sample->pdf, active) = FloatP(0.f);
+            enoki::masked(sample->f, active) = SWCSpectrumP(0.f);
+            return;
+        }
 
-        const Coeffs c = evaluateCoeffs(dg, sw, active, m_Kd, m_Ks, m_Ka, m_index,
-                                        m_depth, m_nu, m_nv, m_sigma);
+        const Coeffs c = evaluateCoeffs(dg, sw, active, m_Kd, m_Ks, m_Ka,
+                                        m_index, m_depth, m_nu, m_nv);
         const SchlickDistribution md(c.roughness, c.anisotropy);
         const Frame fr = makeFrame(dg);
         const Vector3fP woL = fr.toLocal(wo);
 
-        // Component weights (SchlickBSDF). A lobe excluded by typeMask has
-        // zero sampling weight and must also be dropped from the numerator.
-        const bool coatIn =
-            (typeMask & uint32_t(BSDFType::GlossyReflection)) != 0u;
-        const bool baseIn =
-            (typeMask & uint32_t(BSDFType::DiffuseReflection)) != 0u;
-        FloatP wCoating = coatingWeight(c.s, woL.z());
-        FloatP wBase = FloatP(1.f) - wCoating;
-        if (!coatIn)
-            wCoating = FloatP(0.f);
-        if (!baseIn)
-            wBase = FloatP(0.f);
-        const FloatP total = wCoating + wBase;
-        const MaskP selOk = total > FloatP(0.f);
+        // Legacy u1 *= 2; diffuse branch on the doubled value.
+        const FloatP u1d = u0 * FloatP(2.f);
+        const MaskP pickDiffuse = u1d < FloatP(1.f);
 
-        // u3 scaled by total.
-        const MaskP pickBase =
-            selOk && (((u3 * total) < wBase) || !(wCoating > FloatP(0.f)));
-
-        // Base (Lambertian/OrenNayar) cosine sample about local z.
+        // Diffuse cosine sample, flip into wo's hemisphere.
         FloatP px, py;
-        concentricSampleDisk(u0, u1, &px, &py);
-        Vector3fP wiBaseL(px, py,
-                          sqrt(max(FloatP(1.f) - px * px - py * py,
-                                   FloatP(0.f))));
-        enoki::masked(wiBaseL, woL.z() < FloatP(0.f)) =
-            Vector3fP(wiBaseL.x(), wiBaseL.y(), -wiBaseL.z());
-        const MaskP sameHemiBase = woL.z() * wiBaseL.z() > FloatP(0.f);
+        concentricSampleDisk(u1d, u1, &px, &py);
+        Vector3fP wiD(px, py, sqrt(max(FloatP(1.f) - px * px - py * py,
+                                       FloatP(0.f))));
+        enoki::masked(wiD, woL.z() < FloatP(0.f)) =
+            Vector3fP(wiD.x(), wiD.y(), -wiD.z());
 
-        // Matte style diffuse (Radiance: on*d; Importance folds
-        // |cosO/cosI| then the ng Jacobian).
-        const FloatP onB = orenNayarTerm(c.on, woL, wiBaseL, localN());
-        SWCSpectrumP baseSampled = onB * c.d;
-        if (mode == TransportMode::Importance)
-            baseSampled =
-                baseSampled * abs(woL.z() / max(abs(wiBaseL.z()), EPS_DENOM));
-        const FloatP basePdf = abs(wiBaseL.z()) * INVPI;
+        // Specular sample H, reflect.
+        const FloatP u1m = clamp(u1d - FloatP(1.f), FloatP(0.f), FloatP(1.f));
+        Vector3fP whL;
+        FloatP dummy, specPdfH;
+        md.SampleH(u1m, u1, &whL, &dummy, &specPdfH);
+        const Vector3fP wiS = whL * (FloatP(2.f) * dot(woL, whL)) - woL;
 
-        // Coating (Schlick microfacet) sample.
-        Vector3fP whL, dummy;
-        FloatP dSpec, specPdf;
-        md.SampleH(u0, u1, &whL, &dSpec, &specPdf);
-        const FloatP cosWH = dot(woL, whL);
-        const Vector3fP wiCoatL = whL * (FloatP(2.f) * cosWH) - woL;
-        const FloatP coatPdf = specPdf / (FloatP(4.f) * cosWH);
-        const FloatP cosO = abs(woL.z()), cosI = abs(wiCoatL.z());
-        const FloatP Gc = md.G(woL, wiCoatL, whL);
-        // Radiance (reverse) divides by |wo.z|, Importance by |wi.z|.
-        const FloatP denom =
-            mode == TransportMode::Radiance ? cosO : cosI;
-        const FloatP other = mode == TransportMode::Radiance ? cosI : cosO;
-        const FloatP mb =
-            m_multibounce
-                ? other * clamp((FloatP(1.f) - Gc) / max(FloatP(4.f) * denom * other, EPS_DENOM), FloatP(0.f), FloatP(1.f)) /
-                      max(coatPdf, EPS_DENOM)
-                : FloatP(0.f);
-        SWCSpectrumP coatSampled = slick(c.s, cosWH) *
-                                   (dSpec / max(coatPdf, EPS_DENOM) * Gc /
-                                        max(FloatP(4.f) * denom, EPS_DENOM) +
-                                    mb);
+        const Vector3fP wiL = select(pickDiffuse, wiD, wiS);
+        const Vector3fP H = blendH(woL, wiL);
+        // Combined 50/50 density.
+        const FloatP pdf =
+            FloatP(0.5f) * (abs(wiL.z()) * INVPI +
+                            md.Pdf(H) /
+                                (FloatP(4.f) *
+                                 max(abs(dot(woL, H)), EPS_DENOM)));
 
-        // Sampled direction and per-lobe terms after the pick.
-        const Vector3fP wiL = select(pickBase, wiBaseL, wiCoatL);
-        const Vector3fP wi = fr.toWorld(wiL);
-
-        // The unpicked lobe is evaluated so it must carry the
-        // |cos| of the *sampled* direction in Radiance mode.
+        // Legacy F(*wi, wo) in Radiance, F(wo, *wi) in Importance.
         const bool rad = mode == TransportMode::Radiance;
         const Vector3fP eA = rad ? wiL : woL;
         const Vector3fP eB = rad ? woL : wiL;
-
-        SWCSpectrumP coatingF =
-            select(pickBase, coatingFEval(md, c.s, m_multibounce, eA, eB),
-                   coatSampled * coatPdf);
-        SWCSpectrumP baseF =
-            select(pickBase, baseSampled * basePdf,
-                   baseFEval(c.on, c.d, eA, eB));
-        FloatP coatingPdf =
-            select(pickBase, coatingPdfEval(md, woL, wiL), coatPdf);
-        FloatP basePdfMix =
-            select(pickBase, basePdf, basePdfEval(woL, wiL));
-
-        // Absorption through the coating.
         const SWCSpectrumP aAbs =
-            coatingAbsorption(c.a, c.depth, abs(wiL.z()), cosO);
+            coatingAbsorption(c.a, c.depth, abs(eB.z()), abs(eA.z()));
+        SWCSpectrumP f =
+            blendFEval(md, c.d, c.s, aAbs, eA, eB) / max(pdf, EPS_DENOM);
 
-        // ng side test (world). st > 0 reflection, st < 0 transmission,
-        // st == 0 rejects.
+        // SingleBSDF.
+        const Vector3fP wi = fr.toWorld(wiL);
         const FloatP st = sideTest(wo, wi, dg);
-        const MaskP frontView = dot(wo, dg.ng) > FloatP(0.f);
-
-        // A lobe excluded by typeMask must not appear in the numerator f
-        // either (its sampling weight is already zero).
-        if (!coatIn)
-            coatingF = SWCSpectrumP(0.f);
-        if (!baseIn)
-            baseF = SWCSpectrumP(0.f);
-
-        // Reflection blend (front view): coating + filtered base; back view:
-        // base only. Transmission: filtered base only (BRDF base -> 0).
-        Vector3fP hR = woL + wiL;
-        hR = hR * rsqrt(max(dot(hR, hR), EPS_DENOM));
-        const SWCSpectrumP Sr = slick(c.s, abs(dot(wiL, hR)));
-        const SWCSpectrumP fRefl =
-            select(frontView, coatingF + aAbs * (FloatP(1.f) - Sr) * baseF,
-                   baseF);
-
-        Vector3fP hT(woL.x() + wiL.x(), woL.y() + wiL.y(), woL.z() - wiL.z());
-        hT = hT * rsqrt(max(dot(hT, hT), EPS_DENOM));
-        const SWCSpectrumP St = slick(c.s, abs(dot(woL, hT)));
-        const SWCSpectrumP fTrans =
-            aAbs * sqrt(max(FloatP(1.f) - St, FloatP(0.f))) * baseF;
-
-        SWCSpectrumP f = select(st > FloatP(0.f), fRefl,
-                                select(st < FloatP(0.f), fTrans,
-                                       SWCSpectrumP(0.f)));
-
-        // ng Jacobian for the Importance (photon) path.
         f = f * modeJacobian(mode, st);
-
-        // Mixture density renormalised by the included lobe weight so a
-        // typeMask that drops one lobe yields the sampling pdf.
-        const FloatP pdf =
-            (coatingPdf * wCoating + basePdfMix * wBase) / max(total, EPS_DENOM);
-        f = f / max(pdf, EPS_DENOM);
-
-        // Chosen branch must succeed and st != 0.
-        const MaskP baseOk = sameHemiBase && (st > FloatP(0.f));
-        const MaskP coatOk = (woL.z() > FloatP(0.f)) &&
-                             (wiCoatL.z() > FloatP(0.f)) && (coatPdf > FloatP(0.f));
-        const MaskP branchOk = select(pickBase, baseOk, coatOk);
-        const MaskP ok = active && selOk && branchOk && neq(st, FloatP(0.f)) &&
-                         (pdf > FloatP(0.f));
+        const MaskP ok = active && (pdf > FloatP(0.f)) && (st > FloatP(0.f));
         f = select(ok, f, SWCSpectrumP(0.f));
         f = applyEnergyCap(f, m_energyCap);
 
@@ -277,102 +215,60 @@ namespace lux2
         enoki::masked(sample->pdf, active) = select(ok, pdf, FloatP(0.f));
         enoki::masked(sample->eta, active) = FloatP(1.f);
         enoki::masked(sample->sampledType, active) =
-            select(pickBase, UInt32P(uint32_t(BSDFType::DiffuseReflection)),
-                   UInt32P(uint32_t(BSDFType::GlossyReflection)));
+            UInt32P(uint32_t(BSDFType::GlossyReflection));
         enoki::masked(sample->specular, active) = MaskP(false);
     }
 
     FloatP GlossyMaterial::Pdf(const SpectrumWavelengthsP &sw,
                                const Vector3fP &wi, const Vector3fP &wo,
-                               const DifferentialGeometryP &dg, uint32_t,
-                               TransportMode, MaskP active) const
+                               const DifferentialGeometryP &dg,
+                               uint32_t typeMask, TransportMode,
+                               MaskP active) const
     {
-        // Mixture density wBase * diffuse + wCoating * Schlick (SchlickBSDF::Pdf).
-        const Coeffs c = evaluateCoeffs(dg, sw, active, m_Kd, m_Ks, m_Ka, m_index,
-                                        m_depth, m_nu, m_nv, m_sigma);
+        if (!(typeMask & uint32_t(BSDFType::GlossyReflection)))
+            return FloatP(0.f);
+        const Coeffs c = evaluateCoeffs(dg, sw, active, m_Kd, m_Ks, m_Ka,
+                                        m_index, m_depth, m_nu, m_nv);
         const SchlickDistribution md(c.roughness, c.anisotropy);
         const Frame fr = makeFrame(dg);
-        const Vector3fP woL = fr.toLocal(wo), wiL = fr.toLocal(wi);
-
-        const FloatP wCoating = coatingWeight(c.s, woL.z());
-        const FloatP wBase = FloatP(1.f) - wCoating;
-        return wBase * basePdfEval(woL, wiL) +
-               wCoating * coatingPdfEval(md, woL, wiL);
+        return blendPdf(md, fr.toLocal(wo), fr.toLocal(wi));
     }
 
     void GlossyMaterial::Eval(const SpectrumWavelengthsP &sw,
                               const Vector3fP &wi, const Vector3fP &wo,
-                              const DifferentialGeometryP &dg, TransportMode mode,
-                              BSDFEvalP *out,
+                              const DifferentialGeometryP &dg,
+                              TransportMode mode, BSDFEvalP *out,
                               uint32_t typeMask, MaskP active) const
     {
         if (none(active))
             return;
-        // Lobe gating for the photon gather.
-        const bool coatIn =
-            (typeMask & uint32_t(BSDFType::GlossyReflection)) != 0u;
-        const bool baseIn =
-            (typeMask & uint32_t(BSDFType::DiffuseReflection)) != 0u;
+        enoki::masked(out->f, active) = SWCSpectrumP(0.f);
+        enoki::masked(out->pdf, active) = FloatP(0.f);
+        enoki::masked(out->pdfRev, active) = FloatP(0.f);
+        if (!(typeMask & uint32_t(BSDFType::GlossyReflection)))
+            return;
 
-        // Legacy NEE calls SchlickBSDF::F(sw, woW=light, wiW=eye, reverse=true).
-        // Mapping: legacy wo <-> lux2 wi (light), legacy wi <-> lux2 wo (eye).
-        const Coeffs c = evaluateCoeffs(dg, sw, active, m_Kd, m_Ks, m_Ka, m_index,
-                                        m_depth, m_nu, m_nv, m_sigma);
+        const Coeffs c = evaluateCoeffs(dg, sw, active, m_Kd, m_Ks, m_Ka,
+                                        m_index, m_depth, m_nu, m_nv);
         const SchlickDistribution md(c.roughness, c.anisotropy);
         const Frame fr = makeFrame(dg);
+        // Legacy (sw, woW=light, wiW=eye, reverse=true).
         const Vector3fP lightL = fr.toLocal(wi), eyeL = fr.toLocal(wo);
-
         const SWCSpectrumP aAbs =
             coatingAbsorption(c.a, c.depth, abs(eyeL.z()), abs(lightL.z()));
 
         const FloatP st = sideTest(wi, wo, dg); // dot(eye,ng)/dot(light,ng)
-        // Front/back decision uses the geometric normal on the reference
-        // direction (the light).
-        const MaskP frontLight = dot(wi, dg.ng) > FloatP(0.f);
-
-        // Reflection coating + filtered base (front-lit), base only otherwise.
-        SWCSpectrumP coatingF = coatingFEval(md, c.s, m_multibounce, lightL, eyeL);
-        if (mode == TransportMode::Importance)
-            coatingF = coatingF * abs(st);
-        if (!coatIn)
-            coatingF = SWCSpectrumP(0.f);
-        SWCSpectrumP baseF = baseFEval(c.on, c.d, lightL, eyeL) *
-                             modeJacobian(mode, st);
-        if (!baseIn)
-            baseF = SWCSpectrumP(0.f);
-        Vector3fP hR = lightL + eyeL;
-        hR = hR * rsqrt(max(dot(hR, hR), EPS_DENOM));
-        const SWCSpectrumP Sr = slick(c.s, abs(dot(eyeL, hR)));
-        const SWCSpectrumP fRefl =
-            select(frontLight, coatingF + aAbs * (FloatP(1.f) - Sr) * baseF,
-                   baseF);
-
-        // Transmission filtered base only; the BRDF base F is zero here.
-        Vector3fP hT(lightL.x() + eyeL.x(), lightL.y() + eyeL.y(),
-                     lightL.z() - eyeL.z());
-        hT = hT * rsqrt(max(dot(hT, hT), EPS_DENOM));
-        const SWCSpectrumP St = slick(c.s, abs(dot(lightL, hT)));
-        const SWCSpectrumP fTrans =
-            aAbs * sqrt(max(FloatP(1.f) - St, FloatP(0.f))) * baseF;
-
-        SWCSpectrumP f = select(st > FloatP(0.f), fRefl,
-                                select(st < FloatP(0.f), fTrans,
-                                       SWCSpectrumP(0.f)));
-        // Relative mode is SampleF-only; Eval keeps absolute-only.
+        SWCSpectrumP f = blendFEval(md, c.d, c.s, aAbs, lightL, eyeL);
+        f = f * modeJacobian(mode, st);
+        // BRDF wrong-side (st <= 0) evaluates to zero.
+        f = select(st > FloatP(0.f), f, SWCSpectrumP(0.f));
         f = applyEnergyCap(f, m_energyCap, MaskP(true), false);
-        enoki::masked(out->f, active) = f;
 
+        enoki::masked(out->f, active) = f;
         // Mixture solid angle densities for MIS (forward pdf(wi|wo), reverse
-        // pdf(wo|wi)); weights taken from the reference direction each way.
-        const FloatP wCoatEye = coatingWeight(c.s, eyeL.z());
-        const FloatP wCoatLight = coatingWeight(c.s, lightL.z());
-        const FloatP fwd = (FloatP(1.f) - wCoatEye) * basePdfEval(eyeL, lightL) +
-                           wCoatEye * coatingPdfEval(md, eyeL, lightL);
-        const FloatP rev =
-            (FloatP(1.f) - wCoatLight) * basePdfEval(lightL, eyeL) +
-            wCoatLight * coatingPdfEval(md, lightL, eyeL);
-        enoki::masked(out->pdf, active) = fwd;
-        enoki::masked(out->pdfRev, active) = rev;
+        // pdf(wo|wi)).
+        enoki::masked(out->pdf, active) = blendPdf(md, eyeL, lightL);
+        enoki::masked(out->pdfRev, active) = blendPdf(md, lightL, eyeL);
     }
 
     std::shared_ptr<Material> GlossyMaterial::CreateMaterial(
@@ -385,8 +281,6 @@ namespace lux2
         auto depth = getFloatTex(ctx, "d", 0.f);
         auto nu = getFloatTex(ctx, "uroughness", 0.1f);
         auto nv = getFloatTex(ctx, "vroughness", 0.1f);
-        auto sigma = getFloatTex(ctx, "sigma", 0.f);
-        const bool mb = ctx.Params().FindOneBool("multibounce", false);
         auto bumpMap = getBumpTex(ctx);
         // Biased per bounce throughput cap (0 = off). Optional firefly guard.
         const float energyCap =
@@ -394,13 +288,13 @@ namespace lux2
 
         return std::make_shared<GlossyMaterial>(
             std::move(Kd), std::move(Ks), std::move(Ka), std::move(index),
-            std::move(depth), std::move(nu), std::move(nv), std::move(sigma),
-            mb, std::move(bumpMap), energyCap);
+            std::move(depth), std::move(nu), std::move(nv),
+            std::move(bumpMap), energyCap);
     }
 
-    // Aliased to the legacy lossy names "glossy_lossy" and "substrate".
-    LUX2_REGISTER_MATERIAL(GlossyMaterial, "glossy");
+    // Legacy names "glossy_lossy" "substrate" and "plastic".
     LUX2_REGISTER_MATERIAL(GlossyMaterial, "glossy_lossy");
     LUX2_REGISTER_MATERIAL(GlossyMaterial, "substrate");
+    LUX2_REGISTER_MATERIAL(GlossyMaterial, "plastic");
 
 } // namespace lux2

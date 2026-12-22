@@ -35,8 +35,8 @@ namespace lux2
 
     class PluginContext;
 
-    // A Schlick microfacet coating with a FresnelSlick reflectance layered
-    // over a Lambertian / Oren-Nayar diffuse base, with optional absorption.
+    // Legacy "glossy_lossy" ("substrate", "plastic") is an S-cosine
+    // filtered diffuse blended with an unshadowed Schlick microfacet.
 
     class GlossyMaterial : public Material, public BSDF
     {
@@ -48,20 +48,19 @@ namespace lux2
                        std::shared_ptr<FloatTexture> depth,
                        std::shared_ptr<FloatTexture> nu,
                        std::shared_ptr<FloatTexture> nv,
-                       std::shared_ptr<FloatTexture> sigma, bool multibounce,
-                       std::shared_ptr<FloatTexture> bumpMap = nullptr, float energyCap = 0.f)
+                       std::shared_ptr<FloatTexture> bumpMap = nullptr,
+                       float energyCap = 0.f)
             : m_Kd(std::move(Kd)), m_Ks(std::move(Ks)), m_Ka(std::move(Ka)),
               m_index(std::move(index)), m_depth(std::move(depth)),
               m_nu(std::move(nu)), m_nv(std::move(nv)),
-              m_sigma(std::move(sigma)), m_multibounce(multibounce),
               m_bumpMap(std::move(bumpMap)), m_energyCap(energyCap)
         {
         }
 
         uint32_t flags() const override
         {
-            return uint32_t(BSDFType::DiffuseReflection) |
-                   uint32_t(BSDFType::GlossyReflection) |
+            // Legacy BxDF type BSDF_REFLECTION | BSDF_GLOSSY.
+            return uint32_t(BSDFType::GlossyReflection) |
                    uint32_t(BSDFType::FrontSide) |
                    uint32_t(BSDFType::BackSide);
         }
@@ -77,13 +76,12 @@ namespace lux2
                      TransportMode mode, uint32_t typeMask,
                      MaskP active) const override;
 
-        // Mixture solid angle density: wBase * diffuse + wCoating * Schlick.
+        // 50/50 mixture density |wi.z|/pi + D(H)/(4|wo.H|), same hemisphere.
         FloatP Pdf(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
                    const Vector3fP &wo, const DifferentialGeometryP &dg,
-                   uint32_t, TransportMode, MaskP active) const override;
+                   uint32_t typeMask, TransportMode, MaskP active) const override;
 
-        // Legacy SchlickBSDF::F is non-empty (coating + filtered base), so
-        // glossy contributes to NEE. f carries |cos(light)|.
+        // Legacy FresnelBlend::F is non-empty => NEE contributes.
         void Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
                   const Vector3fP &wo, const DifferentialGeometryP &dg,
                   TransportMode mode, BSDFEvalP *out,
@@ -93,7 +91,6 @@ namespace lux2
         {
             applyBump(m_bumpMap.get(), dg, active);
         }
-
 
         static std::shared_ptr<Material> CreateMaterial(const PluginContext &ctx);
 
@@ -105,8 +102,6 @@ namespace lux2
         std::shared_ptr<FloatTexture> m_depth;
         std::shared_ptr<FloatTexture> m_nu;
         std::shared_ptr<FloatTexture> m_nv;
-        std::shared_ptr<FloatTexture> m_sigma;
-        bool m_multibounce;
         std::shared_ptr<FloatTexture> m_bumpMap;
         // Biased cap on throughput f (0 = off).
         float m_energyCap;
