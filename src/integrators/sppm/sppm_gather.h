@@ -19,18 +19,7 @@
  *   This project is based on PBRT; see <http://www.pbrt.org>              *
  ***************************************************************************/
 
-// Hitpoint photon gather:
-//    - For a block of up to SimdLanes consecutive Morton slots, lanes are
-//      hitpoints. The kernel walks the photon-grid cells that the block's padded
-//      AABB overlaps and tests it against all lanes at once,
-//    - Lanes that pass the distance test are queued as (lane, photon) pairs.
-//      When a full packet of pairs is queued it is evaluated
-// Policy requirements:
-//      static constexpr uint32_t kWords;     // words of the fat record
-//      FloatP cieX, cieY, cieZ;              // spectrum -> XYZ weights
-//      void Eval(const SimdVec hf[kWords],   // hitpoint fields, by pair lane
-//             const SimdVec pf[8],        // photon vertex (p wi phi pad)
-//             const MaskP &ok, MaskP &good, FloatP &s) const;
+// Hitpoint photon gather.
 
 #ifndef LUX2_INTEGRATORS_SPPM_GATHER_H
 #define LUX2_INTEGRATORS_SPPM_GATHER_H
@@ -98,6 +87,9 @@ namespace lux2
                 Queue q;
                 float ax[SimdLanes], ay[SimdLanes], az[SimdLanes];
                 uint32_t ac[SimdLanes];
+                // Field major hitpoints of the current block.
+                alignas(64) SimdVec hf[Policy::kWords];
+                bool hfReady = false;
             };
 
             struct Regs
@@ -132,6 +124,7 @@ namespace lux2
                     sc.ac[l] = 0u;
                 }
                 sc.q.n = 0;
+                sc.hfReady = false;
 
                 Process(ok && r.r2 > FloatP(0.f), r, base, sc);
                 while (sc.q.n)
@@ -270,6 +263,20 @@ namespace lux2
                 q.n += uint32_t(c);
             }
 
+            // Field major copy of the whole block in slot order.
+            void TransposeBlock(uint32_t base, Scratch &sc) const
+            {
+                alignas(64) uint32_t all[SimdLanes];
+                for (unsigned i = 0; i < unsigned(SimdLanes); ++i)
+                    all[i] = i;
+                const unsigned bits = LaneBits(
+                    (UInt32P(base) + enoki::arange<UInt32P>()) <
+                    UInt32P(m_c.hits->Size()));
+                LoadRecords<int(Policy::kWords)>(sc.hf, m_c.hits->Fat(), all,
+                                                 bits);
+                sc.hfReady = true;
+            }
+
             // Evaluate the first k queued pairs (k <= W) and fold them into
             // the accumulator.
             void Drain(uint32_t k, uint32_t base, Scratch &sc) const
@@ -279,13 +286,16 @@ namespace lux2
                 const MaskP a = lane < UInt32P(k);
                 const UInt32P pl = enoki::load_unaligned<UInt32P>(q.lane);
                 const UInt32P pr = enoki::load_unaligned<UInt32P>(q.rec);
-                const UInt32P pslot = UInt32P(base) + pl;
 
+                if (!sc.hfReady)
+                    TransposeBlock(base, sc);
+
+                // Pair lane j takes block slot pl[j] of each hitpoint word.
                 alignas(64) SimdVec hf[Policy::kWords];
+                for (int w = 0; w < int(Policy::kWords); ++w)
+                    hf[w] = PermuteLanes(sc.hf[w], pl.m);
+
                 alignas(64) SimdVec pf[PointGrid::kWords];
-                LoadRecords<int(Policy::kWords)>(
-                    hf, m_c.hits->Fat(), reinterpret_cast<const uint32_t *>(&pslot),
-                    LaneBits(a));
                 LoadRecords<int(PointGrid::kWords)>(
                     pf, m_c.grid->Payload(), reinterpret_cast<const uint32_t *>(&pr),
                     LaneBits(a));

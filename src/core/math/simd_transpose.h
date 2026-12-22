@@ -416,6 +416,19 @@ namespace lux2
         }
     }
 
+    // out[j] = v[idx & (SimdLanes - 1)].
+#if defined(__AVX512F__)
+    inline SimdVec PermuteLanes(SimdVec v, __m512i idx)
+    {
+        return _mm512_permutexvar_ps(idx, v);
+    }
+#elif defined(__AVX2__)
+    inline SimdVec PermuteLanes(SimdVec v, __m256i idx)
+    {
+        return _mm256_permutevar8x32_ps(v, idx);
+    }
+#endif
+
     // Reinterpret between float and integer vector bit patterns.
 #if defined(__AVX512F__)
     inline __m512i RecBits(SimdVec v)
