@@ -681,6 +681,12 @@ namespace lux2
         return m_scene ? m_scene->GetFilm().GetAlphaBuffer() : nullptr;
     }
 
+    float *Context2::ZBuffer()
+    {
+        lux2::Film *film = GetActiveFilm();
+        return film ? film->GetZBuffer() : nullptr;
+    }
+
     // ---------------------------------------------------------------------------
     // Volumes
     // ---------------------------------------------------------------------------

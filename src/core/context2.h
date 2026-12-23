@@ -143,6 +143,7 @@ namespace lux2
         unsigned char *Framebuffer();
         float *FloatFramebuffer();
         float *AlphaBuffer();
+        float *ZBuffer();
 
         // Options block statements.
         void Renderer(const std::string &name, const ParamSet &params);

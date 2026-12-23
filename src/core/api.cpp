@@ -141,7 +141,11 @@ static LuxErrorHandler g_errorHandler = nullptr;
 
 void luxErrorFilter(int severity) { LuxLogFilter() = severity; }
 int luxGetErrorFilter() { return LuxLogFilter(); }
-void luxErrorHandler(LuxErrorHandler handler) { g_errorHandler = handler; }
+void luxErrorHandler(LuxErrorHandler handler)
+{
+    g_errorHandler = handler;
+    LuxLogHook() = handler;
+}
 void luxErrorAbort(int, int, const char *) {}
 void luxErrorIgnore(int, int, const char *) {}
 void luxErrorPrint(int, int, const char *) {}
@@ -560,6 +564,23 @@ extern "C" void luxUpdateFramebuffer() { Context2::GetActive()->UpdateFramebuffe
 extern "C" unsigned char *luxFramebuffer() { return Context2::GetActive()->Framebuffer(); }
 extern "C" float *luxFloatFramebuffer() { return Context2::GetActive()->FloatFramebuffer(); }
 extern "C" float *luxAlphaBuffer() { return Context2::GetActive()->AlphaBuffer(); }
+extern "C" float *luxZBuffer()
+{
+    Context2 *c = Context2::GetActive();
+    return c ? c->ZBuffer() : nullptr;
+}
+extern "C" int luxFilmWidth()
+{
+    Context2 *c = Context2::GetActive();
+    Film *film = c ? c->GetActiveFilm() : nullptr;
+    return film ? film->XRes() : 0;
+}
+extern "C" int luxFilmHeight()
+{
+    Context2 *c = Context2::GetActive();
+    Film *film = c ? c->GetActiveFilm() : nullptr;
+    return film ? film->YRes() : 0;
+}
 
 // ---------------------------------------------------------------------------
 // User sampling

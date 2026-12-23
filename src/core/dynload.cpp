@@ -139,38 +139,4 @@ namespace lux2
         return *m;
     }
 
-    std::vector<std::string> DynamicLoader::GetRegisteredPlugins()
-    {
-        std::vector<std::string> out;
-        auto add = [&out](const char *kind,
-                          const std::vector<std::string> &names)
-        {
-            for (const std::string &n : names)
-                out.push_back(std::string(kind) + ":" + n);
-        };
-        auto keys = [](auto &m)
-        {
-            std::vector<std::string> v;
-            for (const auto &kv : m)
-                v.push_back(kv.first);
-            return v;
-        };
-        add("Shape", keys(registeredShapes()));
-        add("Material", keys(registeredMaterials()));
-        add("Medium", keys(registeredMediums()));
-        add("Light", keys(registeredLights()));
-        add("FloatTexture", keys(registeredFloatTextures()));
-        add("ColorTexture", keys(registeredColorTextures()));
-        add("FresnelTexture", keys(registeredFresnelTextures()));
-        add("Camera", keys(registeredCameras()));
-        add("Sampler", keys(registeredSamplers()));
-        add("PixelSampler", keys(registeredPixelSamplers()));
-        add("Filter", keys(registeredFilters()));
-        add("Film", keys(registeredFilms()));
-        add("SurfaceIntegrator", keys(registeredSurfaceIntegrators()));
-        add("VolumeIntegrator", keys(registeredVolumeIntegrators()));
-        add("Renderer", keys(registeredRenderers()));
-        return out;
-    }
-
 } // namespace lux2

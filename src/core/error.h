@@ -59,6 +59,15 @@ namespace lux2
         return lastError;
     }
 
+    // Optional sink invoked for every log record that passes the filter.
+    // Used by the Python bindings to route log records to a Python handler.
+    using LuxLogCallback = void (*)(int code, int severity, const char *msg);
+    inline LuxLogCallback &LuxLogHook()
+    {
+        static LuxLogCallback hook = nullptr;
+        return hook;
+    }
+
     class LogStream
     {
     public:
@@ -75,6 +84,8 @@ namespace lux2
                                                                                       : "INFO";
                 std::cerr << "[lux2 " << tag << "] " << m_os.str() << std::endl;
             }
+            if (LuxLogHook() && m_severity <= LuxLogFilter())
+                LuxLogHook()(m_code, m_severity, m_os.str().c_str());
         }
         std::ostringstream &stream() { return m_os; }
 

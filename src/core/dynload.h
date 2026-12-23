@@ -129,9 +129,6 @@ namespace lux2
         LUX2_REGISTER_PLUGIN(Renderer)
 
 #undef LUX2_REGISTER_PLUGIN
-
-        // Human readable list of every registered plugin.
-        static std::vector<std::string> GetRegisteredPlugins();
     };
 
 } // namespace lux2

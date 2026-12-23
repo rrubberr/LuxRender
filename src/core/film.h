@@ -150,6 +150,9 @@ namespace lux2
         virtual float *GetFloatFrameBuffer() { return nullptr; }
         virtual float *GetAlphaBuffer() { return nullptr; }
 
+        // TODO: Depth buffer (xres*yres floats). Not yet accumulated!
+        virtual float *GetZBuffer() { return nullptr; }
+
         // Parameter access.
         virtual void SetParameterValue(luxComponentParameters param,
                                        double value, unsigned int index)
