@@ -28,6 +28,7 @@
 #include "textures/cauchytexture.h"
 #include "textures/sellmeiertexture.h"
 #include "textures/tabulatedfresnel.h"
+#include "textures/frequencytexture.h"
 
 #include <cmath>
 #include <iostream>
@@ -197,8 +198,8 @@ void CheckFresnelColor() {
 // 6. cauchy: dispersive dielectric eta(w) = a + cb*1e6/w^2, k == 0.
 // -----------------------------------------------------------------------
 void CheckCauchy() {
-    // a = 1.5, cauchyb = 1e-8 -> cb*1e6 = 0.01; at w=500nm eta = 1.5 + .01/250000.
-    const float a = 1.5f, b = 1e-8f;
+    // cauchyb is in um^2: cb*1e6 = 0.01; at w=500nm eta = 1.5 + .01/250000.
+    const float a = 1.5f, b = 0.01f;
     CauchyTexture tex(a, b);
     Check(tex.IsConstant(), "cauchy IsConstant() == true");
 
@@ -228,9 +229,8 @@ void CheckCauchy() {
 void CheckSellmeier() {
     // BK7 Sellmeier coefficients (C given in um^2, scaled to nm^2 internally).
     const float A = 1.f;
-    const float B[3] = {0.6961663f, 0.4079426f, 0.8974794f};
-    const float C[3] = {0.0684043f * 0.0684043f, 0.1162414f * 0.1162414f,
-                        9.896161f * 9.896161f};
+    const float B[3] = {1.03961212f, 0.231792344f, 1.01046945f};
+    const float C[3] = {0.00600069867f, 0.0200179144f, 103.560653f};
     SellmeierTexture tex(A, B, C, 3);
     Check(tex.IsConstant(), "sellmeier IsConstant() == true");
 
@@ -287,7 +287,79 @@ void CheckTabulatedFresnel() {
     Check(Close(fm.eta[0], 1.75f, 5e-3f),
           "tabulatedfresnel n interpolates linearly at the midpoint");
 }
+// -----------------------------------------------------------------------
+// 9. frequency: sine SPD over [380,720], (sin(w*freq+phase)+1)*0.5*refl,
+//    clamped >= 0, sampled by lerp on a 2048-sample grid.
+// -----------------------------------------------------------------------
+namespace {
+float FreqRef(float w, float freq, float phase, float refl) {
+    const float lo = 380.f, hi = 720.f;
+    const int n = 2048;
+    if (w < lo || w > hi)
+        return 0.f; // legacy Sample returns 0 outside [lambdaMin, lambdaMax]
+    const float delta = (hi - lo) / float(n - 1);
+    const float x = (w - lo) / delta;
+    const int b0 = static_cast<int>(x);
+    const int b1 = (b0 + 1 < n) ? b0 + 1 : n - 1;
+    auto curve = [&](int i) {
+        const float wi = lo + delta * float(i);
+        return std::max(0.f, (std::sin(wi * freq + phase) + 1.0f) * 0.5f * refl);
+    };
+    const float dx = x - float(b0);
+    return curve(b0) + dx * (curve(b1) - curve(b0));
+}
+} // namespace
 
+void CheckFrequency() {
+    const float freq = .03f, phase = .5f, refl = 1.f;
+    FrequencyTexture tex(freq, phase, refl);
+    Check(tex.IsConstant(), "frequency IsConstant() == true");
+
+    // In-range wavelengths match the scalar lerp reference.
+    std::vector<float> wls(PACKET_WIDTH);
+    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        wls[i] = 380.f + float(i) * (340.f / float(PACKET_WIDTH - 1));
+    DifferentialGeometryP dg = MakeDG();
+    SpectrumWavelengthsP sw;
+    FloatP wl; // one wavelength per lane
+    bool fillOk = true;
+    for (size_t i = 0; i < PACKET_WIDTH; ++i) {
+        wl[i] = wls[i];
+        if (!(wls[i] >= 380.f && wls[i] <= 720.f)) fillOk = false;
+    }
+    sw.FromWavelength(wl);
+    SWCSpectrumP out = tex.Evaluate(dg, sw, MaskP(true));
+    bool ok = fillOk;
+    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        if (!Close(out[i], FreqRef(wls[i], freq, phase, refl), 2e-3f))
+            ok = false;
+    Check(ok, "frequency SPD matches scalar sine-grid reference in range");
+
+    // Out-of-range wavelengths sample to 0 (legacy lambdaMin/Max cutoff).
+    SpectrumWavelengthsP swOut;
+    FloatP wlOut;
+    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        wlOut[i] = (i % 2 == 0) ? 300.f : 800.f;
+    swOut.FromWavelength(wlOut);
+    SWCSpectrumP outOfRange = tex.Evaluate(dg, swOut, MaskP(true));
+    bool zeroOk = true;
+    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        if (!Close(outOfRange[i], 0.f)) zeroOk = false;
+    Check(zeroOk, "frequency samples to 0 outside [380,720]");
+
+    // Negative energy clamps the curve to >= 0 (legacy SPD::Clamp).
+    FrequencyTexture neg(freq, phase, -1.f);
+    SpectrumWavelengthsP swNeg;
+    FloatP wlNeg;
+    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        wlNeg[i] = wls[i];
+    swNeg.FromWavelength(wlNeg);
+    SWCSpectrumP negOut = neg.Evaluate(dg, swNeg, MaskP(true));
+    bool clampOk = true;
+    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        if (!(negOut[i] >= 0.f)) clampOk = false;
+    Check(clampOk, "frequency clamps negative-energy samples to >= 0");
+}
 } // namespace
 
 int main() {
@@ -302,6 +374,7 @@ int main() {
     CheckCauchy();
     CheckSellmeier();
     CheckTabulatedFresnel();
+    CheckFrequency();
 
     if (g_failures == 0) {
         std::cout << "lux2texturecheck: ALL CHECKS PASSED\n";

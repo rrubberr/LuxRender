@@ -49,8 +49,8 @@ if(INTEL_CC AND INTEL_CXX)
     set(CMAKE_C_COMPILER ${INTEL_CC})
     set(CMAKE_CXX_COMPILER ${INTEL_CXX})
 
-    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -fPIE")
-    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fPIE")
+    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -fPIE -mbranches-within-32B-boundaries")
+    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fPIE -mbranches-within-32B-boundaries")
 
     # Bake linker fixes into the LLD call rule.
     set(CMAKE_C_USING_LINKER_LLD "-fuse-ld=lld -pie -Wl,--ignore-data-address-equality")
@@ -64,8 +64,8 @@ elseif(CLANG_CC AND CLANG_CXX AND LLD_LINKER)
     set(CMAKE_C_COMPILER ${CLANG_CC})
     set(CMAKE_CXX_COMPILER ${CLANG_CXX})
 
-	set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -fPIE")
-    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fPIE")
+	set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -fPIE -mbranches-within-32B-boundaries")
+    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fPIE -mbranches-within-32B-boundaries")
 
     # Bake linker fixes into the LLD call rule.
     set(CMAKE_C_USING_LINKER_LLD "-fuse-ld=lld -pie -Wl,--ignore-data-address-equality")

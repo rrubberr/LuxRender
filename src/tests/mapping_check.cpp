@@ -32,11 +32,16 @@
 #include "core/math/vecp.h"
 #include "core/paramset.h"
 #include "core/mipmap.h"
+#include "core/noise.h"
 #include "textures/imagemap.h"
 #include "textures/uv.h"
 #include "textures/checkerboard.h"
+#include "textures/uvmask.h"
+#include "textures/dots.h"
+#include "textures/brick.h"
 
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <iostream>
 #include <memory>
@@ -1065,6 +1070,310 @@ void CheckCheckerboardNegative() {
     }
 }
 
+// -----------------------------------------------------------------------
+// 28. UVMask float: inner when (s,t) in [0,1]^2, outer otherwise.
+// -----------------------------------------------------------------------
+void CheckUVMask() {
+    auto inner = std::make_shared<ConstantTexture<FloatP>>(FloatP(0.9f));
+    auto outer = std::make_shared<ConstantTexture<FloatP>>(FloatP(0.1f));
+    UVMaskFloatTexture um(TextureMapping2D::UV(), inner, outer);
+    DifferentialGeometryP dg = MakeDG();
+    // u,v straddle the unit square: below, inside, above.
+    std::vector<float> us(PACKET_WIDTH);
+    for (size_t i = 0; i < PACKET_WIDTH; ++i) {
+        us[i] = -0.25f + float(i) * (1.5f / float(PACKET_WIDTH - 1));
+        dg.uv_u[i] = us[i];
+        dg.uv_v[i] = 0.5f; // always inside t
+    }
+    FloatP v = um.Evaluate(dg, MakeSW(), MaskP(true));
+    bool ok = true;
+    for (size_t i = 0; i < PACKET_WIDTH; ++i) {
+        const bool in = us[i] >= 0.f && us[i] <= 1.f;
+        const float want = in ? 0.9f : 0.1f;
+        if (!Close(v[i], want)) ok = false;
+    }
+    Check(ok, "UVMask: inner inside unit square, outer outside");
+
+    // t out of range forces outer even when s is inside.
+    for (size_t i = 0; i < PACKET_WIDTH; ++i) {
+        dg.uv_u[i] = 0.5f;
+        dg.uv_v[i] = (i % 2 == 0) ? -0.1f : 1.1f;
+    }
+    FloatP v2 = um.Evaluate(dg, MakeSW(), MaskP(true));
+    bool ok2 = true;
+    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        if (!Close(v2[i], 0.1f)) ok2 = false;
+    Check(ok2, "UVMask: t outside [0,1] selects outer");
+}
+
+// -----------------------------------------------------------------------
+// 29. Dots float: scalar-reference selection match over a (s,t) grid.
+// -----------------------------------------------------------------------
+namespace {
+float Noise2Scalar(float x, float y) {
+    return float(lux2::noise::Noise(FloatP(x), FloatP(y))[0]);
+}
+float DotSelectScalar(float s, float t, float insideVal, float outsideVal) {
+    const float sCell = std::floor(s + .5f);
+    const float tCell = std::floor(t + .5f);
+    if (Noise2Scalar(sCell + .5f, tCell + .5f) > 0.f) {
+        const float radius = .35f;
+        const float maxShift = 0.5f - radius;
+        const float sCenter =
+            sCell + maxShift * Noise2Scalar(sCell + 1.5f, tCell + 2.8f);
+        const float tCenter =
+            tCell + maxShift * Noise2Scalar(sCell + 4.5f, tCell + 9.8f);
+        const float ds = s - sCenter, dt = t - tCenter;
+        if (ds * ds + dt * dt < radius * radius)
+            return insideVal;
+    }
+    return outsideVal;
+}
+} // namespace
+
+void CheckDots() {
+    auto in = std::make_shared<ConstantTexture<FloatP>>(FloatP(1.f));
+    auto out = std::make_shared<ConstantTexture<FloatP>>(FloatP(0.f));
+    DotsFloatTexture dots(TextureMapping2D::UV(), in, out);
+    DifferentialGeometryP dg = MakeDG();
+    // Sweep s,t across several cells so both dot and non-dot lanes appear.
+    for (size_t i = 0; i < PACKET_WIDTH; ++i) {
+        dg.uv_u[i] = -1.3f + float(i) * 0.21f;
+        dg.uv_v[i] = 0.7f + float(i) * 0.17f;
+    }
+    FloatP v = dots.Evaluate(dg, MakeSW(), MaskP(true));
+    bool ok = true;
+    int insideCount = 0;
+    for (size_t i = 0; i < PACKET_WIDTH; ++i) {
+        const float want =
+            DotSelectScalar(dg.uv_u[i], dg.uv_v[i], 1.f, 0.f);
+        if (!Close(v[i], want)) ok = false;
+        if (want > 0.5f) ++insideCount;
+    }
+    Check(ok, "Dots: per-lane selection matches scalar reference");
+    // Sanity: the sweep should hit at least one dot and one non-dot.
+    Check(insideCount > 0 && insideCount < int(PACKET_WIDTH),
+          "Dots: grid hits both dot and background lanes");
+}
+
+// -----------------------------------------------------------------------
+// 30. Brick float: scalar-reference bond selection for every bond.
+//     Constant sub-textures (brick=1, mortar=0, mod=1) make Evaluate
+//     return 1 on brick lanes and 0 on mortar lanes.
+// -----------------------------------------------------------------------
+namespace {
+struct BrickParams {
+    float w, h, d, m, run, offX, offY, offZ;
+};
+// Independent transcription of the bond test (returns true == brick).
+bool BrickBondScalar(const BrickParams &bp, MasonryBond bond, float wx,
+                     float wy, float wz) {
+    const float offs = 1e-3f + bp.m;
+    // Herringbone/Basket override the brick dims (legacy constructor), and
+    // mortar ratios are derived from the overridden dimensions.
+    float w = bp.w, h = bp.h, d = bp.d;
+    float proportion = 1.f, invproportion = 1.f;
+    if (bond == MasonryBond::Herringbone || bond == MasonryBond::Basket) {
+        proportion = std::floor(w / h);
+        invproportion = 1.f / proportion;
+        d = h = w;
+    }
+    const float px = (wx + offs) / w + bp.offX;
+    const float py = (wy + offs) / d + bp.offY; // note y/depth
+    const float pz = (wz + offs) / h + bp.offZ; // note z/height
+    const float mortarW = bp.m / w, mortarH = bp.m / h, mortarD = bp.m / d;
+    float ix, iy, iz, bx, by, bz;
+    switch (bond) {
+        case MasonryBond::Running:
+            iz = std::floor(pz);
+            bx = px + iz * bp.run;
+            by = py - iz * bp.run;
+            ix = std::floor(bx);
+            iy = std::floor(by);
+            bz = pz - iz;
+            bx -= ix;
+            by -= iy;
+            return bz > mortarH && by > mortarD && bx > mortarW;
+        case MasonryBond::Flemish:
+        case MasonryBond::Ketting: {
+            const int nWhole = (bond == MasonryBond::Flemish) ? 1 : 2;
+            const float sub = float(nWhole + 0.5f);
+            const float rsub = std::ceil(sub);
+            iz = std::floor(pz);
+            bx = (px + iz * bp.run) / sub;
+            by = (py + iz * bp.run) / sub;
+            ix = std::floor(bx);
+            iy = std::floor(by);
+            bx = (bx - ix) * sub;
+            by = (by - iy) * sub;
+            bz = (pz - iz) * sub;
+            ix += std::floor(bx) / rsub;
+            iy += std::floor(by) / rsub;
+            bx -= std::floor(bx);
+            by -= std::floor(by);
+            return bz > mortarH && by > mortarD && bx > mortarW;
+        }
+        case MasonryBond::English: {
+            iz = std::floor(pz);
+            bx = px + iz * bp.run;
+            by = py - iz * bp.run;
+            ix = std::floor(bx);
+            iy = std::floor(by);
+            bz = pz - iz;
+            const float divider =
+                std::floor(std::fmod(std::fabs(iz), 2.f)) + 1.f;
+            bx = (divider * bx - std::floor(divider * bx)) / divider;
+            by = (divider * by - std::floor(divider * by)) / divider;
+            return bz > mortarH && by > mortarD && bx > mortarW;
+        }
+        case MasonryBond::Herringbone: {
+            iy = std::floor(proportion * py);
+            const float ppx = px + iy * invproportion;
+            ix = std::floor(ppx);
+            bx = 0.5f * ppx - std::floor(ppx * 0.5f);
+            bx *= 2.f;
+            by = proportion * py - std::floor(proportion * py);
+            by *= invproportion;
+            if (bx > 1.f + invproportion) {
+                bx = proportion * (bx - 1.f);
+                iy -= std::floor(bx - 1.f);
+                bx -= std::floor(bx);
+                bx *= invproportion;
+                by = 1.f;
+            } else if (bx > 1.f) {
+                bx = proportion * (bx - 1.f);
+                iy -= std::floor(bx - 1.f);
+                bx -= std::floor(bx);
+                bx *= invproportion;
+            }
+            return by > mortarH && bx > mortarW;
+        }
+        case MasonryBond::Basket: {
+            ix = std::floor(px);
+            iy = std::floor(py);
+            bx = px - ix;
+            by = py - iy;
+            ix += iy - 2.f * std::floor(0.5f * iy);
+            const bool split =
+                (ix - 2.f * std::floor(0.5f * ix)) < 1.f;
+            if (split) {
+                bx = std::fmod(bx, invproportion);
+                ix = std::floor(proportion * px) * invproportion;
+            } else {
+                by = std::fmod(by, invproportion);
+                iy = std::floor(proportion * py) * invproportion;
+            }
+            return by > mortarD && bx > mortarW;
+        }
+    }
+    return true;
+}
+} // namespace
+
+void CheckBrickBonds() {
+    auto brick = std::make_shared<ConstantTexture<FloatP>>(FloatP(1.f));
+    auto mortar = std::make_shared<ConstantTexture<FloatP>>(FloatP(0.f));
+    auto mod = std::make_shared<ConstantTexture<FloatP>>(FloatP(1.f));
+
+    // (run, offset) per bond, matching the factory's BondFromString.
+    struct Case {
+        MasonryBond bond;
+        float run, offX, offY, offZ;
+        const char *name;
+    };
+    const Case cases[] = {
+        {MasonryBond::Running, 0.75f, 0.f, -0.5f, 0.f, "running"},
+        {MasonryBond::Flemish, 0.75f, 0.f, 0.f, 0.f, "flemish"},
+        {MasonryBond::English, 0.25f, 0.f, 0.f, 0.f, "english"},
+        {MasonryBond::Herringbone, 0.75f, 0.f, 0.f, 0.f, "herringbone"},
+        {MasonryBond::Basket, 0.75f, 0.f, 0.f, 0.f, "basket"},
+        {MasonryBond::Ketting, 1.25f, 0.25f, -1.f, 0.f, "ketting"},
+    };
+    const BrickParams bp{0.3f, 0.1f, 0.15f, 0.01f, 0.f, 0.f, 0.f, 0.f};
+
+    for (const Case &c : cases) {
+        // The reference must see the same run/offset the texture received.
+        BrickParams ref = bp;
+        ref.run = c.run;
+        ref.offX = c.offX;
+        ref.offY = c.offY;
+        ref.offZ = c.offZ;
+        BrickFloatTexture b(TextureMapping3D::Global(Transform()), brick,
+                            mortar, mod, bp.w, bp.h, bp.d, bp.m, c.run,
+                            c.bond, c.offX, c.offY, c.offZ);
+        DifferentialGeometryP dg = MakeDG();
+        // Sweep world positions across a few brick cells.
+        for (size_t i = 0; i < PACKET_WIDTH; ++i) {
+            dg.p.x()[i] = -0.2f + float(i) * 0.13f;
+            dg.p.y()[i] = 0.05f + float(i) * 0.09f;
+            dg.p.z()[i] = 0.02f + float(i) * 0.07f;
+        }
+        FloatP v = b.Evaluate(dg, MakeSW(), MaskP(true));
+        bool ok = true;
+        int brickCount = 0;
+        for (size_t i = 0; i < PACKET_WIDTH; ++i) {
+            const bool isBrick =
+                BrickBondScalar(ref, c.bond, dg.p.x()[i], dg.p.y()[i],
+                                dg.p.z()[i]);
+            const float want = isBrick ? 1.f : 0.f;
+            if (!Close(v[i], want)) ok = false;
+            if (isBrick) ++brickCount;
+        }
+        char msg[128];
+        std::snprintf(msg, sizeof(msg),
+                      "Brick bond '%s': selection matches scalar reference",
+                      c.name);
+        Check(ok, msg);
+        // Every bond should produce a mix of brick and mortar lanes here.
+        char msg2[128];
+        std::snprintf(msg2, sizeof(msg2),
+                      "Brick bond '%s': hits both brick and mortar",
+                      c.name);
+        Check(brickCount > 0 && brickCount < int(PACKET_WIDTH), msg2);
+    }
+}
+
+// -----------------------------------------------------------------------
+// 31. Brick color: SPD equals the selected constant's Smits SPD.
+// -----------------------------------------------------------------------
+void CheckBrickColor() {
+    auto brick = std::make_shared<ConstantColorTexture>(
+        RGBColorP(FloatP(0.8f), FloatP(0.2f), FloatP(0.1f)));
+    auto mortar = std::make_shared<ConstantColorTexture>(
+        RGBColorP(FloatP(0.5f), FloatP(0.5f), FloatP(0.5f)));
+    auto mod = std::make_shared<ConstantColorTexture>(
+        RGBColorP(FloatP(1.f), FloatP(1.f), FloatP(1.f)));
+    BrickColorTexture b(TextureMapping3D::Global(Transform()), brick, mortar,
+                        mod, 0.3f, 0.1f, 0.15f, 0.01f, 0.75f,
+                        MasonryBond::Running, 0.f, -0.5f, 0.f);
+    DifferentialGeometryP dg = MakeDG();
+    for (size_t i = 0; i < PACKET_WIDTH; ++i) {
+        dg.p.x()[i] = -0.2f + float(i) * 0.13f;
+        dg.p.y()[i] = 0.05f + float(i) * 0.09f;
+        dg.p.z()[i] = 0.02f + float(i) * 0.07f;
+    }
+    const SpectrumWavelengthsP sw = MakeSW();
+    SWCSpectrumP out = b.Evaluate(dg, sw, MaskP(true));
+    // Compare against a scalar-reference brick/mortar pick of the constants.
+    // Must match the run/offset handed to the texture above.
+    const BrickParams bp{0.3f, 0.1f, 0.15f, 0.01f, 0.75f, 0.f, -0.5f, 0.f};
+    bool ok = true;
+    for (size_t i = 0; i < PACKET_WIDTH; ++i) {
+        const bool isBrick = BrickBondScalar(bp, MasonryBond::Running,
+                                             dg.p.x()[i], dg.p.y()[i],
+                                             dg.p.z()[i]);
+        DifferentialGeometryP one = MakeDG();
+        one.p = Point3fP(FloatP(dg.p.x()[i]), FloatP(dg.p.y()[i]),
+                         FloatP(dg.p.z()[i]));
+        // brick path multiplies tex1*tex3 in SPD space.
+        const SWCSpectrumP want =
+            isBrick ? brick->Evaluate(one, sw) * mod->Evaluate(one, sw)
+                    : mortar->Evaluate(one, sw);
+        if (!Close(out[i], want[i], 1e-4f)) ok = false;
+    }
+    Check(ok, "Brick color: SPD equals selected constant's Smits SPD");
+}
+
 } // namespace
 
 int main() {
@@ -1098,6 +1407,10 @@ int main() {
     CheckCheckerboard3DLocal();
     CheckCheckerboardColor();
     CheckCheckerboardNegative();
+    CheckUVMask();
+    CheckDots();
+    CheckBrickBonds();
+    CheckBrickColor();
 
     if (g_failures == 0) {
         std::cout << "lux2mappingcheck: ALL CHECKS PASSED\n";
