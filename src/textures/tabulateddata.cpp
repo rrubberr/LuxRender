@@ -27,10 +27,10 @@
 #include "core/error.h"
 #include "core/paramset.h"
 #include "core/register.h"
+#include "core/regex.h"
 
 #include <algorithm>
-#include <cctype>
-#include <cstdlib>
+#include <cstddef>
 #include <cstring>
 #include <fstream>
 #include <string>
@@ -51,83 +51,6 @@ namespace lux2
         float InvCmToLambda(float invcm) { return 1e7f / invcm; }
         float NmToLambda(float nm) { return nm; }
 
-        // Skip whitespace starting at pos; returns the new index.
-        std::size_t SkipWs(const std::string &s, std::size_t pos)
-        {
-            while (pos < s.size() &&
-                   std::isspace(static_cast<unsigned char>(s[pos])))
-                ++pos;
-            return pos;
-        }
-
-        // Match `\d*\.?\d+(?:[eE]-?\d+)?` at pos. On success store and advance end.
-        bool MatchFloat(const std::string &s, std::size_t pos, bool allowSign,
-                        float *value, std::size_t *end)
-        {
-            const std::size_t start = pos;
-            if (allowSign && pos < s.size() && s[pos] == '-')
-                ++pos;
-
-            const std::size_t digitsStart = pos;
-            while (pos < s.size() &&
-                   std::isdigit(static_cast<unsigned char>(s[pos])))
-                ++pos;
-            const bool intDigits = pos > digitsStart;
-
-            bool fracDigits = false;
-            if (pos < s.size() && s[pos] == '.')
-            {
-                ++pos;
-                const std::size_t fStart = pos;
-                while (pos < s.size() &&
-                       std::isdigit(static_cast<unsigned char>(s[pos])))
-                    ++pos;
-                fracDigits = pos > fStart;
-            }
-
-            // The pattern requires at least one digit (before or after the dot).
-            if (!intDigits && !fracDigits)
-                return false;
-
-            // Optional exponent: [eE]-?\d+
-            if (pos < s.size() && (s[pos] == 'e' || s[pos] == 'E'))
-            {
-                std::size_t e = pos + 1;
-                if (e < s.size() && s[e] == '-')
-                    ++e;
-                const std::size_t expStart = e;
-                while (e < s.size() &&
-                       std::isdigit(static_cast<unsigned char>(s[e])))
-                    ++e;
-                if (e > expStart)
-                    pos = e; // consume a well formed exponent only
-            }
-
-            const std::string token = s.substr(start, pos - start);
-            *value = static_cast<float>(std::strtod(token.c_str(), nullptr));
-            *end = pos;
-            return true;
-        }
-
-        // Match the separator `(\s*[,;]\s*|\s+)` at pos. Returns false if no
-        // separator is present (two numbers jammed together are rejected).
-        bool MatchSep(const std::string &s, std::size_t pos, std::size_t *end)
-        {
-            std::size_t p = SkipWs(s, pos);
-            if (p < s.size() && (s[p] == ',' || s[p] == ';'))
-            {
-                *end = SkipWs(s, p + 1);
-                return true;
-            }
-            // Otherwise require at least one whitespace character.
-            if (p > pos)
-            {
-                *end = p;
-                return true;
-            }
-            return false;
-        }
-
         // Try to parse a header line of `wavelength:\s*(eV|um|cm-1|nm) ... data:`.
         // On success set *unit and return true.
         bool MatchHeader(const std::string &s, std::string *unit)
@@ -136,7 +59,7 @@ namespace lux2
             const std::size_t k = s.find(key);
             if (k == std::string::npos)
                 return false;
-            std::size_t pos = SkipWs(s, k + key.size());
+            std::size_t pos = parse::SkipWs(s, k + key.size());
 
             static const char *units[] = {"eV", "um", "cm-1", "nm"};
             std::string found;
@@ -155,14 +78,14 @@ namespace lux2
 
             // Separator then "data:".
             std::size_t sep;
-            if (!MatchSep(s, pos, &sep))
+            if (!parse::MatchSep(s, pos, &sep))
                 return false;
-            pos = SkipWs(s, sep);
+            pos = parse::SkipWs(s, sep);
             const std::string dataKey = "data:";
             if (s.compare(pos, dataKey.size(), dataKey) != 0)
                 return false;
             pos += dataKey.size();
-            pos = SkipWs(s, pos);
+            pos = parse::SkipWs(s, pos);
             // A non empty tag must follow.
             if (pos >= s.size())
                 return false;
@@ -215,12 +138,13 @@ namespace lux2
             }
 
             // Try a two float sample line.
-            std::size_t pos = SkipWs(line, 0);
+            std::size_t pos = parse::SkipWs(line, 0);
             float a = 0.f, b = 0.f;
             std::size_t endA = 0, endSep = 0;
-            const bool ok = MatchFloat(line, pos, /*allowSign=*/false, &a, &endA) &&
-                            MatchSep(line, endA, &endSep) &&
-                            MatchFloat(line, endSep, /*allowSign=*/true, &b, nullptr);
+            const bool ok =
+                parse::MatchFloat(line, pos, /*allowSign=*/false, &a, &endA) &&
+                parse::MatchSep(line, endA, &endSep) &&
+                parse::MatchFloat(line, endSep, /*allowSign=*/true, &b, nullptr);
             if (!ok)
             {
                 if (parsingData)

@@ -25,10 +25,11 @@
 #include "core/error.h"
 #include "core/paramset.h"
 #include "core/register.h"
+#include "core/regex.h"
 
 #include <cmath>
+#include <cstddef>
 #include <fstream>
-#include <regex>
 #include <string>
 #include <vector>
 
@@ -86,6 +87,49 @@ namespace lux2
             return RegularSPDTable(lambdaMin, lambdaMax, sam.data(), sn);
         }
 
+        // Search for the Sopra header unit int, first float, last float,
+        // count int.
+        bool SearchSopraHeader(const std::string &line, int *unit,
+                               float *first, float *last, int *count)
+        {
+            for (std::size_t pos = 0; pos < line.size(); ++pos)
+            {
+                std::size_t p;
+                if (!parse::MatchInt(line, pos, unit, &p))
+                    continue;
+                if (!parse::MatchNonNumSep(line, p, &p))
+                    continue;
+                if (!parse::MatchFloat(line, p, false, first, &p))
+                    continue;
+                if (!parse::MatchNonNumSep(line, p, &p))
+                    continue;
+                if (!parse::MatchFloat(line, p, false, last, &p))
+                    continue;
+                if (!parse::MatchNonNumSep(line, p, &p))
+                    continue;
+                if (parse::MatchInt(line, p, count, nullptr))
+                    return true;
+            }
+            return false;
+        }
+
+        // Search for two floats separated by a run of non-digit/non-dot
+        // characters.
+        bool SearchFloatPair(const std::string &line, float *a, float *b)
+        {
+            for (std::size_t pos = 0; pos < line.size(); ++pos)
+            {
+                std::size_t p;
+                if (!parse::MatchFloat(line, pos, false, a, &p))
+                    continue;
+                if (!parse::MatchNonNumSep(line, p, &p))
+                    continue;
+                if (parse::MatchFloat(line, p, false, b, nullptr))
+                    return true;
+            }
+            return false;
+        }
+
         // Parse a Sopra HnK file into increasing wavelength wl/n/k vectors.
         bool ParseSopra(const std::string &filename, std::vector<float> *wlOut,
                         std::vector<float> *nOut, std::vector<float> *kOut)
@@ -99,11 +143,12 @@ namespace lux2
                 return false;
             }
 
-            std::smatch m;
-            // unit-code, first, last, count -- separators exclude digits/dots.
-            static const std::regex headerExpr(
-                R"((\d+)[^.\d]+(\d*\.?\d+)[^.\d]+(\d*\.?\d+)[^.\d]+(\d+))");
-            if (!std::regex_search(line, m, headerExpr))
+            // unit code, first, last, count, separators exclude digits/dots.
+            int unitCode = 0;
+            float headerFirst = 0.f, headerLast = 0.f;
+            int count = 0;
+            if (!SearchSopraHeader(line, &unitCode, &headerFirst, &headerLast,
+                                   &count))
             {
                 LOG(LUX_ERROR, LUX_BADFILE)
                     << "Bad sopra header in '" << filename << "'";
@@ -112,43 +157,39 @@ namespace lux2
 
             float (*toLambda)(float) = nullptr;
             float lambdaFirst, lambdaLast;
-            const std::string unit = m[1].str();
-            if (unit == "1")
+            if (unitCode == 1)
             {
                 // Low eV -> high lambda.
-                lambdaFirst = std::stof(m[3].str());
-                lambdaLast = std::stof(m[2].str());
+                lambdaFirst = headerLast;
+                lambdaLast = headerFirst;
                 toLambda = &EvToLambda;
             }
-            else if (unit == "2")
+            else if (unitCode == 2)
             {
-                lambdaFirst = std::stof(m[2].str());
-                lambdaLast = std::stof(m[3].str());
+                lambdaFirst = headerFirst;
+                lambdaLast = headerLast;
                 toLambda = &UmToLambda;
             }
-            else if (unit == "3")
+            else if (unitCode == 3)
             {
                 // Lambda in cm-1.
-                lambdaFirst = std::stof(m[3].str());
-                lambdaLast = std::stof(m[2].str());
+                lambdaFirst = headerLast;
+                lambdaLast = headerFirst;
                 toLambda = &InvCmToLambda;
             }
-            else if (unit == "4")
+            else if (unitCode == 4)
             {
-                lambdaFirst = std::stof(m[2].str());
-                lambdaLast = std::stof(m[3].str());
+                lambdaFirst = headerFirst;
+                lambdaLast = headerLast;
                 toLambda = &NmToLambda;
             }
             else
             {
                 LOG(LUX_ERROR, LUX_BADFILE)
-                    << "Unknown sopra unit code '" << unit << "' in '"
+                    << "Unknown sopra unit code '" << unitCode << "' in '"
                     << filename << "'";
                 return false;
             }
-
-            const int count = std::stoi(m[4].str());
-            static const std::regex sampleExpr(R"((\d*\.?\d+)[^.\d]+(\d*\.?\d+))");
 
             std::vector<float> wl(count + 1), n(count + 1), k(count + 1);
             // Wavelength runs low -> high, so fill from the back.
@@ -161,7 +202,8 @@ namespace lux2
                         << "Not enough sopra data in '" << filename << "'";
                     return false;
                 }
-                if (!std::regex_search(line, m, sampleExpr))
+                float nVal = 0.f, kVal = 0.f;
+                if (!SearchFloatPair(line, &nVal, &kVal))
                 {
                     LOG(LUX_ERROR, LUX_BADFILE)
                         << "Unparseable sopra data at data line " << (count - i)
@@ -169,8 +211,8 @@ namespace lux2
                     return false;
                 }
                 wl[i] = toLambda(lambdaFirst + delta * float(i));
-                n[i] = std::stof(m[1].str());
-                k[i] = std::stof(m[2].str());
+                n[i] = nVal;
+                k[i] = kVal;
             }
 
             *wlOut = std::move(wl);
@@ -189,9 +231,6 @@ namespace lux2
 
             std::vector<float> wl, n, k;
             std::string line;
-            std::smatch m;
-            static const std::regex sampleExpr(
-                R"((\d*\.?\d+|\d+\.)\s+(\d*\.?\d+|\d+\.?)\s+(\d*\.?\d+|\d+\.))");
 
             while (!std::getline(fs, line).eof())
             {
@@ -200,16 +239,18 @@ namespace lux2
                 // Skip comments.
                 if (!line.empty() && line[0] == ';')
                     continue;
-                if (!std::regex_search(line, m, sampleExpr))
+                // Three whitespace separated floats: wavelength, n, k.
+                float wVal = 0.f, nVal = 0.f, kVal = 0.f;
+                if (!parse::SearchFloatTriple(line, &wVal, &nVal, &kVal))
                 {
                     LOG(LUX_ERROR, LUX_BADFILE)
                         << "Unparseable luxpop data in '" << filename << "'";
                     return false;
                 }
                 // Data file wavelength is in Angstroms; we want nm.
-                wl.push_back(std::stof(m[1].str()) * 0.1f);
-                n.push_back(std::stof(m[2].str()));
-                k.push_back(std::stof(m[3].str()));
+                wl.push_back(wVal * 0.1f);
+                n.push_back(nVal);
+                k.push_back(kVal);
             }
 
             if (!fs.eof())
