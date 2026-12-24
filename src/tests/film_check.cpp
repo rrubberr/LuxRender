@@ -20,6 +20,8 @@
 #include "core/color/colorsystem.h"
 #include "core/dynload.h"
 #include "core/math/math.h"
+#include "core/paramset.h"
+#include "core/tonemap.h"
 #include "filters/box.h"
 #include "filters/gaussian.h"
 
@@ -706,6 +708,203 @@ void CheckGroupAlphaAverage() {
     Check(Close(alpha2, 1.f), "alpha over a single started group == 1");
 }
 
+// ---------------------------------------------------------------------------
+// Tonemap kernel registry.
+// ---------------------------------------------------------------------------
+
+void CheckTonemapRegistry() {
+    auto &maps = RegisteredToneMaps();
+    Check(maps.count("reinhard") == 1, "reinhard registered");
+    Check(maps.count("contrast") == 1, "contrast registered");
+    Check(maps.count("maxwhite") == 1, "maxwhite registered");
+    Check(maps.count("linear") == 1, "linear registered");
+    Check(maps.count("autolinear") == 1, "autolinear registered");
+}
+
+void CheckTonemapReinhardMath() {
+    // Uniform image with Y == 1 Ywa == 1, so scale == a == 0.1.
+    ParamSet ps;
+    const float pre = 1.f, post = 1.f, burn = 6.f;
+    ps.AddFloat("prescale", &pre, 1);
+    ps.AddFloat("postscale", &post, 1);
+    ps.AddFloat("burn", &burn, 1);
+    std::unique_ptr<ToneMap> tm = MakeToneMap("reinhard", ps);
+    Check(tm != nullptr, "reinhard tonemap built");
+    if (!tm)
+        return;
+
+    const int n = 4;
+    std::vector<XYZColor> xyz(size_t(n), XYZColor(1.f, 1.f, 1.f));
+    tm->Map(xyz, n, 1, 1.f);
+
+    // ys = Y * (a/Ywa) * pre = 0.1; factor = post*(a/Ywa)*(1+ys/b^2)/(1+ys)
+    const float a = .1f;
+    const float ys = 1.f * a * pre;
+    const float expect = a * post * (1.f + ys / (burn * burn)) / (1.f + ys);
+    Check(Close(xyz[0][1], expect), "reinhard uniform scale factor");
+    // Chromaticity preserved X == Y after a pure scale.
+    Check(Close(xyz[0][0], xyz[0][1]), "reinhard preserves chromaticity");
+
+    // TODO: reinhard multiplies by pre_scale, legacy divided?
+    ps.EraseFloat("prescale");
+    const float pre2 = 4.f;
+    ps.AddFloat("prescale", &pre2, 1);
+    std::vector<XYZColor> hi(size_t(n), XYZColor(1.f, 1.f, 1.f));
+    MakeToneMap("reinhard", ps)->Map(hi, n, 1, 1.f);
+    const float ys2 = 1.f * a * pre2;
+    const float expect2 = a * post * (1.f + ys2 / (burn * burn)) / (1.f + ys2);
+    Check(Close(hi[0][1], expect2), "reinhard prescale multiplies into ys");
+    Check(hi[0][1] < xyz[0][1], "reinhard prescale increases compression");
+
+    // Black image must stay black and finite.
+    std::vector<XYZColor> black(size_t(n), XYZColor(0.f));
+    tm->Map(black, n, 1, 1.f);
+    Check(black[0][1] == 0.f && std::isfinite(black[0][1]),
+          "reinhard leaves black pixels finite");
+}
+
+void CheckTonemapMaxWhiteMath() {
+    ParamSet ps;
+    std::unique_ptr<ToneMap> tm = MakeToneMap("maxwhite", ps);
+    Check(tm != nullptr, "maxwhite tonemap built");
+    if (!tm)
+        return;
+
+    std::vector<XYZColor> xyz = {XYZColor(0.f), XYZColor(.5f, .5f, .5f),
+                                 XYZColor(2.f, 2.f, 2.f), XYZColor(.25f, .1f, .05f)};
+    tm->Map(xyz, 2, 2, 1.f);
+    Check(Close(xyz[2].Y(), 1.f), "maxwhite maps brightest Y to 1");
+    Check(Close(xyz[1].Y(), .25f), "maxwhite scales mid pixel by 1/maxY");
+
+    // Fully black image must not produce NaN.
+    std::vector<XYZColor> black(4, XYZColor(0.f));
+    tm->Map(black, 2, 2, 1.f);
+    Check(std::isfinite(black[0][0]) && std::isfinite(black[0][1]),
+          "maxwhite black image stays finite");
+}
+
+void CheckTonemapContrastMath() {
+    // Higher display adaptation luminance must brighten the image.
+    float ywa = 1.f;
+    ParamSet ps;
+    ps.AddFloat("ywa", &ywa, 1);
+    std::unique_ptr<ToneMap> tm = MakeToneMap("contrast", ps);
+    Check(tm != nullptr, "contrast tonemap built");
+    if (!tm)
+        return;
+
+    const int n = 4;
+    std::vector<XYZColor> base(size_t(n), XYZColor(1.f, 1.f, 1.f));
+    std::vector<XYZColor> lo(base), hi(base);
+    tm->Map(lo, n, 1, 1.f);
+
+    ParamSet ps2;
+    const float ywa2 = 50.f;
+    ps2.AddFloat("ywa", &ywa2, 1);
+    MakeToneMap("contrast", ps2)->Map(hi, n, 1, 1.f);
+    Check(hi[0][1] > lo[0][1], "contrast ywa increase brightens image");
+
+    // Ywa matching the image mean leaves it unchanged (s == 1/maxDisplayY).
+    ParamSet ps3;
+    const float ywa3 = 1.f;
+    ps3.AddFloat("ywa", &ywa3, 1);
+    std::vector<XYZColor> same(size_t(n), XYZColor(1.f, 1.f, 1.f));
+    MakeToneMap("contrast", ps3)->Map(same, n, 1, 1.f);
+    Check(Close(same[0][1], 1.f), "contrast matched adaptation is identity");
+
+    // Black image must stay finite.
+    std::vector<XYZColor> black(size_t(n), XYZColor(0.f));
+    tm->Map(black, n, 1, 1.f);
+    Check(std::isfinite(black[0][1]), "contrast black image stays finite");
+}
+
+void CheckTonemapParameters() {
+    GaussianFilter f(2.f, 2.f, 2.f);
+    const float full[4] = {0.f, 1.f, 0.f, 1.f};
+    FlexImageFilm film(32, 32, &f, full, "out", false);
+
+    Check(film.GetParameterValue(LUX_FILM_TM_TONEMAPKERNEL, 0) ==
+              FlexImageFilm::TMK_AUTOLINEAR,
+          "default kernel is still autolinear");
+
+    film.SetParameterValue(LUX_FILM_TM_TONEMAPKERNEL,
+                           double(FlexImageFilm::TMK_REINHARD), 0);
+    Check(film.GetParameterValue(LUX_FILM_TM_TONEMAPKERNEL, 0) ==
+              FlexImageFilm::TMK_REINHARD,
+          "reinhard kernel set/get");
+    film.SetParameterValue(LUX_FILM_TM_TONEMAPKERNEL,
+                           double(FlexImageFilm::TMK_CONTRAST), 0);
+    Check(film.GetParameterValue(LUX_FILM_TM_TONEMAPKERNEL, 0) ==
+              FlexImageFilm::TMK_CONTRAST,
+          "contrast kernel set/get");
+    film.SetParameterValue(LUX_FILM_TM_TONEMAPKERNEL,
+                           double(FlexImageFilm::TMK_MAXWHITE), 0);
+    Check(film.GetParameterValue(LUX_FILM_TM_TONEMAPKERNEL, 0) ==
+              FlexImageFilm::TMK_MAXWHITE,
+          "maxwhite kernel set/get");
+
+    // Reinhard ids were already plumbed; verify they still round-trip.
+    film.SetParameterValue(LUX_FILM_TM_REINHARD_BURN, 9.0, 0);
+    Check(Close(float(film.GetParameterValue(LUX_FILM_TM_REINHARD_BURN, 0)), 9.f),
+          "reinhard burn set/get");
+    Check(Close(float(film.GetDefaultParameterValue(LUX_FILM_TM_REINHARD_BURN, 0)),
+                 6.f),
+          "reinhard burn default unchanged");
+
+    // New contrast ywa id.
+    Check(Close(float(film.GetParameterValue(LUX_FILM_TM_CONTRAST_YWA, 0)), 1.f),
+          "contrast ywa defaults to 1");
+    Check(Close(float(film.GetDefaultParameterValue(LUX_FILM_TM_CONTRAST_YWA, 0)),
+                 1.f),
+          "contrast ywa default is 1");
+    film.SetParameterValue(LUX_FILM_TM_CONTRAST_YWA, 25.0, 0);
+    Check(Close(float(film.GetParameterValue(LUX_FILM_TM_CONTRAST_YWA, 0)), 25.f),
+          "contrast ywa set/get");
+    Check(Close(film.ContrastYwa(), 25.f), "contrast ywa accessor");
+}
+
+// End-to-end: the film must apply reinhard without falling back to autolinear.
+void CheckFrameBufferReinhard() {
+    BoxFilter f(0.5f, 0.5f);
+    const float full[4] = {0.f, 1.f, 0.f, 1.f};
+    FlexImageFilm film(32, 32, &f, full, "out", false);
+
+    film.SetParameterValue(LUX_FILM_TM_TONEMAPKERNEL,
+                           double(FlexImageFilm::TMK_REINHARD), 0);
+    film.SetParameterValue(LUX_FILM_TM_REINHARD_BURN, 6.0, 0);
+
+    const float wl = 500.f;
+    for (int py = 6; py < 26; ++py)
+        for (int px = 6; px < 26; ++px)
+            SplatOne(film, float(px) + 0.5f, float(py) + 0.5f, wl, 0.3f, 1.f, 1.f);
+
+    film.UpdateFrameBuffer();
+    const size_t off = size_t(16) * 32 + size_t(16);
+    float *ffb = film.GetFloatFrameBuffer();
+    Check(ffb[3 * off + 1] > 0.f && std::isfinite(ffb[3 * off + 1]),
+          "reinhard framebuffer is lit and finite");
+
+    // Reference: uniform Y over the splatted region, so Ywa == Y and the
+    // tonemapped pixel is the normalized XYZ times the analytic factor.
+    float pxyz[3], pa;
+    film.GetPixelNormalized(16, 16, pxyz, &pa);
+    const float a = .1f;
+    const float scale = a / pxyz[1]; // a / Ywa, pre_scale == post_scale == 1
+    const float ys = pxyz[1] * scale;
+    const float expect = scale * (1.f + ys / 36.f) / (1.f + ys);
+    const ColorSystem cs(film.ColorspaceRed()[0], film.ColorspaceRed()[1],
+                         film.ColorspaceGreen()[0], film.ColorspaceGreen()[1],
+                         film.ColorspaceBlue()[0], film.ColorspaceBlue()[1],
+                         film.ColorspaceWhite()[0], film.ColorspaceWhite()[1],
+                         1.f);
+    const RGBColor ref =
+        cs.Limit(cs.ToRGBConstrained(XYZColor(pxyz[0], pxyz[1], pxyz[2]) * expect), 0);
+    Check(Close(ffb[3 * off], ref[0], 1e-3f) &&
+              Close(ffb[3 * off + 1], ref[1], 1e-3f) &&
+              Close(ffb[3 * off + 2], ref[2], 1e-3f),
+          "reinhard framebuffer matches analytic reference");
+}
+
 } // namespace
 
 int main() {
@@ -731,6 +930,13 @@ int main() {
     CheckGroupCompositeScaleDisable();
     CheckGroupNotStartedGuard();
     CheckGroupAlphaAverage();
+
+    CheckTonemapRegistry();
+    CheckTonemapReinhardMath();
+    CheckTonemapMaxWhiteMath();
+    CheckTonemapContrastMath();
+    CheckTonemapParameters();
+    CheckFrameBufferReinhard();
 
     if (g_failures == 0) {
         std::cout << "lux2filmcheck: ALL CHECKS PASSED" << std::endl;

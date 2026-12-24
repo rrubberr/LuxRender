@@ -312,8 +312,17 @@ namespace lux2
         const char *name = nullptr;
         switch (m_tonemapKernel)
         {
+        case TMK_REINHARD:
+            name = "reinhard";
+            break;
         case TMK_LINEAR:
             name = "linear";
+            break;
+        case TMK_CONTRAST:
+            name = "contrast";
+            break;
+        case TMK_MAXWHITE:
+            name = "maxwhite";
             break;
         case TMK_AUTOLINEAR:
             name = "autolinear";
@@ -334,11 +343,16 @@ namespace lux2
             name = "autolinear";
         }
 
+        // Each op reads only the parameters it needs.
         ParamSet ps;
         ps.AddFloat("gamma", &m_linearGamma, 1);
         ps.AddFloat("sensitivity", &m_linearSensitivity, 1);
         ps.AddFloat("exposure", &m_linearExposure, 1);
         ps.AddFloat("fstop", &m_linearFStop, 1);
+        ps.AddFloat("prescale", &m_reinhardPreScale, 1);
+        ps.AddFloat("postscale", &m_reinhardPostScale, 1);
+        ps.AddFloat("burn", &m_reinhardBurn, 1);
+        ps.AddFloat("ywa", &m_contrastYwa, 1);
         return MakeToneMap(name, ps);
     }
 
@@ -961,6 +975,9 @@ namespace lux2
         case LUX_FILM_TM_REINHARD_BURN:
             m_reinhardBurn = float(value);
             break;
+        case LUX_FILM_TM_CONTRAST_YWA:
+            m_contrastYwa = float(value);
+            break;
         case LUX_FILM_TM_LINEAR_SENSITIVITY:
             m_linearSensitivity = float(value);
             break;
@@ -1031,6 +1048,8 @@ namespace lux2
             return m_reinhardPostScale;
         case LUX_FILM_TM_REINHARD_BURN:
             return m_reinhardBurn;
+        case LUX_FILM_TM_CONTRAST_YWA:
+            return m_contrastYwa;
         case LUX_FILM_TM_LINEAR_SENSITIVITY:
             return m_linearSensitivity;
         case LUX_FILM_TM_LINEAR_EXPOSURE:
@@ -1082,6 +1101,8 @@ namespace lux2
             return m_dReinhardPostScale;
         case LUX_FILM_TM_REINHARD_BURN:
             return m_dReinhardBurn;
+        case LUX_FILM_TM_CONTRAST_YWA:
+            return m_dContrastYwa;
         case LUX_FILM_TM_LINEAR_SENSITIVITY:
             return m_dLinearSensitivity;
         case LUX_FILM_TM_LINEAR_EXPOSURE:
@@ -1203,8 +1224,14 @@ namespace lux2
 
         // Tonemap kernel.
         const std::string tmk = params.FindOneString("tonemapkernel", "autolinear");
-        if (tmk == "linear")
+        if (tmk == "reinhard")
+            film->m_tonemapKernel = film->m_dTonemapKernel = TMK_REINHARD;
+        else if (tmk == "linear")
             film->m_tonemapKernel = film->m_dTonemapKernel = TMK_LINEAR;
+        else if (tmk == "contrast")
+            film->m_tonemapKernel = film->m_dTonemapKernel = TMK_CONTRAST;
+        else if (tmk == "maxwhite")
+            film->m_tonemapKernel = film->m_dTonemapKernel = TMK_MAXWHITE;
         else if (tmk == "autolinear")
             film->m_tonemapKernel = film->m_dTonemapKernel = TMK_AUTOLINEAR;
         else
@@ -1221,6 +1248,8 @@ namespace lux2
             params.FindOneFloat("reinhard_postscale", 1.f);
         film->m_reinhardBurn = film->m_dReinhardBurn =
             params.FindOneFloat("reinhard_burn", 6.f);
+        film->m_contrastYwa = film->m_dContrastYwa =
+            params.FindOneFloat("contrast_ywa", 1.f);
         film->m_linearSensitivity = film->m_dLinearSensitivity =
             params.FindOneFloat("linear_sensitivity", 50.f);
         film->m_linearExposure = film->m_dLinearExposure =

@@ -264,6 +264,7 @@ namespace lux2
         float ReinhardPreScale() const { return m_reinhardPreScale; }
         float ReinhardPostScale() const { return m_reinhardPostScale; }
         float ReinhardBurn() const { return m_reinhardBurn; }
+        float ContrastYwa() const { return m_contrastYwa; }
         const float *ColorspaceRed() const { return m_csRed; }
         const float *ColorspaceGreen() const { return m_csGreen; }
         const float *ColorspaceBlue() const { return m_csBlue; }
@@ -412,6 +413,7 @@ namespace lux2
         float m_reinhardPreScale = 1.f, m_dReinhardPreScale = 1.f;
         float m_reinhardPostScale = 1.f, m_dReinhardPostScale = 1.f;
         float m_reinhardBurn = 6.f, m_dReinhardBurn = 6.f;
+        float m_contrastYwa = 1.f, m_dContrastYwa = 1.f;
         float m_linearSensitivity = 50.f, m_dLinearSensitivity = 50.f;
         float m_linearExposure = 1.f, m_dLinearExposure = 1.f;
         float m_linearFStop = 2.8f, m_dLinearFStop = 2.8f;
