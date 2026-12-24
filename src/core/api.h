@@ -35,6 +35,8 @@ extern "C"
 
 	LUX_EXPORT const char *luxVersion();
 	LUX_EXPORT void luxInit();
+	// True once luxInit() has run and luxCleanup() has not reset it.
+	LUX_EXPORT bool luxIsInitialized();
 	LUX_EXPORT int luxParse(const char *filename);
 	// Allows for parsing of partial files.
 	LUX_EXPORT int luxParsePartial(const char *filename);

@@ -177,6 +177,8 @@ extern "C" void luxInit()
     g_initialized = true;
 }
 
+extern "C" bool luxIsInitialized() { return g_initialized; }
+
 extern "C" void luxCleanup()
 {
     if (g_initialized)
@@ -484,11 +486,29 @@ extern "C" double luxUpdateFLMFromStream(char *, unsigned int)
     return 0.0;
 }
 extern "C" void luxOverrideResumeFLM(const char *) { LOG(LUX_WARNING, LUX_UNIMPLEMENT) << LUX2_UNSUPPORTED_TAG << " luxOverrideResumeFLM"; }
-extern "C" void luxOverrideFilename(const char *) { LOG(LUX_WARNING, LUX_UNIMPLEMENT) << LUX2_UNSUPPORTED_TAG << " luxOverrideFilename"; }
-extern "C" int luxSaveEXR(const char *, bool, bool, int, bool)
+extern "C" void luxOverrideFilename(const char *name)
 {
-    LOG(LUX_WARNING, LUX_UNIMPLEMENT) << LUX2_UNSUPPORTED_TAG << " luxSaveEXR";
-    return 0;
+    Context2 *c = Context2::GetActive();
+    Film *film = c ? c->GetActiveFilm() : nullptr;
+    if (film && name)
+        film->SetFileName(name);
+    else
+        LOG(LUX_WARNING, LUX_NOTSTARTED) << "luxOverrideFilename: no active film";
+}
+extern "C" int luxSaveEXR(const char *name, bool useHalfFloat, bool includeZBuffer,
+                         int compressionType, bool tonemapped)
+{
+    Context2 *c = Context2::GetActive();
+    Film *film = c ? c->GetActiveFilm() : nullptr;
+    if (!film)
+    {
+        LOG(LUX_WARNING, LUX_NOTSTARTED) << "luxSaveEXR: no active film";
+        return 0;
+    }
+    return film->SaveEXR(name ? std::string(name) : std::string(), useHalfFloat,
+                         includeZBuffer, compressionType, tonemapped)
+               ? 1
+               : 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -502,7 +522,19 @@ extern "C" void luxPause() { Context2::GetActive()->Pause(); }
 extern "C" void luxExit() { Context2::GetActive()->Exit(); }
 extern "C" void luxAbort() { Context2::GetActive()->Abort(); }
 extern "C" void luxWait() { Context2::GetActive()->Wait(); }
-extern "C" void luxSetHaltSamplesPerPixel(int, bool, bool) { LOG(LUX_WARNING, LUX_UNIMPLEMENT) << LUX2_UNSUPPORTED_TAG << " luxSetHaltSamplesPerPixel"; }
+extern "C" void luxSetHaltSamplesPerPixel(int haltspp, bool haveEnoughSamplesPerPixel,
+                                          bool suspendThreadsWhenDone)
+{
+    //The two extra legacy flags are accepted but ignored.
+    (void)haveEnoughSamplesPerPixel;
+    (void)suspendThreadsWhenDone;
+    Context2 *c = Context2::GetActive();
+    Film *film = c ? c->GetActiveFilm() : nullptr;
+    if (film)
+        film->SetHaltSpp(haltspp);
+    else
+        LOG(LUX_WARNING, LUX_NOTSTARTED) << "luxSetHaltSamplesPerPixel: no active film";
+}
 extern "C" void luxSetThreadCount(unsigned int n)
 {
     // Effective at the next render start.

@@ -67,6 +67,9 @@ namespace lux2
         virtual int HaltSpp() const { return 0; }
         virtual int HaltTime() const { return 0; }
 
+        // Runtime halt override.
+        virtual void SetHaltSpp(int) {}
+
         // DisplayTimer cadence in seconds. 0 disables.
         virtual int DisplayInterval() const { return 0; }
         virtual int WriteInterval() const { return 0; }
@@ -124,8 +127,24 @@ namespace lux2
         // indirect estimates when combining node snapshots.
         virtual void NotePassComplete() {}
 
+        // Output filename override.
+        virtual void SetFileName(const std::string &name) { (void)name; }
+
         // Write the requested image format.
         virtual bool WriteImage(ImageType type) = 0;
+
+        // Write a floating point OpenEXR.
+        virtual bool SaveEXR(const std::string &name, bool useHalfFloat,
+                             bool includeZBuffer, int compressionType,
+                             bool tonemapped)
+        {
+            (void)name;
+            (void)useHalfFloat;
+            (void)includeZBuffer;
+            (void)compressionType;
+            (void)tonemapped;
+            return false;
+        }
 
         // Resume film.
         virtual bool WriteFilmToFile(const std::string &filename)

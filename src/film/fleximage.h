@@ -106,6 +106,11 @@ namespace lux2
 
         bool WriteImage(ImageType type) override;
 
+        // Ondemand EXR write for the C API (luxSaveEXR).
+        bool SaveEXR(const std::string &name, bool useHalfFloat,
+                     bool includeZBuffer, int compressionType,
+                     bool tonemapped) override;
+
         // Live parameter access.
         void SetParameterValue(luxComponentParameters param, double value,
                                unsigned int index) override;
@@ -235,7 +240,7 @@ namespace lux2
 
         // Output configuration.
         const std::string &FileName() const { return m_filename; }
-        void SetFileName(const std::string &f) { m_filename = f; }
+        void SetFileName(const std::string &f) override { m_filename = f; }
         bool WriteEXR() const { return m_writeEXR; }
         bool WriteEXRHalf() const { return m_writeEXRHalf; }
         bool WriteEXRApplyImaging() const { return m_writeEXRApplyImaging; }
@@ -247,6 +252,7 @@ namespace lux2
         int DisplayInterval() const override { return m_displayInterval; }
         int HaltSpp() const override { return m_haltspp; }
         int HaltTime() const override { return m_halttime; }
+        void SetHaltSpp(int spp) override { m_haltspp = spp; }
 
         // Tonemap/colorspace state.
         int TonemapKernelValue() const { return m_tonemapKernel; }

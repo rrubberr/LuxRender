@@ -214,6 +214,44 @@ SET_TARGET_PROPERTIES(lux2worker PROPERTIES
 
 INSTALL(TARGETS lux2worker RUNTIME DESTINATION .)
 
+##################
+# Build pylux.so #
+##################
+
+# Python bindings for Blender integration.
+option(LUX_BUILD_PYTHON "Build the pylux Python module" ON)
+if(LUX_BUILD_PYTHON)
+	file(GLOB LUX_PY_INC_DIR ${INC_DIR}/python3.*)
+	if(NOT EXISTS ${LUX_PY_INC_DIR}/Python.h)
+		message(WARNING "pylux: CPython headers not found under ${INC_DIR}; skipping")
+	else()
+		ADD_LIBRARY(pylux MODULE
+			python/pylux.cpp
+			python/pycontext.cpp
+			python/pydynload.cpp
+			python/pyfleximage.cpp
+		)
+
+		TARGET_INCLUDE_DIRECTORIES(pylux PRIVATE
+			${CMAKE_CURRENT_SOURCE_DIR}
+			${INC_DIR}
+			${LUX_PY_INC_DIR}
+		)
+
+		TARGET_LINK_LIBRARIES(pylux PRIVATE lux2)
+
+		# Extension module.
+		SET_TARGET_PROPERTIES(pylux PROPERTIES
+			PREFIX ""
+			SUFFIX ".so"
+			BUILD_WITH_INSTALL_RPATH TRUE
+			INSTALL_RPATH "$ORIGIN"
+		)
+
+		INSTALL(TARGETS pylux LIBRARY DESTINATION .)
+	endif()
+endif()
+
 # Sanitizer compile & link flags (for debugging).
 set(SANITIZER_FLAGS
     -O3

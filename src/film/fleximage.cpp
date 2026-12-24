@@ -884,6 +884,35 @@ namespace lux2
         return true;
     }
 
+    bool FlexImageFilm::SaveEXR(const std::string &name, bool useHalfFloat,
+                                bool includeZBuffer, int compressionType,
+                                bool tonemapped)
+    {
+        // TODO: includeZBuffer needs the depth buffer.
+        if (includeZBuffer)
+            LOG(LUX_WARNING, LUX_UNIMPLEMENT)
+                << LUX2_UNSUPPORTED_TAG << " luxSaveEXR includeZBuffer";
+
+        std::lock_guard<std::mutex> writeLock(m_writeMutex);
+        std::vector<BufferSet> sets;
+        SnapshotAccum(sets);
+
+        std::vector<RGBColor> rgb;
+        std::vector<float> alpha;
+        if (!BuildDisplayImage(rgb, alpha, tonemapped, sets))
+            return false;
+        if (!m_premultiplyAlpha)
+        {
+            for (size_t i = 0; i < rgb.size(); ++i)
+                rgb[i] *= alpha[i];
+        }
+
+        const std::string out = name.empty() ? (m_filename + ".exr") : name;
+        return WriteOpenEXRImage(3, useHalfFloat, compressionType, out, rgb,
+                                 alpha, m_xCount, m_yCount, m_xres, m_yres,
+                                 m_xStart, m_yStart);
+    }
+
     void FlexImageFilm::SetParameterValue(luxComponentParameters param,
                                           double value, unsigned int index)
     {
