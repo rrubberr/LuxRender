@@ -19,8 +19,8 @@
  *   This project is based on PBRT; see <http://www.pbrt.org>              *
  ***************************************************************************/
 
-#ifndef LUX2_PARAMSET_H
-#define LUX2_PARAMSET_H
+#ifndef LUX2_PARAMSET2_H
+#define LUX2_PARAMSET2_H
 
 #include "core/math/geometry.h"
 #include "core/color/spectrum.h"
@@ -164,4 +164,4 @@ namespace lux2
 
 } // namespace lux2
 
-#endif // LUX2_PARAMSET_H
+#endif // LUX2_PARAMSET2_H
