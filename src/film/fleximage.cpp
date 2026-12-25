@@ -21,6 +21,7 @@
 
 #include "film/fleximage.h"
 
+#include "film/cameraresponse.h"
 #include "core/color/color.h"
 #include "core/color/colorsystem.h"
 #include "core/dynload.h"
@@ -452,6 +453,17 @@ namespace lux2
         out = m_groups;
     }
 
+    void FlexImageFilm::RebuildCameraResponse()
+    {
+        // Only the finished pointer is swapped in.
+        std::shared_ptr<CameraResponse> crf;
+        if (m_cameraResponseEnabled && !m_cameraResponseFile.empty())
+            crf = std::make_shared<CameraResponse>(m_cameraResponseFile);
+
+        std::lock_guard<std::mutex> lock(m_crfMutex);
+        m_cameraResponse = std::move(crf);
+    }
+
     namespace
     {
         // The channels that accumulate linearly and therefore sum across
@@ -657,8 +669,20 @@ namespace lux2
                 tm->Map(xyz, m_xCount, m_yCount, 1.f);
         }
 
+        // Snapshot the cached response.
+        std::shared_ptr<const CameraResponse> crf;
+        if (applyTonemap && m_cameraResponseEnabled)
+        {
+            std::lock_guard<std::mutex> lock(m_crfMutex);
+            crf = m_cameraResponse;
+        }
+
         for (size_t i = 0; i < nPix; ++i)
+        {
             rgb[i] = sc.cs.ToRGBConstrained(xyz[i]);
+            if (crf && crf->validFile)
+                crf->Map(rgb[i]);
+        }
         return true;
     }
 
@@ -1014,6 +1038,10 @@ namespace lux2
         case LUX_FILM_TORGB_Y_BLUE:
             m_csBlue[1] = float(value);
             break;
+        case LUX_FILM_CAMERA_RESPONSE_ENABLED:
+            m_cameraResponseEnabled = value != 0.f;
+            RebuildCameraResponse();
+            break;
         default:
             // TORGB_GAMMA and unimplemented ids are ignored.
             break;
@@ -1074,6 +1102,8 @@ namespace lux2
             return m_csBlue[0];
         case LUX_FILM_TORGB_Y_BLUE:
             return m_csBlue[1];
+        case LUX_FILM_CAMERA_RESPONSE_ENABLED:
+            return m_cameraResponseEnabled ? 1.0 : 0.0;
         default:
             return 0.0;
         }
@@ -1127,6 +1157,8 @@ namespace lux2
             return m_dCsBlue[0];
         case LUX_FILM_TORGB_Y_BLUE:
             return m_dCsBlue[1];
+        case LUX_FILM_CAMERA_RESPONSE_ENABLED:
+            return d_cameraResponseEnabled ? 1.0 : 0.0;
         default:
             return 0.0;
         }
@@ -1141,6 +1173,10 @@ namespace lux2
         case LUX_FILM_LG_NAME:
             SetGroupName(int(index), value);
             break;
+        case LUX_FILM_CAMERA_RESPONSE_FILE:
+            m_cameraResponseFile = value;
+            RebuildCameraResponse();
+            break;
         default:
             break;
         }
@@ -1153,16 +1189,24 @@ namespace lux2
         {
         case LUX_FILM_LG_NAME:
             return GetGroupName(int(index));
+        case LUX_FILM_CAMERA_RESPONSE_FILE:
+            return m_cameraResponseFile;
         default:
             return std::string();
         }
     }
 
     std::string FlexImageFilm::GetDefaultStringParameterValue(
-        luxComponentParameters, unsigned int) const
+        luxComponentParameters param, unsigned int) const
     {
-        // Group names default to empty.
-        return std::string();
+        switch (param)
+        {
+        case LUX_FILM_CAMERA_RESPONSE_FILE:
+            return d_cameraResponseFile;
+        default:
+            // Group names default to empty.
+            return std::string();
+        }
     }
 
     // -----------------------------------------------------------------------
@@ -1272,6 +1316,13 @@ namespace lux2
                   std::begin(film->m_dCsBlue));
         std::copy(std::begin(film->m_csWhite), std::end(film->m_csWhite),
                   std::begin(film->m_dCsWhite));
+
+        // Camera response function.
+        film->m_cameraResponseFile = film->d_cameraResponseFile =
+            params.FindOneString("cameraresponse", "");
+        film->m_cameraResponseEnabled = film->d_cameraResponseEnabled =
+            !film->m_cameraResponseFile.empty();
+        film->RebuildCameraResponse();
 
         return film;
     }

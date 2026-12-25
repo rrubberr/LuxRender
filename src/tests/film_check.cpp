@@ -16,6 +16,7 @@
 // normalized readback, Merge, validity rejection, and premultiplied alpha.
 
 #include "film/fleximage.h"
+#include "film/cameraresponse.h"
 #include "core/color/color.h"
 #include "core/color/colorsystem.h"
 #include "core/dynload.h"
@@ -28,11 +29,15 @@
 #include <enoki/array.h>
 
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <iostream>
 #include <memory>
+#include <string>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 using namespace lux2;
@@ -905,6 +910,199 @@ void CheckFrameBufferReinhard() {
           "reinhard framebuffer matches analytic reference");
 }
 
+// ---------------------------------------------------------------------------
+// Camera response function
+// ---------------------------------------------------------------------------
+
+struct CrfBlock {
+    std::string name; // funcname, e.g. "TestFilmRed"
+    std::vector<float> I;
+    std::vector<float> B;
+};
+
+// Writes a .crf fixture in the layout used by real-world files: name line,
+// graph line, "I =" with the float table on the next line, then B.
+void WriteCrfFile(const std::string &path, const std::vector<CrfBlock> &blocks) {
+    std::ofstream out(path);
+    for (const CrfBlock &b : blocks) {
+        out << b.name << "\ngraph-log-log-pos\nI =\n";
+        for (size_t i = 0; i < b.I.size(); ++i)
+            out << (i ? " " : "") << std::scientific << b.I[i];
+        out << "\nB =\n";
+        for (size_t i = 0; i < b.B.size(); ++i)
+            out << (i ? " " : "") << std::scientific << b.B[i];
+        out << "\n";
+    }
+}
+
+std::vector<float> LinspaceF(float lo, float hi, int n) {
+    std::vector<float> v(n + 1);
+    for (int i = 0; i <= n; ++i)
+        v[i] = lo + (hi - lo) * float(i) / float(n);
+    return v;
+}
+
+void CheckCameraResponsePreset() {
+    CameraResponse crf("Kodachrome_64CD");
+    Check(crf.validFile, "CRF preset Kodachrome_64CD loads");
+
+    bool finiteOut = true, monotone = true;
+    float prev = -1.f;
+    for (int i = 0; i <= 100; ++i) {
+        RGBColor c(float(i) / 100.f);
+        crf.Map(c);
+        if (!std::isfinite(c[0]) || !std::isfinite(c[1]) ||
+            !std::isfinite(c[2]))
+            finiteOut = false;
+        const float y = c.Y();
+        if (y < prev - 1e-5f)
+            monotone = false;
+        prev = y;
+    }
+    Check(finiteOut, "CRF preset Map() is finite");
+    Check(monotone, "CRF preset luma is non-decreasing");
+
+    CameraResponse bogus("NoSuchFilmPreset");
+    Check(!bogus.validFile, "unknown CRF preset name is invalid");
+}
+
+void CheckCameraResponseMonoFile() {
+    const std::string path = "/tmp/lux2crf_mono_check.crf";
+    // Table spans [0.2, 0.8] so the clamping branches are exercised.
+    const std::vector<float> I = LinspaceF(0.2f, 0.8f, 60);
+    const std::vector<float> B = LinspaceF(0.f, 1.f, 60);
+    WriteCrfFile(path, {{"ClampTestRed", I, B}});
+
+    CameraResponse crf(path);
+    Check(crf.validFile, "monochrome CRF fixture loads");
+
+    RGBColor lo(0.1f);
+    crf.Map(lo);
+    Check(Close(lo[0], 0.f, 1e-6f) && Close(lo[1], 0.f, 1e-6f) &&
+              Close(lo[2], 0.f, 1e-6f),
+          "CRF clamps below table min");
+
+    RGBColor hi(0.95f);
+    crf.Map(hi);
+    Check(Close(hi[0], 1.f, 1e-6f) && Close(hi[1], 1.f, 1e-6f) &&
+              Close(hi[2], 1.f, 1e-6f),
+          "CRF clamps above table max");
+
+    // Monochrome maps every channel from luma, so a non-gray input must
+    // produce equal channels.
+    RGBColor c(0.7f, 0.3f, 0.5f);
+    crf.Map(c);
+    Check(c[0] == c[1] && c[1] == c[2],
+          "monochrome CRF maps all channels from luma");
+
+    std::remove(path.c_str());
+}
+
+void CheckCameraResponseColorFile() {
+    const std::string goodPath = "/tmp/lux2crf_color_check.crf";
+    const std::string badPath = "/tmp/lux2crf_mixed_check.crf";
+    const std::vector<float> I = LinspaceF(0.f, 1.f, 50);
+    std::vector<float> Br, Bg, Bb;
+    for (float x : I) {
+        Br.push_back(x * x);
+        Bg.push_back(std::pow(x, 1.8f));
+        Bb.push_back(std::pow(x, 2.4f));
+    }
+    WriteCrfFile(goodPath,
+                 {{"ColorTestRed", I, Br},
+                  {"ColorTestGreen", I, Bg},
+                  {"ColorTestBlue", I, Bb}});
+
+    CameraResponse crf(goodPath);
+    Check(crf.validFile, "color CRF fixture loads");
+    RGBColor c(0.5f, 0.5f, 0.5f);
+    crf.Map(c);
+    Check(c[0] != c[1] && c[1] != c[2],
+          "color CRF maps channels independently");
+
+    // Blocks with mismatched film names must disable the response.
+    WriteCrfFile(badPath,
+                 {{"FilmARed", I, Br},
+                  {"FilmBGreen", I, Bg},
+                  {"FilmBBlue", I, Bb}});
+    CameraResponse bad(badPath);
+    Check(!bad.validFile, "mismatched CRF names disable the response");
+
+    std::remove(goodPath.c_str());
+    std::remove(badPath.c_str());
+}
+
+void CheckCameraResponseGammaCompensation() {
+    const std::string path = "/tmp/lux2crf_gamma_check.crf";
+    // B approximates I^2.2; the constructor must estimate the source gamma
+    // and pre-compensate so the mapped curve is close to identity.
+    const std::vector<float> I = LinspaceF(0.f, 1.f, 100);
+    std::vector<float> B;
+    for (float x : I)
+        B.push_back(std::pow(x, 2.2f));
+    WriteCrfFile(path, {{"GammaTestRed", I, B}});
+
+    CameraResponse crf(path);
+    Check(crf.validFile, "gamma CRF fixture loads");
+
+    float maxerr = 0.f;
+    for (int i = 10; i <= 90; ++i) {
+        const float v = float(i) / 100.f;
+        RGBColor c(v);
+        crf.Map(c);
+        maxerr = std::max(maxerr, std::fabs(c[0] - v));
+    }
+    // Raw table error at v=0.5 would be ~0.28; compensation must remove it.
+    Check(maxerr < 0.05f, "gamma compensation linearizes the response");
+
+    std::remove(path.c_str());
+}
+
+void CheckCameraResponseFilmWiring() {
+    BoxFilter f(0.5f, 0.5f);
+    const float full[4] = {0.f, 1.f, 0.f, 1.f};
+    FlexImageFilm film(32, 32, &f, full, "out", false);
+
+    Check(film.GetParameterValue(LUX_FILM_CAMERA_RESPONSE_ENABLED, 0) == 0.0,
+          "CRF disabled by default");
+
+    const float wl = 500.f;
+    for (int py = 6; py < 26; ++py)
+        for (int px = 6; px < 26; ++px)
+            SplatOne(film, float(px) + 0.5f, float(py) + 0.5f, wl, 0.3f, 1.f,
+                     1.f);
+
+    film.UpdateFrameBuffer();
+    const size_t off = size_t(16) * 32 + size_t(16);
+    float *ffb = film.GetFloatFrameBuffer();
+    const float baseR = ffb[3 * off], baseG = ffb[3 * off + 1],
+                baseB = ffb[3 * off + 2];
+
+    film.SetStringParameterValue(LUX_FILM_CAMERA_RESPONSE_FILE,
+                                 "Kodachrome_64CD", 0);
+    film.SetParameterValue(LUX_FILM_CAMERA_RESPONSE_ENABLED, 1.0, 0);
+    Check(film.GetParameterValue(LUX_FILM_CAMERA_RESPONSE_ENABLED, 0) == 1.0,
+          "CRF enabled flag round-trips");
+    Check(
+        film.GetStringParameterValue(LUX_FILM_CAMERA_RESPONSE_FILE, 0) ==
+            "Kodachrome_64CD",
+        "CRF file name round-trips");
+
+    film.UpdateFrameBuffer();
+    const bool changed = !Close(ffb[3 * off], baseR, 1e-4f) ||
+                         !Close(ffb[3 * off + 1], baseG, 1e-4f) ||
+                         !Close(ffb[3 * off + 2], baseB, 1e-4f);
+    Check(changed, "enabled CRF changes tonemapped output");
+
+    // Disabling must restore the baseline exactly.
+    film.SetParameterValue(LUX_FILM_CAMERA_RESPONSE_ENABLED, 0.0, 0);
+    film.UpdateFrameBuffer();
+    Check(Close(ffb[3 * off], baseR, 1e-6f) &&
+              Close(ffb[3 * off + 1], baseG, 1e-6f) &&
+              Close(ffb[3 * off + 2], baseB, 1e-6f),
+          "disabling CRF restores baseline output");
+}
+
 } // namespace
 
 int main() {
@@ -937,6 +1135,12 @@ int main() {
     CheckTonemapContrastMath();
     CheckTonemapParameters();
     CheckFrameBufferReinhard();
+
+    CheckCameraResponsePreset();
+    CheckCameraResponseMonoFile();
+    CheckCameraResponseColorFile();
+    CheckCameraResponseGammaCompensation();
+    CheckCameraResponseFilmWiring();
 
     if (g_failures == 0) {
         std::cout << "lux2filmcheck: ALL CHECKS PASSED" << std::endl;

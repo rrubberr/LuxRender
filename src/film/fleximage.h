@@ -41,6 +41,7 @@ namespace lux2
 
     struct PluginContext;
     class ToneMap;
+    class CameraResponse;
 
     // PReconstruction filtering happens at output.
     class FlexImageFilm : public Film
@@ -364,6 +365,9 @@ namespace lux2
         // Multichannel linear EXR with beauty.
         bool WriteGroupEXR(const std::vector<BufferSet> &sets) const;
 
+        // (Re)parse the camera response file.
+        void RebuildCameraResponse();
+
         int m_xres, m_yres;
         int m_xStart, m_xCount, m_yStart, m_yCount;
 
@@ -430,6 +434,15 @@ namespace lux2
         float m_dCsGreen[2] = {0.31f, 0.595f};
         float m_dCsBlue[2] = {0.155f, 0.07f};
         float m_dCsWhite[2] = {0.314275f, 0.329411f};
+
+        // Camera response function state and defaults.
+        bool m_cameraResponseEnabled = false;
+        bool d_cameraResponseEnabled = false;
+        std::string m_cameraResponseFile;
+        std::string d_cameraResponseFile;
+        // BuildDisplayImage only reads the cache.
+        std::shared_ptr<CameraResponse> m_cameraResponse;
+        mutable std::mutex m_crfMutex;
     };
 
 } // namespace lux2

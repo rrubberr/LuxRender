@@ -255,6 +255,32 @@ namespace lux2
             return false;
         }
 
+        // KEY\s*=\s*(.*)$ must match exactly at pos.
+        inline bool MatchAssignmentAt(const std::string &s, std::size_t pos,
+                                      const std::string &key,
+                                      std::string *value, std::size_t *end)
+        {
+            std::size_t q = 0;
+            if (!MatchLiteral(s, pos, key, &q))
+                return false;
+            if (q < s.size() &&
+                !std::isspace(static_cast<unsigned char>(s[q])) &&
+                s[q] != '=')
+                return false;
+            q = SkipWs(s, q);
+            if (q >= s.size() || s[q] != '=')
+                return false;
+            q = SkipWs(s, q + 1);
+            std::size_t v = q;
+            while (v < s.size() && s[v] != '\n')
+                ++v;
+            if (value)
+                *value = s.substr(q, v - q);
+            if (end)
+                *end = v;
+            return true;
+        }
+
         // Search for three floats separated by whitespace runs.
         inline bool SearchFloatTriple(const std::string &s, float *a, float *b,
                                       float *c)
