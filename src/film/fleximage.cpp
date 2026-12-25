@@ -21,10 +21,14 @@
 
 #include "film/fleximage.h"
 
+#include "film/aberration.h"
+#include "film/bloom.h"
 #include "film/cameraresponse.h"
+#include "film/vignetting.h"
 #include "core/color/color.h"
 #include "core/color/colorsystem.h"
 #include "core/dynload.h"
+#include "core/film_effect.h"
 #include "core/imageio/exrio.h"
 #include "core/math/math.h"
 #include "core/paramset.h"
@@ -61,6 +65,8 @@ namespace lux2
 
         AllocateSets(1);
     }
+
+    FlexImageFilm::~FlexImageFilm() = default;
 
     void FlexImageFilm::AllocateSets(int groupCount)
     {
@@ -662,6 +668,16 @@ namespace lux2
             alpha.swap(fo);
         }
 
+        // Post processing effects run only on the imaging pass.
+        const FilmEffectContext fctx{m_xres, m_yres, m_xStart, m_yStart,
+                                     m_xCount, m_yCount};
+        if (applyTonemap)
+        {
+            for (const auto &e : m_effects)
+                if (e->Stage() == FilmEffectStage::kPreToneMapXYZ)
+                    e->ApplyXYZ(xyz, fctx);
+        }
+
         if (applyTonemap)
         {
             std::unique_ptr<ToneMap> tm = BuildToneMap();
@@ -682,6 +698,13 @@ namespace lux2
             rgb[i] = sc.cs.ToRGBConstrained(xyz[i]);
             if (crf && crf->validFile)
                 crf->Map(rgb[i]);
+        }
+
+        if (applyTonemap)
+        {
+            for (const auto &e : m_effects)
+                if (e->Stage() == FilmEffectStage::kPostRGB)
+                    e->ApplyRGB(rgb, fctx);
         }
         return true;
     }
@@ -814,6 +837,11 @@ namespace lux2
 
         // The viewport and the render thread can both request output.
         std::lock_guard<std::mutex> writeLock(m_writeMutex);
+
+        // The last frame gets fresh effect layers before writing.
+        if (type & IMAGE_FINAL)
+            for (const auto &e : m_effects)
+                e->ForceUpdate();
 
         const bool anyFile = (type & IMAGE_FILEOUTPUT) != 0;
         if (!anyFile && !(type & IMAGE_FRAMEBUFFER))
@@ -1042,6 +1070,17 @@ namespace lux2
             m_cameraResponseEnabled = value != 0.f;
             RebuildCameraResponse();
             break;
+        case LUX_FILM_BLOOMRADIUS:
+        case LUX_FILM_BLOOMWEIGHT:
+        case LUX_FILM_UPDATEBLOOMLAYER:
+        case LUX_FILM_DELETEBLOOMLAYER:
+        case LUX_FILM_VIGNETTING_ENABLED:
+        case LUX_FILM_VIGNETTING_SCALE:
+        case LUX_FILM_ABERRATION_ENABLED:
+        case LUX_FILM_ABERRATION_AMOUNT:
+            for (const auto &e : m_effects)
+                e->SetParameterValue(param, value);
+            break;
         default:
             // TORGB_GAMMA and unimplemented ids are ignored.
             break;
@@ -1104,6 +1143,21 @@ namespace lux2
             return m_csBlue[1];
         case LUX_FILM_CAMERA_RESPONSE_ENABLED:
             return m_cameraResponseEnabled ? 1.0 : 0.0;
+        case LUX_FILM_BLOOMRADIUS:
+        case LUX_FILM_BLOOMWEIGHT:
+        case LUX_FILM_VIGNETTING_ENABLED:
+        case LUX_FILM_VIGNETTING_SCALE:
+        case LUX_FILM_ABERRATION_ENABLED:
+        case LUX_FILM_ABERRATION_AMOUNT:
+        {
+            for (const auto &e : m_effects)
+            {
+                double out = 0.0;
+                if (e->TryGetParameterValue(param, out))
+                    return out;
+            }
+            return 0.0;
+        }
         default:
             return 0.0;
         }
@@ -1159,6 +1213,18 @@ namespace lux2
             return m_dCsBlue[1];
         case LUX_FILM_CAMERA_RESPONSE_ENABLED:
             return d_cameraResponseEnabled ? 1.0 : 0.0;
+        case LUX_FILM_BLOOMRADIUS:
+            return m_dBloomRadius;
+        case LUX_FILM_BLOOMWEIGHT:
+            return m_dBloomWeight;
+        case LUX_FILM_VIGNETTING_ENABLED:
+            return m_dVignettingEnabled ? 1.0 : 0.0;
+        case LUX_FILM_VIGNETTING_SCALE:
+            return m_dVignettingScale;
+        case LUX_FILM_ABERRATION_ENABLED:
+            return m_dAberrationEnabled ? 1.0 : 0.0;
+        case LUX_FILM_ABERRATION_AMOUNT:
+            return m_dAberrationAmount;
         default:
             return 0.0;
         }
@@ -1323,6 +1389,24 @@ namespace lux2
         film->m_cameraResponseEnabled = film->d_cameraResponseEnabled =
             !film->m_cameraResponseFile.empty();
         film->RebuildCameraResponse();
+
+        // Post processing effects.
+        film->m_dBloomEnabled = params.FindOneBool("bloom_enabled", false);
+        film->m_dBloomRadius = params.FindOneFloat("bloom_radius", 0.07f);
+        film->m_dBloomWeight = params.FindOneFloat("bloom_weight", 0.25f);
+        film->m_dVignettingEnabled =
+            params.FindOneBool("vignetting_enabled", false);
+        film->m_dVignettingScale =
+            params.FindOneFloat("vignetting_scale", 0.4f);
+        film->m_dAberrationEnabled =
+            params.FindOneBool("abberation_enabled", false);
+        film->m_dAberrationAmount =
+            params.FindOneFloat("abberation_amount", 0.005f);
+        for (const char *fx : {"bloom", "aberration", "vignetting"})
+        {
+            if (auto e = MakeFilmEffect(fx, params))
+                film->m_effects.push_back(std::move(e));
+        }
 
         return film;
     }

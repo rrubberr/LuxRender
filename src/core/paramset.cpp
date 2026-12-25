@@ -312,11 +312,17 @@ namespace lux2
                 AddFloat(s, (float *)(params[i]));
             if (s == "aperture_diameter")
                 AddFloat(s, (float *)(params[i]));
+            if (s == "abberation_amount")
+                AddFloat(s, (float *)(params[i]));
             if (s == "b")
                 AddFloat(s, (float *)(params[i]));
             if (s == "baseflatness")
                 AddFloat(s, (float *)(params[i]));
             if (s == "bconst")
+                AddFloat(s, (float *)(params[i]));
+            if (s == "bloom_radius")
+                AddFloat(s, (float *)(params[i]));
+            if (s == "bloom_weight")
                 AddFloat(s, (float *)(params[i]));
             if (s == "brickdepth")
                 AddFloat(s, (float *)(params[i]));
@@ -565,6 +571,8 @@ namespace lux2
             if (s == "vknots")
                 AddFloat(s, (float *)(params[i]),
                          FindOneInt("nv", i) + FindOneInt("vorder", i));
+            if (s == "vignetting_scale")
+                AddFloat(s, (float *)(params[i]));
             if (s == "vscale")
                 AddFloat(s, (float *)(params[i]));
             if (s == "w1")
@@ -832,6 +840,14 @@ namespace lux2
             if (s == "write_tga_gamutclamp")
                 AddBool(s, (bool *)(params[i]));
             if (s == "recenter_mesh")
+                AddBool(s, (bool *)(params[i]));
+
+            // Film post-processing effects
+            if (s == "abberation_enabled")
+                AddBool(s, (bool *)(params[i]));
+            if (s == "bloom_enabled")
+                AddBool(s, (bool *)(params[i]));
+            if (s == "vignetting_enabled")
                 AddBool(s, (bool *)(params[i]));
 
             // std::string parameters

@@ -42,6 +42,7 @@ namespace lux2
     struct PluginContext;
     class ToneMap;
     class CameraResponse;
+    class FilmEffect;
 
     // PReconstruction filtering happens at output.
     class FlexImageFilm : public Film
@@ -61,6 +62,9 @@ namespace lux2
         FlexImageFilm(int xres, int yres, const Filter *filter,
                       const float crop[4], const std::string &filename,
                       bool premultiplyAlpha);
+
+        // Defined out of line.
+        ~FlexImageFilm() override;
 
         int XRes() const override { return m_xres; }
         int YRes() const override { return m_yres; }
@@ -368,6 +372,9 @@ namespace lux2
         // (Re)parse the camera response file.
         void RebuildCameraResponse();
 
+        // Registered post-processing effects.
+        mutable std::vector<std::unique_ptr<FilmEffect>> m_effects;
+
         int m_xres, m_yres;
         int m_xStart, m_xCount, m_yStart, m_yCount;
 
@@ -434,6 +441,15 @@ namespace lux2
         float m_dCsGreen[2] = {0.31f, 0.595f};
         float m_dCsBlue[2] = {0.155f, 0.07f};
         float m_dCsWhite[2] = {0.314275f, 0.329411f};
+
+        // Effect defaults.
+        bool m_dBloomEnabled = false;
+        bool m_dVignettingEnabled = false;
+        bool m_dAberrationEnabled = false;
+        float m_dBloomRadius = 0.07f;
+        float m_dBloomWeight = 0.25f;
+        float m_dVignettingScale = 0.4f;
+        float m_dAberrationAmount = 0.005f;
 
         // Camera response function state and defaults.
         bool m_cameraResponseEnabled = false;
