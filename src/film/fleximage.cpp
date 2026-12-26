@@ -1078,6 +1078,13 @@ namespace lux2
         case LUX_FILM_VIGNETTING_SCALE:
         case LUX_FILM_ABERRATION_ENABLED:
         case LUX_FILM_ABERRATION_AMOUNT:
+        case LUX_FILM_GLARE_AMOUNT:
+        case LUX_FILM_GLARE_RADIUS:
+        case LUX_FILM_GLARE_BLADES:
+        case LUX_FILM_GLARE_THRESHOLD:
+        case LUX_FILM_GLARE_MAP:
+        case LUX_FILM_UPDATEGLARELAYER:
+        case LUX_FILM_DELETEGLARELAYER:
             for (const auto &e : m_effects)
                 e->SetParameterValue(param, value);
             break;
@@ -1149,6 +1156,11 @@ namespace lux2
         case LUX_FILM_VIGNETTING_SCALE:
         case LUX_FILM_ABERRATION_ENABLED:
         case LUX_FILM_ABERRATION_AMOUNT:
+        case LUX_FILM_GLARE_AMOUNT:
+        case LUX_FILM_GLARE_RADIUS:
+        case LUX_FILM_GLARE_BLADES:
+        case LUX_FILM_GLARE_THRESHOLD:
+        case LUX_FILM_GLARE_MAP:
         {
             for (const auto &e : m_effects)
             {
@@ -1225,6 +1237,14 @@ namespace lux2
             return m_dAberrationEnabled ? 1.0 : 0.0;
         case LUX_FILM_ABERRATION_AMOUNT:
             return m_dAberrationAmount;
+        case LUX_FILM_GLARE_AMOUNT:
+            return m_dGlareAmount;
+        case LUX_FILM_GLARE_RADIUS:
+            return m_dGlareRadius;
+        case LUX_FILM_GLARE_BLADES:
+            return m_dGlareBlades;
+        case LUX_FILM_GLARE_THRESHOLD:
+            return m_dGlareThreshold;
         default:
             return 0.0;
         }
@@ -1243,6 +1263,11 @@ namespace lux2
             m_cameraResponseFile = value;
             RebuildCameraResponse();
             break;
+        case LUX_FILM_GLARE_PUPIL:
+        case LUX_FILM_GLARE_LASHES:
+            for (const auto &e : m_effects)
+                e->SetStringParameterValue(param, value);
+            break;
         default:
             break;
         }
@@ -1257,6 +1282,17 @@ namespace lux2
             return GetGroupName(int(index));
         case LUX_FILM_CAMERA_RESPONSE_FILE:
             return m_cameraResponseFile;
+        case LUX_FILM_GLARE_PUPIL:
+        case LUX_FILM_GLARE_LASHES:
+        {
+            for (const auto &e : m_effects)
+            {
+                const std::string s = e->GetStringParameterValue(param);
+                if (!s.empty())
+                    return s;
+            }
+            return std::string();
+        }
         default:
             return std::string();
         }
@@ -1269,6 +1305,10 @@ namespace lux2
         {
         case LUX_FILM_CAMERA_RESPONSE_FILE:
             return d_cameraResponseFile;
+        case LUX_FILM_GLARE_PUPIL:
+            return d_glarePupilFile;
+        case LUX_FILM_GLARE_LASHES:
+            return d_glareLashesFile;
         default:
             // Group names default to empty.
             return std::string();
@@ -1402,10 +1442,34 @@ namespace lux2
             params.FindOneBool("abberation_enabled", false);
         film->m_dAberrationAmount =
             params.FindOneFloat("abberation_amount", 0.005f);
-        for (const char *fx : {"bloom", "aberration", "vignetting"})
+        film->m_dGlareEnabled = params.FindOneBool("glare_enabled", false);
+        film->m_dGlareAmount = params.FindOneFloat("glare_amount", 0.03f);
+        film->m_dGlareRadius = params.FindOneFloat("glare_radius", 0.03f);
+        film->m_dGlareBlades = params.FindOneInt("glare_blades", 3);
+        film->m_dGlareThreshold =
+            params.FindOneFloat("glare_threshold", 0.5f);
+        film->d_glarePupilFile =
+            params.FindOneString("glarepupilfilename", "");
+        film->d_glareLashesFile =
+            params.FindOneString("glarelashesfilename", "");
+        for (const char *fx : {"bloom", "aberration", "vignetting", "glare"})
         {
             if (auto e = MakeFilmEffect(fx, params))
                 film->m_effects.push_back(std::move(e));
+        }
+        // Apply the parsed map filenames to the glare effect.
+        if (!film->d_glarePupilFile.empty() ||
+            !film->d_glareLashesFile.empty())
+        {
+            for (const auto &e : film->m_effects)
+            {
+                if (!film->d_glarePupilFile.empty())
+                    e->SetStringParameterValue(LUX_FILM_GLARE_PUPIL,
+                                               film->d_glarePupilFile);
+                if (!film->d_glareLashesFile.empty())
+                    e->SetStringParameterValue(LUX_FILM_GLARE_LASHES,
+                                               film->d_glareLashesFile);
+            }
         }
 
         return film;

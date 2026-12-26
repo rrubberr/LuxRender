@@ -65,10 +65,14 @@ namespace lux2
             return;
 
         const int w = ctx.xCount, h = ctx.yCount;
+        // A deleted layer stays gone until an explicit update.
+        if (!m_haveLayer && !m_dirty)
+            return;
         if (m_dirty || m_layerW != w || m_layerH != h)
         {
             RebuildLayer(xyz, ctx);
             m_dirty = false;
+            m_haveLayer = true;
         }
 
         // Mix the cached layer in.
@@ -199,10 +203,11 @@ namespace lux2
         case LUX_FILM_DELETEBLOOMLAYER:
             if (value != 0.f)
             {
-                // Drop the layer.
+                // Drop the layer and do not set dirty
                 m_layer.clear();
                 m_layerW = m_layerH = 0;
-                m_dirty = true;
+                m_haveLayer = false;
+                m_dirty = false;
             }
             break;
         default:

@@ -2,12 +2,12 @@
 
 AttributeBegin #  "Suzanne"
 
-Transform [0.399999976158142 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.327660799026489 -0.229430571198463 0.000000000000000 -0.000000000000000 0.229430571198463 0.327660799026489 0.000000000000000 0.000000000000000 0.000000000000000 0.219999998807907 1.000000000000000]
+Transform [0.599999964237213 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.491491258144379 -0.344145894050598 0.000000000000000 -0.000000000000000 0.344145894050598 0.491491258144379 0.000000000000000 0.000000000000000 0.000000000000000 0.329999983310699 1.000000000000000]
 
-NamedMaterial "White"
+NamedMaterial "Sinymetal"
 
 Shape "plymesh"
-	"string filename" ["cameraresponse/Scene/00001/Suzanne_0000_m000.ply"]
+	"string filename" ["cameraresponse/Scene/00000/Suzanne_0000_m000.ply"]
 	"bool generatetangents" ["false"]
 	"bool generatequadrilaterals" ["false"]
 	"string name" ["Suzanne"]
@@ -23,7 +23,7 @@ AttributeBegin #  ""
 NamedMaterial "White"
 
 Shape "plymesh"
-	"string filename" ["cameraresponse/Scene/00001/Cube_001_0000_m000.ply"]
+	"string filename" ["cameraresponse/Scene/00000/Cube_001_0000_m000.ply"]
 	"bool generatetangents" ["false"]
 	"bool generatequadrilaterals" ["false"]
 	"string name" ["Cube.001"]
@@ -35,7 +35,7 @@ AttributeBegin #  ""
 NamedMaterial "Red"
 
 Shape "plymesh"
-	"string filename" ["cameraresponse/Scene/00001/Cube_001_0000_m001.ply"]
+	"string filename" ["cameraresponse/Scene/00000/Cube_001_0000_m001.ply"]
 	"bool generatetangents" ["false"]
 	"bool generatequadrilaterals" ["false"]
 	"string name" ["Cube.001"]
@@ -47,7 +47,7 @@ AttributeBegin #  ""
 NamedMaterial "Green"
 
 Shape "plymesh"
-	"string filename" ["cameraresponse/Scene/00001/Cube_001_0000_m002.ply"]
+	"string filename" ["cameraresponse/Scene/00000/Cube_001_0000_m002.ply"]
 	"bool generatetangents" ["false"]
 	"bool generatequadrilaterals" ["false"]
 	"string name" ["Cube.001"]
@@ -63,7 +63,7 @@ Transform [1.000000000000000 0.000000000000000 0.000000000000000 0.0000000000000
 NamedMaterial "White"
 
 Shape "plymesh"
-	"string filename" ["cameraresponse/Scene/00001/Cube_0000_m000.ply"]
+	"string filename" ["cameraresponse/Scene/00000/Cube_0000_m000.ply"]
 	"bool generatetangents" ["false"]
 	"bool generatequadrilaterals" ["false"]
 	"string name" ["Cube"]

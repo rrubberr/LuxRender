@@ -1,5 +1,14 @@
 # Materials File
 
+MakeNamedMaterial "Sinymetal"
+	"float film" [0.000000000000000]
+	"float filmindex" [1.333299994468689]
+	"color Kr" [0.69999999 0.69999999 0.69999999]
+	"color Ks" [0.04000000 0.04000000 0.04000000]
+	"float uroughness" [0.344999998807907]
+	"float vroughness" [0.075000002980232]
+	"string type" ["shinymetal"]
+
 MakeNamedMaterial "White"
 	"color Kd" [0.44798833 0.44798833 0.44798833]
 	"float sigma" [0.000000000000000]

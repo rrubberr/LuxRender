@@ -450,6 +450,12 @@ namespace lux2
         float m_dBloomWeight = 0.25f;
         float m_dVignettingScale = 0.4f;
         float m_dAberrationAmount = 0.005f;
+        bool m_dGlareEnabled = false;
+        float m_dGlareAmount = 0.03f;
+        float m_dGlareRadius = 0.03f;
+        int m_dGlareBlades = 3;
+        float m_dGlareThreshold = 0.5f;
+        std::string d_glarePupilFile, d_glareLashesFile;
 
         // Camera response function state and defaults.
         bool m_cameraResponseEnabled = false;

@@ -72,6 +72,7 @@ namespace lux2
 
         // Persistent layer.
         bool m_dirty = true;
+        bool m_haveLayer = false;
         int m_layerW = 0, m_layerH = 0;
         std::vector<XYZColor> m_layer;
     };

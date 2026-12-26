@@ -51,6 +51,18 @@ add_lux2_check(
 )
 
 add_lux2_check(
+	NAME lux2fftcheck
+	SOURCES fft_check.cpp
+	LINKS lux2 TBB::tbb Threads::Threads
+)
+
+add_lux2_check(
+	NAME lux2glarecheck
+	SOURCES glare_check.cpp
+	LINKS lux2 TBB::tbb Threads::Threads
+)
+
+add_lux2_check(
 	NAME lux2hugeallocheck
 	SOURCES huge_alloc_check.cpp
 	LINKS lux2

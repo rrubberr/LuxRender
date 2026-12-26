@@ -77,6 +77,17 @@ namespace lux2
             return false;
         }
 
+        // String parameters (pupil/lashes map filenames).
+        virtual void SetStringParameterValue(luxComponentParameters,
+                                             const std::string &)
+        {
+        }
+        virtual std::string GetStringParameterValue(
+            luxComponentParameters) const
+        {
+            return std::string();
+        }
+
         // Force a layer refresh before the last write.
         virtual void ForceUpdate() {}
     };
