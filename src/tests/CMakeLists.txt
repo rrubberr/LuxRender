@@ -193,6 +193,13 @@ add_lux2_check(
 )
 
 add_lux2_check(
+	NAME lux2tgacheck
+	SOURCES tga_check.cpp
+	LINKS lux2
+	WORKING_DIR ${CMAKE_CURRENT_BINARY_DIR}
+)
+
+add_lux2_check(
 	NAME lux2bsdfdispatchcheck
 	SOURCES bsdf_dispatch_check.cpp
 	LINKS lux2 Threads::Threads
