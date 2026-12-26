@@ -86,8 +86,20 @@ namespace lux2
 
             // Pixels outside the pupil stay black.
             std::vector<float> fre(size_t(N) * N);
-            float sum = 0.f;
-            for (size_t i = 0; i < fre.size(); ++i)
+            FloatP vacc(0.f);
+            const size_t npix = fre.size();
+            size_t i = 0;
+            for (; i + PACKET_WIDTH <= npix; i += PACKET_WIDTH)
+            {
+                const FloatP pv = enoki::load_unaligned<FloatP>(p.data() + i);
+                const FloatP lv = enoki::load_unaligned<FloatP>(l.data() + i);
+                const FloatP fv =
+                    enoki::select(enoki::eq(pv, FloatP(0.f)), FloatP(0.f), lv);
+                enoki::store_unaligned(fre.data() + i, fv);
+                vacc += fv;
+            }
+            float sum = enoki::hsum(vacc);
+            for (; i < npix; ++i)
             {
                 fre[i] = (p[i] == 0.f) ? 0.f : l[i];
                 sum += fre[i];
@@ -103,25 +115,55 @@ namespace lux2
             // is |F| at frequency (x - N/2, y - N/2), wrapped.
             constexpr int M = kKernelGrid;
             std::vector<float> kernel(size_t(M) * M);
+
+            // Precompute the Hanning window and wrapped column index over x.
+            const size_t msize = size_t(M);
+            std::vector<float> wx(msize);
+            std::vector<int32_t> colScalar(msize);
+            for (int x = 0; x < M; ++x)
+            {
+                wx[size_t(x)] = Hanning(float(x) / float(N));
+                colScalar[size_t(x)] = int32_t((x - N / 2) & (N - 1));
+            }
+
             double ksum = 0.0;
             for (int y = 0; y < M; ++y)
             {
-                const float wy = Hanning(float(y) / float(N));
+                const float wyScalar = Hanning(float(y) / float(N));
+                const FloatP wy(wyScalar);
                 const size_t v = size_t((y - N / 2) & (N - 1));
-                for (int x = 0; x < M; ++x)
+                const Int32P rowoff(int32_t(v * N));
+                float *krow = kernel.data() + size_t(y) * M;
+                int x = 0;
+                for (; x + int(PACKET_WIDTH) <= M; x += PACKET_WIDTH)
                 {
-                    const float wx = Hanning(float(x) / float(N));
-                    const size_t idx = v * N + size_t((x - N / 2) & (N - 1));
+                    const FloatP wxv =
+                        enoki::load_unaligned<FloatP>(wx.data() + x);
+                    const Int32P idx =
+                        enoki::load_unaligned<Int32P>(colScalar.data() + x) +
+                        rowoff;
+                    const FloatP re = enoki::gather<FloatP>(fre.data(), idx);
+                    const FloatP im = enoki::gather<FloatP>(fim.data(), idx);
+                    const FloatP pow2 = enoki::fmadd(im, im, re * re);
+                    const FloatP k = wxv * wy * pow2;
+                    enoki::store_unaligned(krow + x, k);
+                    ksum += double(enoki::hsum(k));
+                }
+                for (; x < M; ++x)
+                {
+                    const size_t idx = v * N + size_t(colScalar[size_t(x)]);
                     const float re = fre[idx], im = fim[idx];
-                    const float k = wx * wy * (re * re + im * im);
-                    kernel[size_t(y) * M + x] = k;
+                    const float k =
+                        wx[size_t(x)] * wyScalar * (re * re + im * im);
+                    krow[x] = k;
                     ksum += double(k);
                 }
             }
             if (ksum <= 0.0)
                 return false;
 
-            // The kernel sums to one so it preserves energy.
+            // The kernel sums to one so it preserves energy. M*M is not a
+            // whole number of packets, so stay in bounds.
             const float inv = float(1.0 / ksum);
             for (float &k : kernel)
                 k *= inv;
@@ -153,9 +195,9 @@ namespace lux2
             const XYZColor &c01 = pixels[size_t(y2) * w + x1];
             const XYZColor &c11 = pixels[size_t(y2) * w + x2];
 
-            return c00 * ((1.f - tx) * (1.f - ty)) +
-                   c10 * (tx * (1.f - ty)) +
-                   c01 * ((1.f - tx) * ty) + c11 * (tx * ty);
+            // Bilinear blend as two lerps along x, one along y.
+            return enoki::lerp(enoki::lerp(c00, c10, tx),
+                               enoki::lerp(c01, c11, tx), ty);
         }
 
         // Resample in (w*h) rotated by angle about its center into a
@@ -299,8 +341,21 @@ namespace lux2
 
         // Relative threshold scaled to the image's brightest pixel.
         float maxY = 0.f;
-        for (size_t i = 0; i < src.size(); ++i)
-            maxY = std::max(maxY, src[i][1]);
+        {
+            const float *ybase = reinterpret_cast<const float *>(src.data()) + 1;
+            const size_t n = src.size();
+            FloatP vmax(0.f);
+            size_t i = 0;
+            for (; i + PACKET_WIDTH <= n; i += PACKET_WIDTH)
+            {
+                const auto idx = enoki::arange<Int32P>() + Int32P(int32_t(i));
+                vmax = enoki::max(
+                    vmax, enoki::gather<FloatP, sizeof(XYZColor)>(ybase, idx));
+            }
+            maxY = enoki::hmax(vmax);
+            for (; i < n; ++i)
+                maxY = std::max(maxY, src[i][1]);
+        }
         if (maxY <= 0.f)
         {
             // Nothing bright enough to glare.
@@ -376,14 +431,40 @@ namespace lux2
             const int c1 = pair == 0 ? 1 : -1;
 
             // Channel max of the thresholded source.
+            const float *sbase = reinterpret_cast<const float *>(src.data());
             float m0 = 0.f, m1 = 0.f;
-            for (size_t i = 0; i < src.size(); ++i)
             {
-                if (src[i][1] < absThreshold)
-                    continue;
-                m0 = std::max(m0, src[i][c0]);
-                if (c1 >= 0)
-                    m1 = std::max(m1, src[i][c1]);
+                FloatP max0(0.f), max1(0.f);
+                const size_t nsrc = src.size();
+                size_t i = 0;
+                for (; i + PACKET_WIDTH <= nsrc; i += PACKET_WIDTH)
+                {
+                    const auto idx =
+                        enoki::arange<Int32P>() + Int32P(int32_t(i));
+                    const FloatP yv =
+                        enoki::gather<FloatP, sizeof(XYZColor)>(sbase + 1, idx);
+                    const MaskP bright = yv >= FloatP(absThreshold);
+                    const FloatP v0 =
+                        enoki::gather<FloatP, sizeof(XYZColor)>(sbase + c0, idx);
+                    max0 = enoki::max(max0, enoki::select(bright, v0, FloatP(0.f)));
+                    if (c1 >= 0)
+                    {
+                        const FloatP v1 = enoki::gather<FloatP, sizeof(XYZColor)>(
+                            sbase + c1, idx);
+                        max1 =
+                            enoki::max(max1, enoki::select(bright, v1, FloatP(0.f)));
+                    }
+                }
+                m0 = enoki::hmax(max0);
+                m1 = enoki::hmax(max1);
+                for (; i < nsrc; ++i)
+                {
+                    if (src[i][1] < absThreshold)
+                        continue;
+                    m0 = std::max(m0, src[i][c0]);
+                    if (c1 >= 0)
+                        m1 = std::max(m1, src[i][c1]);
+                }
             }
             // Legacy divides by the max unconditionally and produces NaN
             // on zero channels; deliberate divergence.
@@ -400,17 +481,47 @@ namespace lux2
                               {
                                   for (int y = rows.begin(); y != rows.end();
                                        ++y)
-                                      for (int x = 0; x < w; ++x)
+                                  {
+                                      const size_t soff = size_t(y) * w;
+                                      const size_t doff = size_t(y) * fw;
+                                      int x = 0;
+                                      for (; x + int(PACKET_WIDTH) <= w;
+                                           x += PACKET_WIDTH)
                                       {
-                                          const XYZColor &s =
-                                              src[size_t(y) * w + x];
+                                          const auto idx = enoki::arange<Int32P>() +
+                                                           Int32P(int32_t(soff + x));
+                                          const FloatP yv = enoki::gather<
+                                              FloatP, sizeof(XYZColor)>(sbase + 1,
+                                                                        idx);
+                                          const MaskP bright =
+                                              yv >= FloatP(absThreshold);
+                                          const FloatP v0 =
+                                              enoki::gather<FloatP, sizeof(XYZColor)>(
+                                                  sbase + c0, idx) *
+                                              FloatP(inv0);
+                                          enoki::store_unaligned(re.data() + doff + x,
+                                                                 v0, bright);
+                                          if (c1 >= 0)
+                                          {
+                                              const FloatP v1 =
+                                                  enoki::gather<FloatP, sizeof(XYZColor)>(
+                                                      sbase + c1, idx) *
+                                                  FloatP(inv1);
+                                              enoki::store_unaligned(
+                                                  im.data() + doff + x, v1, bright);
+                                          }
+                                      }
+                                      for (; x < w; ++x)
+                                      {
+                                          const XYZColor &s = src[soff + x];
                                           if (s[1] < absThreshold)
                                               continue;
-                                          const size_t o = size_t(y) * fw + x;
+                                          const size_t o = doff + x;
                                           re[o] = s[c0] * inv0;
                                           if (c1 >= 0)
                                               im[o] = s[c1] * inv1;
                                       }
+                                  }
                               });
 
             plan.Forward(re.data(), im.data());
@@ -419,27 +530,48 @@ namespace lux2
             plan.Inverse(re.data(), im.data());
 
             // Centered crop, rescale, clamp >= 0.
+            float *lbase = reinterpret_cast<float *>(m_layer.data());
             tbb::parallel_for(tbb::blocked_range<int>(0, h),
                               [&](const tbb::blocked_range<int> &rows)
                               {
                                   for (int y = rows.begin(); y != rows.end();
                                        ++y)
                                   {
-                                      XYZColor *lrow =
-                                          m_layer.data() + size_t(y) * w;
                                       const float *rrow =
                                           re.data() + size_t(y + off) * fw +
                                           off;
                                       const float *irow =
                                           im.data() + size_t(y + off) * fw +
                                           off;
-                                      for (int x = 0; x < w; ++x)
+                                      int x = 0;
+                                      for (; x + int(PACKET_WIDTH) <= w;
+                                           x += PACKET_WIDTH)
                                       {
-                                          lrow[x][c0] =
-                                              std::max(0.f, rrow[x] * m0);
+                                          const auto idx = enoki::arange<Int32P>() +
+                                                           Int32P(int32_t(size_t(y) * w + x));
+                                          const FloatP rv = enoki::max(
+                                              FloatP(0.f),
+                                              enoki::load_unaligned<FloatP>(rrow + x) *
+                                                  FloatP(m0));
+                                          enoki::scatter<sizeof(XYZColor)>(
+                                              lbase + c0, rv, idx);
                                           if (c1 >= 0)
-                                              lrow[x][c1] =
-                                                  std::max(0.f, irow[x] * m1);
+                                          {
+                                              const FloatP iv = enoki::max(
+                                                  FloatP(0.f),
+                                                  enoki::load_unaligned<FloatP>(irow + x) *
+                                                      FloatP(m1));
+                                              enoki::scatter<sizeof(XYZColor)>(
+                                                  lbase + c1, iv, idx);
+                                          }
+                                      }
+                                      for (; x < w; ++x)
+                                      {
+                                          XYZColor &l =
+                                              m_layer[size_t(y) * w + x];
+                                          l[c0] = std::max(0.f, rrow[x] * m0);
+                                          if (c1 >= 0)
+                                              l[c1] = std::max(0.f, irow[x] * m1);
                                       }
                                   }
                               });

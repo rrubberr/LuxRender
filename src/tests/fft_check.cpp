@@ -55,12 +55,12 @@ namespace
     // Load L lane values from a scalar array.
     V LoadLane(const float *p)
     {
-        return fft_detail::VLoad(p);
+        return enoki::load_unaligned<V>(p);
     }
 
     void StoreLane(float *p, V v)
     {
-        fft_detail::VStore(p, v);
+        enoki::store_unaligned(p, v);
     }
 
     // Lane-major buffers for a batched 1D plan of length n.

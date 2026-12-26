@@ -25,6 +25,7 @@
 #define LUX2_CORE_MATH_FFT_H
 
 #include "core/math/simd_transpose.h"
+#include "core/math/vecp.h"
 
 #include <tbb/blocked_range.h>
 #include <tbb/parallel_for.h>
@@ -41,82 +42,9 @@ namespace lux2
 {
     namespace fft_detail
     {
-        using V = SimdVec;
-        constexpr int kLanes = SimdLanes;
-
-        inline V VSet1(float f)
-        {
-#if defined(__AVX512F__)
-            return _mm512_set1_ps(f);
-#else
-            return _mm256_set1_ps(f);
-#endif
-        }
-
-        inline V VLoad(const float *p)
-        {
-#if defined(__AVX512F__)
-            return _mm512_loadu_ps(p);
-#else
-            return _mm256_loadu_ps(p);
-#endif
-        }
-
-        inline void VStore(float *p, V v)
-        {
-#if defined(__AVX512F__)
-            _mm512_storeu_ps(p, v);
-#else
-            _mm256_storeu_ps(p, v);
-#endif
-        }
-
-        inline V VAdd(V a, V b)
-        {
-#if defined(__AVX512F__)
-            return _mm512_add_ps(a, b);
-#else
-            return _mm256_add_ps(a, b);
-#endif
-        }
-
-        inline V VSub(V a, V b)
-        {
-#if defined(__AVX512F__)
-            return _mm512_sub_ps(a, b);
-#else
-            return _mm256_sub_ps(a, b);
-#endif
-        }
-
-        inline V VMul(V a, V b)
-        {
-#if defined(__AVX512F__)
-            return _mm512_mul_ps(a, b);
-#else
-            return _mm256_mul_ps(a, b);
-#endif
-        }
-
-        // a * b - c
-        inline V VFmsub(V a, V b, V c)
-        {
-#if defined(__AVX512F__)
-            return _mm512_fmsub_ps(a, b, c);
-#else
-            return _mm256_fmsub_ps(a, b, c);
-#endif
-        }
-
-        // a * b + c
-        inline V VFmadd(V a, V b, V c)
-        {
-#if defined(__AVX512F__)
-            return _mm512_fmadd_ps(a, b, c);
-#else
-            return _mm256_fmadd_ps(a, b, c);
-#endif
-        }
+        // The FFT operates on the packet type.
+        using V = FloatP;
+        constexpr int kLanes = PACKET_WIDTH;
 
         // One sample of the L lane signals.
         struct CVec
@@ -126,29 +54,31 @@ namespace lux2
 
         inline CVec VAddC(CVec a, CVec b)
         {
-            return {VAdd(a.re, b.re), VAdd(a.im, b.im)};
+            return {a.re + b.re, a.im + b.im};
         }
 
         inline CVec VSubC(CVec a, CVec b)
         {
-            return {VSub(a.re, b.re), VSub(a.im, b.im)};
+            return {a.re - b.re, a.im - b.im};
         }
 
         // Multiply by the scalar twiddle wr + i*wi.
         inline CVec VMulW(CVec a, float wr, float wi)
         {
-            const V r = VSet1(wr), i = VSet1(wi);
-            return {VFmsub(a.re, r, VMul(a.im, i)),
-                    VFmadd(a.re, i, VMul(a.im, r))};
+            const V r(wr), i(wi);
+            return {enoki::fmsub(a.re, r, a.im * i),
+                    enoki::fmadd(a.re, i, a.im * r)};
         }
 
-        // In-register L x L tile transpose (rows become lanes).
-        inline void TransposeTile(V v[kLanes])
+        // In register L * L tile transpose (rows become lanes).
+        inline void TransposeTile(V *v)
         {
 #if defined(__AVX512F__)
-            Transpose16x16Shuffle(v, v);
+            Transpose16x16Shuffle(reinterpret_cast<__m512 *>(v),
+                                  reinterpret_cast<__m512 *>(v));
 #else
-            Transpose8x8(v, v);
+            Transpose8x8(reinterpret_cast<__m256 *>(v),
+                         reinterpret_cast<__m256 *>(v));
 #endif
         }
     } // namespace fft_detail
@@ -174,14 +104,18 @@ namespace lux2
         using V = fft_detail::V;
 
         // n must be a power of two >= 2.
-        explicit FFTPlan(int n) : m_n(n), m_twRe(n), m_twIm(n)
+        explicit FFTPlan(int n) : m_n(n), m_twRe(size_t(n)), m_twIm(size_t(n))
         {
             assert(IsPowerOfTwo(n) && n >= 2);
-            for (int k = 0; k < n; ++k)
+            // e^{-2 pi i k / n}, built one packet at a time.
+            const V step(float(-2.0 * M_PI / double(n)));
+            for (int k = 0; k < n; k += fft_detail::kLanes)
             {
-                const double a = -2.0 * M_PI * double(k) / double(n);
-                m_twRe[k] = float(std::cos(a));
-                m_twIm[k] = float(std::sin(a));
+                const V idx = enoki::arange<V>() + V(float(k));
+                const V ang = idx * step;
+                const MaskP tail = idx < V(float(n));
+                enoki::store_unaligned(m_twRe.data() + k, enoki::cos(ang), tail);
+                enoki::store_unaligned(m_twIm.data() + k, enoki::sin(ang), tail);
             }
         }
 
@@ -219,10 +153,8 @@ namespace lux2
                         const CVec apc = VAddC(a, c), amc = VSubC(a, c);
                         const CVec bpd = VAddC(b, d), bmd = VSubC(b, d);
                         // t1 = amc - i*bmd, t3 = amc + i*bmd
-                        const CVec t1{VAdd(amc.re, bmd.im),
-                                      VSub(amc.im, bmd.re)};
-                        const CVec t3{VSub(amc.re, bmd.im),
-                                      VAdd(amc.im, bmd.re)};
+                        const CVec t1{amc.re + bmd.im, amc.im - bmd.re};
+                        const CVec t3{amc.re - bmd.im, amc.im + bmd.re};
 
                         yR[q + s * (4 * p)] = apc.re + bpd.re;
                         yI[q + s * (4 * p)] = apc.im + bpd.im;
@@ -266,11 +198,11 @@ namespace lux2
         void Inverse(V *re, V *im, V *scratch) const
         {
             Forward(im, re, scratch);
-            const V scale = fft_detail::VSet1(1.f / float(m_n));
+            const V scale(1.f / float(m_n));
             for (int k = 0; k < m_n; ++k)
             {
-                re[k] = fft_detail::VMul(re[k], scale);
-                im[k] = fft_detail::VMul(im[k], scale);
+                re[k] *= scale;
+                im[k] *= scale;
             }
         }
 
@@ -280,7 +212,7 @@ namespace lux2
         std::vector<float> m_twRe, m_twIm;
     };
 
-    // 2D complex DFT over separate float planes of size W x H.
+    // 2D complex DFT over separate float planes of size W * H.
     class FFT2DPlan
     {
     public:
@@ -318,8 +250,8 @@ namespace lux2
                                           {
                                               const size_t o =
                                                   size_t(y0 + j) * W + x0;
-                                              vr[j] = VLoad(re + o);
-                                              vi[j] = VLoad(im + o);
+                                              vr[j] = enoki::load_unaligned<V>(re + o);
+                                              vi[j] = enoki::load_unaligned<V>(im + o);
                                           }
                                           TransposeTile(vr);
                                           TransposeTile(vi);
@@ -346,8 +278,8 @@ namespace lux2
                                           {
                                               const size_t o =
                                                   size_t(y0 + j) * W + x0;
-                                              VStore(re + o, vr[j]);
-                                              VStore(im + o, vi[j]);
+                                              enoki::store_unaligned(re + o, vr[j]);
+                                              enoki::store_unaligned(im + o, vi[j]);
                                           }
                                       }
                                   }
@@ -368,8 +300,8 @@ namespace lux2
                                       {
                                           const size_t o =
                                               size_t(y) * W + x0;
-                                          sr[y] = VLoad(re + o);
-                                          si[y] = VLoad(im + o);
+                                          sr[y] = enoki::load_unaligned<V>(re + o);
+                                          si[y] = enoki::load_unaligned<V>(im + o);
                                       }
                                       m_cols.Forward(sr.data(), si.data(),
                                                      scr.data());
@@ -377,8 +309,8 @@ namespace lux2
                                       {
                                           const size_t o =
                                               size_t(y) * W + x0;
-                                          VStore(re + o, sr[y]);
-                                          VStore(im + o, si[y]);
+                                          enoki::store_unaligned(re + o, sr[y]);
+                                          enoki::store_unaligned(im + o, si[y]);
                                       }
                                   }
                               });
@@ -412,25 +344,38 @@ namespace lux2
     inline void ComplexMul(float *ar, float *ai, const float *br,
                            const float *bi, size_t n)
     {
-        using namespace fft_detail;
+        using V = fft_detail::V;
+        constexpr size_t kLanes = size_t(fft_detail::kLanes);
         assert(n % kLanes == 0);
         tbb::parallel_for(
             tbb::blocked_range<size_t>(0, n, 16384),
             [&](const tbb::blocked_range<size_t> &r)
             {
                 size_t k = r.begin();
-                for (; k + size_t(kLanes) <= r.end(); k += kLanes)
+                for (; k + kLanes <= r.end(); k += kLanes)
                 {
-                    const V xr = VLoad(ar + k), xi = VLoad(ai + k);
-                    const V yr = VLoad(br + k), yi = VLoad(bi + k);
-                    VStore(ar + k, VFmsub(xr, yr, VMul(xi, yi)));
-                    VStore(ai + k, VFmadd(xr, yi, VMul(xi, yr)));
+                    const V xr = enoki::load_unaligned<V>(ar + k);
+                    const V xi = enoki::load_unaligned<V>(ai + k);
+                    const V yr = enoki::load_unaligned<V>(br + k);
+                    const V yi = enoki::load_unaligned<V>(bi + k);
+                    enoki::store_unaligned(ar + k,
+                                           enoki::fmsub(xr, yr, xi * yi));
+                    enoki::store_unaligned(ai + k,
+                                           enoki::fmadd(xr, yi, xi * yr));
                 }
-                for (; k != r.end(); ++k)
+                // Masked tail for a range boundary that is not lane aligned.
+                if (k != r.end())
                 {
-                    const float xr = ar[k], xi = ai[k];
-                    ar[k] = xr * br[k] - xi * bi[k];
-                    ai[k] = xr * bi[k] + xi * br[k];
+                    const MaskP m = enoki::arange<UInt32P>() <
+                                    UInt32P(uint32_t(r.end() - k));
+                    const V xr = enoki::load_unaligned<V>(ar + k, m);
+                    const V xi = enoki::load_unaligned<V>(ai + k, m);
+                    const V yr = enoki::load_unaligned<V>(br + k, m);
+                    const V yi = enoki::load_unaligned<V>(bi + k, m);
+                    enoki::store_unaligned(ar + k,
+                                           enoki::fmsub(xr, yr, xi * yi), m);
+                    enoki::store_unaligned(ai + k,
+                                           enoki::fmadd(xr, yi, xi * yr), m);
                 }
             });
     }
