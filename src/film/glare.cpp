@@ -21,6 +21,9 @@
 
 #include "film/glare.h"
 
+#include "core/error.h"
+#include "core/imageio/readimage.h"
+#include "core/math/fft.h"
 #include "core/paramset.h"
 
 #include <tbb/blocked_range.h>
@@ -33,6 +36,107 @@ namespace lux2
 {
     namespace
     {
+        // The pupil/lashes are resampled to 512x512 and the grid is 513x513.
+        constexpr int kGlareGrid = 512;
+        constexpr int kKernelGrid = kGlareGrid + 1;
+
+        // Legacy Hanning a - b*cos(2*pi*nx), a = b = 0.5.
+        inline float Hanning(float nx)
+        {
+            return 0.5f - 0.5f * std::cos(2.f * float(M_PI) * nx);
+        }
+
+        // Channel averaged luminance of a loaded image, resampled to
+        // w*h with nearest neighbour sampling (floor(x * srcW / w)).
+        std::vector<float> ResizeLuminance(const NormalizedImage &img, int w,
+                                           int h)
+        {
+            std::vector<float> out(size_t(w) * size_t(h));
+            const int nc = img.channels;
+            for (int y = 0; y < h; ++y)
+            {
+                // CImg interp=1 reads source floor(y * srcH / h).
+                const int sy = std::min(int(y * img.height / h), img.height - 1);
+                for (int x = 0; x < w; ++x)
+                {
+                    const int sx = std::min(int(x * img.width / w), img.width - 1);
+                    const float *p = img.data.data() +
+                                     (size_t(sy) * img.width + sx) * nc;
+                    out[size_t(y) * w + x] =
+                        nc < 3 ? p[0] : (p[0] + p[1] + p[2]) * (1.f / 3.f);
+                }
+            }
+            return out;
+        }
+
+        // Build the frame kernel spectrum.
+        bool BuildKernelSpectrum(const std::string &pupilFile,
+                                 const std::string &lashesFile, int fw, int fh,
+                                 std::vector<float> *kre,
+                                 std::vector<float> *kim)
+        {
+            constexpr int N = kGlareGrid;
+            NormalizedImage pupil, lashes;
+            if (!LoadNormalizedImage(pupilFile, &pupil) ||
+                !LoadNormalizedImage(lashesFile, &lashes))
+                return false;
+
+            const std::vector<float> p = ResizeLuminance(pupil, N, N);
+            const std::vector<float> l = ResizeLuminance(lashes, N, N);
+
+            // Pixels outside the pupil stay black.
+            std::vector<float> fre(size_t(N) * N);
+            float sum = 0.f;
+            for (size_t i = 0; i < fre.size(); ++i)
+            {
+                fre[i] = (p[i] == 0.f) ? 0.f : l[i];
+                sum += fre[i];
+            }
+            if (sum <= 0.f)
+                return false;
+
+            std::vector<float> fim(size_t(N) * N, 0.f);
+            FFT2DPlan np(N, N);
+            np.Forward(fre.data(), fim.data());
+
+            // Centered power spectrum on the 513x513 grid where spectr(x, y)
+            // is |F| at frequency (x - N/2, y - N/2), wrapped.
+            constexpr int M = kKernelGrid;
+            std::vector<float> kernel(size_t(M) * M);
+            double ksum = 0.0;
+            for (int y = 0; y < M; ++y)
+            {
+                const float wy = Hanning(float(y) / float(N));
+                const size_t v = size_t((y - N / 2) & (N - 1));
+                for (int x = 0; x < M; ++x)
+                {
+                    const float wx = Hanning(float(x) / float(N));
+                    const size_t idx = v * N + size_t((x - N / 2) & (N - 1));
+                    const float re = fre[idx], im = fim[idx];
+                    const float k = wx * wy * (re * re + im * im);
+                    kernel[size_t(y) * M + x] = k;
+                    ksum += double(k);
+                }
+            }
+            if (ksum <= 0.0)
+                return false;
+
+            // The kernel sums to one so it preserves energy.
+            const float inv = float(1.0 / ksum);
+            for (float &k : kernel)
+                k *= inv;
+
+            // Pad at (0,0) of the frame canvas and transform.
+            kre->assign(size_t(fw) * fh, 0.f);
+            kim->assign(size_t(fw) * fh, 0.f);
+            for (int y = 0; y < M; ++y)
+                std::copy_n(kernel.data() + size_t(y) * M, M,
+                            kre->data() + size_t(y) * fw);
+            FFT2DPlan frame(fw, fh);
+            frame.Forward(kre->data(), kim->data());
+            return true;
+        }
+
         // Bilinear sample of a w*h XYZ grid at (x, y), clamped at borders.
         inline XYZColor BilinearSampleXYZ(const std::vector<XYZColor> &pixels,
                                           int w, int h, float x, float y)
@@ -193,14 +297,6 @@ namespace lux2
     {
         const int w = ctx.xCount, h = ctx.yCount;
 
-        // Classic mode needs a positive radius.
-        if (m_radius <= 0.f)
-        {
-            m_haveLayer = false;
-            m_layer.clear();
-            return;
-        }
-
         // Relative threshold scaled to the image's brightest pixel.
         float maxY = 0.f;
         for (size_t i = 0; i < src.size(); ++i)
@@ -215,10 +311,140 @@ namespace lux2
             return;
         }
 
+        // Map mode else classic on load/composite failure.
+        if (m_useMap)
+        {
+            if (RebuildMap(src, w, h, maxY * m_threshold))
+            {
+                m_layerW = w;
+                m_layerH = h;
+                m_haveLayer = true;
+                return;
+            }
+            LOG(LUX_WARNING, LUX_BADFILE)
+                << "Error loading glare map files, falling back to classic "
+                   "mode";
+        }
+
+        // Classic mode needs a positive radius.
+        if (m_radius <= 0.f)
+        {
+            m_haveLayer = false;
+            m_layer.clear();
+            return;
+        }
+
         RebuildClassic(src, w, h, maxY * m_threshold);
         m_layerW = w;
         m_layerH = h;
         m_haveLayer = true;
+    }
+
+    bool GlareEffect::RebuildMap(const std::vector<XYZColor> &src, int w,
+                                 int h, float absThreshold)
+    {
+        // Legacy fft_w = src + kernel/2, rounded up to a power of two.
+        const int fw = NextPowerOfTwo(std::max(w + kGlareGrid / 2, kKernelGrid));
+        const int fh = NextPowerOfTwo(std::max(h + kGlareGrid / 2, kKernelGrid));
+
+        // Kernel cache keyed by (files, frame size).
+        if (!m_kernelValid || m_kernelPupil != m_pupilFile ||
+            m_kernelLashes != m_lashesFile || m_kernelW != fw ||
+            m_kernelH != fh)
+        {
+            m_kernelValid = BuildKernelSpectrum(m_pupilFile, m_lashesFile, fw,
+                                                fh, &m_kernelRe, &m_kernelIm);
+            m_kernelPupil = m_pupilFile;
+            m_kernelLashes = m_lashesFile;
+            m_kernelW = fw;
+            m_kernelH = fh;
+        }
+        if (!m_kernelValid)
+            return false;
+
+        const size_t n = size_t(fw) * size_t(fh);
+        const int off = kGlareGrid / 2; // legacy dst(x + kernel/2) offset
+        std::vector<float> re(n), im(n);
+        FFT2DPlan plan(fw, fh);
+
+        m_layer.assign(size_t(w) * size_t(h), XYZColor(0.f));
+
+        // (X, Y) packed, then (Z, imag = 0).
+        for (int pair = 0; pair < 2; ++pair)
+        {
+            const int c0 = pair == 0 ? 0 : 2;
+            const int c1 = pair == 0 ? 1 : -1;
+
+            // Channel max of the thresholded source.
+            float m0 = 0.f, m1 = 0.f;
+            for (size_t i = 0; i < src.size(); ++i)
+            {
+                if (src[i][1] < absThreshold)
+                    continue;
+                m0 = std::max(m0, src[i][c0]);
+                if (c1 >= 0)
+                    m1 = std::max(m1, src[i][c1]);
+            }
+            // Legacy divides by the max unconditionally and produces NaN
+            // on zero channels; deliberate divergence.
+            if (m0 <= 0.f && m1 <= 0.f)
+                continue;
+            const float inv0 = m0 > 0.f ? 1.f / m0 : 0.f;
+            const float inv1 = m1 > 0.f ? 1.f / m1 : 0.f;
+
+            // The source is w wide, the canvas fw wide.
+            std::fill(re.begin(), re.end(), 0.f);
+            std::fill(im.begin(), im.end(), 0.f);
+            tbb::parallel_for(tbb::blocked_range<int>(0, h),
+                              [&](const tbb::blocked_range<int> &rows)
+                              {
+                                  for (int y = rows.begin(); y != rows.end();
+                                       ++y)
+                                      for (int x = 0; x < w; ++x)
+                                      {
+                                          const XYZColor &s =
+                                              src[size_t(y) * w + x];
+                                          if (s[1] < absThreshold)
+                                              continue;
+                                          const size_t o = size_t(y) * fw + x;
+                                          re[o] = s[c0] * inv0;
+                                          if (c1 >= 0)
+                                              im[o] = s[c1] * inv1;
+                                      }
+                              });
+
+            plan.Forward(re.data(), im.data());
+            ComplexMul(re.data(), im.data(), m_kernelRe.data(),
+                       m_kernelIm.data(), n);
+            plan.Inverse(re.data(), im.data());
+
+            // Centered crop, rescale, clamp >= 0.
+            tbb::parallel_for(tbb::blocked_range<int>(0, h),
+                              [&](const tbb::blocked_range<int> &rows)
+                              {
+                                  for (int y = rows.begin(); y != rows.end();
+                                       ++y)
+                                  {
+                                      XYZColor *lrow =
+                                          m_layer.data() + size_t(y) * w;
+                                      const float *rrow =
+                                          re.data() + size_t(y + off) * fw +
+                                          off;
+                                      const float *irow =
+                                          im.data() + size_t(y + off) * fw +
+                                          off;
+                                      for (int x = 0; x < w; ++x)
+                                      {
+                                          lrow[x][c0] =
+                                              std::max(0.f, rrow[x] * m0);
+                                          if (c1 >= 0)
+                                              lrow[x][c1] =
+                                                  std::max(0.f, irow[x] * m1);
+                                      }
+                                  }
+                              });
+        }
+        return true;
     }
 
     void GlareEffect::RebuildClassic(const std::vector<XYZColor> &src, int w,
@@ -362,8 +588,10 @@ namespace lux2
             m_lashesFile = value;
             break;
         default:
-            break;
+            return;
         }
+        // Specifying a map filename implies map mode.
+        m_useMap = !m_pupilFile.empty() || !m_lashesFile.empty();
     }
 
     std::string

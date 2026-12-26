@@ -1,0 +1,37 @@
+# Geometry File
+
+AttributeBegin #  "Cube.001"
+
+Transform [0.010000004433095 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.010000004433095 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.010000004433095 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 1.000000000000000]
+
+NamedMaterial "Emissive"
+
+AreaLightSource "area"
+	"float importance" [1.000000000000000]
+	"float gain" [1.000000000000000]
+	"float power" [100.000000000000000]
+	"float efficacy" [17.000000000000000]
+	"integer nsamples" [1]
+	"texture L" ["LampSpectrum"]
+
+Shape "plymesh"
+	"string filename" ["lashmap/Scene/00001/Cube_002_0000_m000.ply"]
+	"bool generatetangents" ["false"]
+	"bool generatequadrilaterals" ["false"]
+	"string name" ["Cube.001"]
+
+AttributeEnd # ""
+
+AttributeBegin #  "Cube"
+
+Transform [1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 1.000000000000000]
+
+NamedMaterial "Black"
+
+Shape "plymesh"
+	"string filename" ["lashmap/Scene/00001/Cube_001_0000_m000.ply"]
+	"bool generatetangents" ["false"]
+	"bool generatequadrilaterals" ["false"]
+	"string name" ["Cube"]
+
+AttributeEnd # ""

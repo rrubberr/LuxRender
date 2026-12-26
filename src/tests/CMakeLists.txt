@@ -56,11 +56,16 @@ add_lux2_check(
 	LINKS lux2 TBB::tbb Threads::Threads
 )
 
+# Legacy lashes map, plus synthetic maps.
+set(LUX2_GLARE_DATA ${CMAKE_CURRENT_SOURCE_DIR}/glare_ref)
+
 add_lux2_check(
 	NAME lux2glarecheck
 	SOURCES glare_check.cpp
 	LINKS lux2 TBB::tbb Threads::Threads
+	ARG ${LUX2_GLARE_DATA}
 )
+set_tests_properties(lux2glarecheck PROPERTIES TIMEOUT 300)
 
 add_lux2_check(
 	NAME lux2hugeallocheck

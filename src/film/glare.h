@@ -71,6 +71,10 @@ namespace lux2
                           const FilmEffectContext &ctx);
         void RebuildClassic(const std::vector<XYZColor> &src, int w, int h,
                             float absThreshold);
+        // Map mode. Returns false when the map images cannot be loaded
+        // or the composite is empty (falls back to classic).
+        bool RebuildMap(const std::vector<XYZColor> &src, int w, int h,
+                        float absThreshold);
 
         bool m_enabled;
         float m_amount, m_radius;
@@ -80,6 +84,12 @@ namespace lux2
         // Map mode state.
         bool m_useMap = false;
         std::string m_pupilFile, m_lashesFile;
+
+        // Cached kernel spectrum K-hat at padded frame size.
+        bool m_kernelValid = false;
+        std::string m_kernelPupil, m_kernelLashes;
+        int m_kernelW = 0, m_kernelH = 0;
+        std::vector<float> m_kernelRe, m_kernelIm;
 
         // Persistent layer.
         bool m_dirty = false;

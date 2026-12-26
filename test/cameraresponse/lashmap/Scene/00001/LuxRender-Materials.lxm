@@ -1,0 +1,14 @@
+# Materials File
+
+MakeNamedMaterial "Emissive"
+	"color Kd" [0.63999999 0.63999999 0.63999999]
+	"float sigma" [0.000000000000000]
+	"string type" ["matte"]
+
+Texture "LampSpectrum" "color" "lampspectrum"
+	"string name" ["Incandescent2"]
+
+MakeNamedMaterial "Black"
+	"color Kd" [0.00000000 0.00000000 0.00000000]
+	"float sigma" [0.000000000000000]
+	"string type" ["matte"]
