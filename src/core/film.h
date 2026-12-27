@@ -74,10 +74,11 @@ namespace lux2
         virtual int DisplayInterval() const { return 0; }
         virtual int WriteInterval() const { return 0; }
 
-        // Splat contributions.
+        // Splat contributions. zDepth is the camera-to-first-hit distance.
         virtual void Splat(const FloatP &x, const FloatP &y,
                            const SWCSpectrumP &L, const SpectrumWavelengthsP &sw,
-                           const FloatP &alpha, const FloatP &weight) = 0;
+                           const FloatP &alpha, const FloatP &weight,
+                           const FloatP &zDepth) = 0;
 
         // Light tracing splats into a separate buffer without weighted mean normalization.
         virtual void SplatLight(const FloatP & /*x*/, const FloatP & /*y*/,
@@ -169,7 +170,7 @@ namespace lux2
         virtual float *GetFloatFrameBuffer() { return nullptr; }
         virtual float *GetAlphaBuffer() { return nullptr; }
 
-        // TODO: Depth buffer (xres*yres floats). Not yet accumulated!
+        // Flattened depth, or nullptr when the film does not track depth.
         virtual float *GetZBuffer() { return nullptr; }
 
         // Parameter access.

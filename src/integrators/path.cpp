@@ -90,7 +90,7 @@ namespace lux2
                 if (any(finished))
                 {
                     retire.Push({st.x, st.y, st.alpha, st.camWeight, st.L,
-                                 st.core.sw.w},
+                                 st.core.sw.w, st.zDepth},
                                 finished);
                     retire.Flush(dest, false);
                 }

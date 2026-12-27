@@ -213,6 +213,7 @@ namespace lux2
                 // geometric.
                 const MaskP first = hitMask && eq(mL.v, Int32P(1));
                 mL.alpha = select(first, FloatP(1.f), mL.alpha);
+                mL.firstT = select(first, ev.hit.t, mL.firstT);
 
                 const Point3fP pNew = ev.hit.p;
                 const Vector3fP dv = pNew - mL.prevP;

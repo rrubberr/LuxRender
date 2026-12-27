@@ -293,6 +293,7 @@ namespace lux2
             WfTimer wt(WF_PH_RETIRE);
             float fx[PACKET_WIDTH], fy[PACKET_WIDTH], fL[PACKET_WIDTH];
             float falpha[PACKET_WIDTH], fw[PACKET_WIDTH], fwt[PACKET_WIDTH];
+            float fz[PACKET_WIDTH];
             const size_t n = sched.retireQueue.size();
             for (size_t base = 0; base < n; base += PACKET_WIDTH)
             {
@@ -305,6 +306,7 @@ namespace lux2
                         fx[i] = fy[i] = fL[i] = falpha[i] = 0.f;
                         fw[i] = 0.f; // padding lane
                         fwt[i] = 650.f;
+                        fz[i] = 0.f;
                         continue;
                     }
                     const uint32_t s = sched.retireQueue[base + i];
@@ -315,6 +317,7 @@ namespace lux2
                     falpha[i] = tbl.alpha[s];
                     fw[i] = tbl.camWeight[s];
                     fwt[i] = tbl.w[s];
+                    fz[i] = tbl.zdepth[s];
                 }
                 SpectrumWavelengthsP sw;
                 sw.FromWavelength(enoki::load_unaligned<FloatP>(fwt));
@@ -322,7 +325,8 @@ namespace lux2
                            enoki::load_unaligned<FloatP>(fy),
                            SWCSpectrumP(enoki::load_unaligned<FloatP>(fL)), sw,
                            enoki::load_unaligned<FloatP>(falpha),
-                           enoki::load_unaligned<FloatP>(fw));
+                           enoki::load_unaligned<FloatP>(fw),
+                           enoki::load_unaligned<FloatP>(fz));
                 WfStatSplatted(int(cnt));
             }
             // pending==0 when every connector finished reading this sample's paths.

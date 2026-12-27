@@ -38,6 +38,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cfloat>
 #include <cmath>
 #include <cstddef>
 #include <cstring>
@@ -94,8 +95,24 @@ namespace lux2
         AllocateSets(n);
     }
 
+    void FlexImageFilm::AllocateZ()
+    {
+        const size_t n = size_t(m_xCount) * size_t(m_yCount);
+        m_zV.assign(n, 0.f);
+        m_zW.assign(n, 0.f);
+        m_zFlat.clear();
+    }
+
+    void FlexImageFilm::EnableZBuffer()
+    {
+        m_writeEXRZBuf = true;
+        AllocateZ();
+    }
+
     void FlexImageFilm::Clear()
     {
+        std::fill(m_zV.begin(), m_zV.end(), 0.f);
+        std::fill(m_zW.begin(), m_zW.end(), 0.f);
         for (BufferSet &s : m_groups)
         {
             std::fill(s.bX.begin(), s.bX.end(), 0.f);
@@ -115,7 +132,8 @@ namespace lux2
     void FlexImageFilm::Splat(const FloatP &x, const FloatP &y,
                               const SWCSpectrumP &L,
                               const SpectrumWavelengthsP &sw,
-                              const FloatP &alpha, const FloatP &weight)
+                              const FloatP &alpha, const FloatP &weight,
+                              const FloatP &zDepth)
     {
         XYZColorP xyzP = SWCToXYZ(L, sw);
 
@@ -165,6 +183,21 @@ namespace lux2
         enoki::scatter_add(bufZ, weight * xyzP[2], idx, ok);
         enoki::scatter_add(bufA, alpha * weight, idx, ok);
         enoki::scatter_add(bufW, weight, idx, ok);
+
+        // Depth: unweighted average of first-hit distances, legacy
+        // semantics. Skip background (INF/0) and non-finite lanes.
+        if (!m_zV.empty())
+        {
+            const MaskP zok =
+                ok && (zDepth > FloatP(0.f)) && enoki::isfinite(zDepth);
+            if (enoki::any(zok))
+            {
+                float *pzV = m_zV.data();
+                float *pzW = m_zW.data();
+                enoki::scatter_add(pzV, zDepth, idx, zok);
+                enoki::scatter_add(pzW, FloatP(1.f), idx, zok);
+            }
+        }
     }
 
     void FlexImageFilm::SetIndirectXYZ(const float *xyz3PerPixel)
@@ -248,9 +281,53 @@ namespace lux2
                 d.bW[i] += s.bW[i];
             }
         }
+        // Depth is film level; sum the accumulators.
+        if (!m_zV.empty() && o->m_zV.size() == m_zV.size())
+            for (size_t i = 0; i < m_zV.size(); ++i)
+            {
+                m_zV[i] += o->m_zV[i];
+                m_zW[i] += o->m_zW[i];
+            }
         m_totalCommitted.fetch_add(
             o->m_totalCommitted.load(std::memory_order_relaxed),
             std::memory_order_relaxed);
+    }
+
+    float *FlexImageFilm::GetZBuffer()
+    {
+        if (m_zV.empty())
+            return nullptr;
+        const size_t n = m_zV.size();
+        m_zFlat.resize(n);
+        for (size_t i = 0; i < n; ++i)
+            m_zFlat[i] = m_zW[i] > 0.f ? m_zV[i] / m_zW[i] : 0.f;
+        return m_zFlat.data();
+    }
+
+    void FlexImageFilm::BuildZPlane(std::vector<float> &z) const
+    {
+        const size_t n = m_zV.size();
+        z.assign(n, 0.f);
+        if (m_zbufNormalization != 2) // only MinMax transforms, as legacy
+        {
+            for (size_t i = 0; i < n; ++i)
+                z[i] = m_zW[i] > 0.f ? m_zV[i] / m_zW[i] : 0.f;
+            return;
+        }
+        float mn = FLT_MAX, mx = 0.f;
+        for (size_t i = 0; i < n; ++i)
+        {
+            if (m_zW[i] <= 0.f)
+                continue;
+            const float d = m_zV[i] / m_zW[i];
+            mn = std::min(mn, d);
+            mx = std::max(mx, d);
+        }
+        const float span = mx - mn;
+        for (size_t i = 0; i < n; ++i)
+            z[i] = (m_zW[i] > 0.f && span > 0.f)
+                       ? (m_zV[i] / m_zW[i] - mn) / span
+                       : 0.f;
     }
 
     void FlexImageFilm::GetPixelNormalized(int x, int y, float xyz[3],
@@ -498,7 +575,9 @@ namespace lux2
 
     size_t FlexImageFilm::SnapshotBytes() const
     {
-        size_t bytes = sizeof(double); // m_totalCommitted
+        // m_totalCommitted, then each group set, then the Z block.
+        size_t bytes = sizeof(double) + sizeof(uint32_t) +
+                       2 * m_zV.size() * sizeof(float);
         for (const BufferSet &s : m_groups)
         {
             bytes += sizeof(uint64_t); // iPasses
@@ -525,6 +604,10 @@ namespace lux2
                           { put(v.data(), v.size() * sizeof(float)); });
             put(s.iRGB.data(), s.iRGB.size() * sizeof(float));
         }
+        const uint32_t zn = uint32_t(m_zV.size());
+        put(&zn, sizeof zn);
+        put(m_zV.data(), m_zV.size() * sizeof(float));
+        put(m_zW.data(), m_zW.size() * sizeof(float));
     }
 
     void FlexImageFilm::CombineSnapshots(
@@ -567,6 +650,24 @@ namespace lux2
                 for (float &x : d.iRGB)
                     x += w * Take<float>(p);
             }
+        }
+
+        // Depth accumulators trail each node's groups.
+        std::fill(m_zV.begin(), m_zV.end(), 0.f);
+        std::fill(m_zW.begin(), m_zW.end(), 0.f);
+        for (size_t k = 0; k < cur.size(); ++k)
+        {
+            auto &p = cur[k];
+            const uint32_t zn = Take<uint32_t>(p);
+            if (m_zV.size() == zn)
+            {
+                for (size_t i = 0; i < zn; ++i)
+                    m_zV[i] += Take<float>(p);
+                for (size_t i = 0; i < zn; ++i)
+                    m_zW[i] += Take<float>(p);
+            }
+            else
+                p += size_t(zn) * 2 * sizeof(float);
         }
     }
 
@@ -648,6 +749,16 @@ namespace lux2
             }
         }
 
+        const FilmEffectContext fctx{m_xres, m_yres, m_xStart, m_yStart,
+                                     m_xCount, m_yCount};
+        // Denoising needs the pixel means before filtering.
+        if (applyTonemap)
+        {
+            for (const auto &e : m_effects)
+                if (e->Stage() == FilmEffectStage::kPreFilterXYZ)
+                    e->ApplyXYZ(xyz, fctx);
+        }
+
         // Convolve the pixel means with the filter g = h (x) box.
         if (m_filter->GetXWidth() > 0.5f || m_filter->GetYWidth() > 0.5f)
         {
@@ -669,8 +780,6 @@ namespace lux2
         }
 
         // Post processing effects run only on the imaging pass.
-        const FilmEffectContext fctx{m_xres, m_yres, m_xStart, m_yStart,
-                                     m_xCount, m_yCount};
         if (applyTonemap)
         {
             for (const auto &e : m_effects)
@@ -707,6 +816,34 @@ namespace lux2
                     e->ApplyRGB(rgb, fctx);
         }
         return true;
+    }
+
+    bool FlexImageFilm::WriteEXRRGBA(const std::string &out, bool useHalfFloat,
+                                     int compressionType,
+                                     const std::vector<RGBColor> &rgb,
+                                     const std::vector<float> &alpha) const
+    {
+        if (m_zV.empty())
+            return WriteOpenEXRImage(3, useHalfFloat, compressionType, out, rgb,
+                                     alpha, m_xCount, m_yCount, m_xres, m_yres,
+                                     m_xStart, m_yStart);
+
+        std::vector<float> z;
+        BuildZPlane(z);
+        const size_t nPix = size_t(m_xCount) * size_t(m_yCount);
+        std::vector<float> r(nPix), g(nPix), b(nPix);
+        for (size_t i = 0; i < nPix; ++i)
+        {
+            r[i] = rgb[i][0];
+            g[i] = rgb[i][1];
+            b[i] = rgb[i][2];
+        }
+        std::vector<EXRChannel> chans = {
+            {"R", r.data()},  {"G", g.data()},       {"B", b.data()},
+            {"A", alpha.data()}, {"Z", z.data()}};
+        return WriteOpenEXRChannels(useHalfFloat, compressionType, out, chans,
+                                    m_xCount, m_yCount, m_xres, m_yres,
+                                    m_xStart, m_yStart);
     }
 
     bool FlexImageFilm::WriteGroupEXR(const std::vector<BufferSet> &sets) const
@@ -766,6 +903,12 @@ namespace lux2
             addPlane("beauty.B", std::move(b));
         }
         addPlane("A", std::vector<float>(alpha));
+        if (!m_zV.empty())
+        {
+            std::vector<float> z;
+            BuildZPlane(z);
+            addPlane("Z", std::move(z));
+        }
 
         // AOV planes get the same filter as beauty.
         const bool doFilter = m_filter->GetXWidth() > 0.5f ||
@@ -878,9 +1021,8 @@ namespace lux2
                     for (size_t i = 0; i < rgb.size(); ++i)
                         rgb[i] *= alpha[i];
                 }
-                WriteOpenEXRImage(3, m_writeEXRHalf, 1, m_filename + ".exr",
-                                  rgb, alpha, m_xCount, m_yCount, m_xres,
-                                  m_yres, m_xStart, m_yStart);
+                WriteEXRRGBA(m_filename + ".exr", m_writeEXRHalf, 1, rgb,
+                             alpha);
             }
         }
 
@@ -899,9 +1041,7 @@ namespace lux2
                 for (size_t i = 0; i < exrRgb.size(); ++i)
                     exrRgb[i] *= alpha[i];
             }
-            WriteOpenEXRImage(3, m_writeEXRHalf, 1, m_filename + ".exr", exrRgb,
-                              alpha, m_xCount, m_yCount, m_xres, m_yres,
-                              m_xStart, m_yStart);
+            WriteEXRRGBA(m_filename + ".exr", m_writeEXRHalf, 1, exrRgb, alpha);
         }
 
         const ColorSystem cs(m_csRed[0], m_csRed[1], m_csGreen[0], m_csGreen[1],
@@ -954,10 +1094,10 @@ namespace lux2
                                 bool includeZBuffer, int compressionType,
                                 bool tonemapped)
     {
-        // TODO: includeZBuffer needs the depth buffer.
-        if (includeZBuffer)
+        if (includeZBuffer && m_zV.empty())
             LOG(LUX_WARNING, LUX_UNIMPLEMENT)
-                << LUX2_UNSUPPORTED_TAG << " luxSaveEXR includeZBuffer";
+                << "luxSaveEXR includeZBuffer: no Z-buffer enabled on this "
+                   "film (set \"write_exr_ZBuf\" \"true\")";
 
         std::lock_guard<std::mutex> writeLock(m_writeMutex);
         std::vector<BufferSet> sets;
@@ -974,9 +1114,7 @@ namespace lux2
         }
 
         const std::string out = name.empty() ? (m_filename + ".exr") : name;
-        return WriteOpenEXRImage(3, useHalfFloat, compressionType, out, rgb,
-                                 alpha, m_xCount, m_yCount, m_xres, m_yres,
-                                 m_xStart, m_yStart);
+        return WriteEXRRGBA(out, useHalfFloat, compressionType, rgb, alpha);
     }
 
     void FlexImageFilm::SetParameterValue(luxComponentParameters param,
@@ -1085,6 +1223,8 @@ namespace lux2
         case LUX_FILM_GLARE_MAP:
         case LUX_FILM_UPDATEGLARELAYER:
         case LUX_FILM_DELETEGLARELAYER:
+        case LUX_FILM_BM3D_ENABLED:
+        case LUX_FILM_BM3D_STRENGTH:
             for (const auto &e : m_effects)
                 e->SetParameterValue(param, value);
             break;
@@ -1161,6 +1301,8 @@ namespace lux2
         case LUX_FILM_GLARE_BLADES:
         case LUX_FILM_GLARE_THRESHOLD:
         case LUX_FILM_GLARE_MAP:
+        case LUX_FILM_BM3D_ENABLED:
+        case LUX_FILM_BM3D_STRENGTH:
         {
             for (const auto &e : m_effects)
             {
@@ -1245,6 +1387,10 @@ namespace lux2
             return m_dGlareBlades;
         case LUX_FILM_GLARE_THRESHOLD:
             return m_dGlareThreshold;
+        case LUX_FILM_BM3D_ENABLED:
+            return m_dBM3DEnabled ? 1.0 : 0.0;
+        case LUX_FILM_BM3D_STRENGTH:
+            return m_dBM3DStrength;
         default:
             return 0.0;
         }
@@ -1365,6 +1511,15 @@ namespace lux2
             params.FindOneBool("write_exr_applyimaging", true);
         film->m_writePNG = params.FindOneBool("write_png", true);
         film->m_writePNG16 = params.FindOneBool("write_png_16bit", false);
+        film->m_writeEXRZBuf = params.FindOneBool("write_exr_ZBuf", false);
+        // Legacy value set: "None" | "Min/Max" | "Camera Start/End clip".
+        const std::string znorm = params.FindOneString(
+            "write_exr_zbuf_normalizationtype", "None");
+        film->m_zbufNormalization =
+            znorm == "Camera Start/End clip" ? 1
+                                             : (znorm == "Min/Max" ? 2 : 0);
+        if (film->m_writeEXRZBuf)
+            film->AllocateZ();
         film->m_writeInterval = params.FindOneInt("writeinterval", 60);
         film->m_flmWriteInterval =
             params.FindOneInt("flmwriteinterval", film->m_writeInterval);
@@ -1452,7 +1607,10 @@ namespace lux2
             params.FindOneString("glarepupilfilename", "");
         film->d_glareLashesFile =
             params.FindOneString("glarelashesfilename", "");
-        for (const char *fx : {"bloom", "aberration", "vignetting", "glare"})
+        film->m_dBM3DEnabled = params.FindOneBool("bm3d_enabled", false);
+        film->m_dBM3DStrength = params.FindOneFloat("bm3d_strength", 1.f);
+        for (const char *fx :
+             {"bm3d", "bloom", "aberration", "vignetting", "glare"})
         {
             if (auto e = MakeFilmEffect(fx, params))
                 film->m_effects.push_back(std::move(e));

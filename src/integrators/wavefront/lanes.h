@@ -29,6 +29,7 @@
 #include "integrators/wavefront/lane/lane_core.h"
 
 #include "core/math/geometry.h"
+#include "core/math/math.h"
 #include "core/math/ray.h"
 #include "core/math/vecp.h"
 
@@ -51,10 +52,11 @@ namespace lux2
             using MaskP    = enoki::mask_t<Value>;
 
             LaneCore core;
-            UInt32P path; // pool path id
-            UInt32P slot; // sample slot
-            Int32P v;     // vertices written
-            FloatP alpha; // film coverage
+            UInt32P path;   // pool path id
+            UInt32P slot;   // sample slot
+            Int32P v;       // vertices written
+            FloatP alpha;   // film coverage
+            FloatP firstT;  // first hit distance
             FloatP prevPdf, prevCosi;
             Point3fP prevP;
             Normal3fP prevN;
@@ -84,6 +86,7 @@ namespace lux2
                 s.slot = plan.sampleIdx;
                 s.v = Int32P(0);
                 s.alpha = FloatP(0.f);
+                s.firstT = FloatP(INF_F);
                 s.prevPdf = FloatP(0.f);
                 s.prevCosi = FloatP(0.f);
                 s.prevP = cam.o;
@@ -99,8 +102,8 @@ namespace lux2
 
         using EyeLanes = EyeLanesT<FloatP>;
 
-        LUX2_BLEND_T(EyeLanesT, core, path, slot, v, alpha, prevPdf, prevCosi,
-                     prevP, prevN, prevRecvHasN, misAns, misB,
+        LUX2_BLEND_T(EyeLanesT, core, path, slot, v, alpha, firstT, prevPdf,
+                     prevCosi, prevP, prevN, prevRecvHasN, misAns, misB,
                      misRevPrev, specPrev)
 
         // Light subpath lane.

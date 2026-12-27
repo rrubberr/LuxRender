@@ -42,6 +42,7 @@ namespace lux2
         {
             std::vector<float> x, y;       // film position
             std::vector<float> alpha;      // coverage (0 = background = miss)
+            std::vector<float> zdepth;     // first hit distance (0 = none)
             std::vector<float> camWeight;  // camera throughput
             std::vector<float> L;          // accumulated radiance (SWCSpectrumP)
             std::vector<float> w;          // sampled wavelength
@@ -70,6 +71,7 @@ namespace lux2
                 x.assign(nSlots, 0.f);
                 y.assign(nSlots, 0.f);
                 alpha.assign(nSlots, 0.f);
+                zdepth.assign(nSlots, 0.f);
                 camWeight.assign(nSlots, 0.f);
                 L.assign(nSlots, 0.f);
                 w.assign(nSlots, 0.f);

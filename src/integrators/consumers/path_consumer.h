@@ -69,6 +69,7 @@ namespace lux2
         MaskP specularBounce;
         MaskP prevRecvHasN;
         FloatP x, y, camWeight; // film position and weight for retire
+        FloatP zDepth; // camera-to-first-hit distance, INF_F if none
 
         static PathLanes Fresh(const PixelPlan &plan)
         {
@@ -101,12 +102,13 @@ namespace lux2
             s.x = plan.x;
             s.y = plan.y;
             s.camWeight = plan.camWeight;
+            s.zDepth = FloatP(INF_F);
             return s;
         }
     };
 
     LUX2_BLEND(PathLanes, core, L, alpha, prevPdf, prevP, prevN, depth, bounce,
-               specularBounce, prevRecvHasN, x, y, camWeight)
+               specularBounce, prevRecvHasN, x, y, camWeight, zDepth)
 
     class PathConsumer
     {
@@ -223,8 +225,9 @@ namespace lux2
             if (any(hitMask))
             {
                 // First surface hit sets coverage. Transparency is geometric.
-                alpha = select(hitMask && eq(depth, Int32P(0)), FloatP(1.f),
-                               alpha);
+                const MaskP first = hitMask && eq(depth, Int32P(0));
+                alpha = select(first, FloatP(1.f), alpha);
+                mL.zDepth = select(first, hit.t, mL.zDepth);
                 MaskP emCount =
                     hitMask && neq(hit.lightID, UInt32P(LUX_NO_LIGHT));
                 if (!m_cfg.FULL_MIS && m_cfg.NEE)

@@ -26,6 +26,7 @@
 
 #include "core/color/color.h"
 #include "core/film.h"
+#include "core/math/math.h"
 #include "core/math/vecp.h"
 
 #include <enoki/array.h>
@@ -43,6 +44,7 @@ namespace lux2
         FloatP alpha, camWeight;
         FloatP L; // SWCSpectrumP is FloatP
         FloatP w; // sw.w
+        FloatP z; // first-hit depth (INF_F = background)
     };
 
     // Batche retired samples so Push can compact with enoki::compress.
@@ -57,12 +59,14 @@ namespace lux2
         {
             float *px = bx + n, *py = by + n, *pL = bL + n;
             float *pwl = bwl + n, *pa = ba + n, *pwt = bwt + n;
+            float *pz = bz + n;
             const size_t c = enoki::compress(px, r.x, finished);
             enoki::compress(py, r.y, finished);
             enoki::compress(pL, r.L, finished);
             enoki::compress(pwl, r.w, finished);
             enoki::compress(pa, r.alpha, finished);
             enoki::compress(pwt, r.camWeight, finished);
+            enoki::compress(pz, r.z, finished);
             n += c;
         }
 
@@ -83,9 +87,12 @@ namespace lux2
                 };
                 SpectrumWavelengthsP sw;
                 sw.FromWavelength(loadMasked(bwl));
+                // Background lanes carry INF_F and the film skips them.
+                const FloatP z = select(real, enoki::load_unaligned<FloatP>(bz),
+                                        FloatP(INF_F));
                 dest.Splat(loadMasked(bx), loadMasked(by),
                            SWCSpectrumP(loadMasked(bL)), sw,
-                           loadMasked(ba), loadMasked(bwt));
+                           loadMasked(ba), loadMasked(bwt), z);
                 // Compact the remainder to the front.
                 const size_t rem = n - take;
                 std::memmove(bx, bx + take, rem * sizeof(float));
@@ -94,12 +101,13 @@ namespace lux2
                 std::memmove(bwl, bwl + take, rem * sizeof(float));
                 std::memmove(ba, ba + take, rem * sizeof(float));
                 std::memmove(bwt, bwt + take, rem * sizeof(float));
+                std::memmove(bz, bz + take, rem * sizeof(float));
                 n = rem;
             }
         }
 
     private:
-        float bx[CAP], by[CAP], bL[CAP], bwl[CAP], ba[CAP], bwt[CAP];
+        float bx[CAP], by[CAP], bL[CAP], bwl[CAP], ba[CAP], bwt[CAP], bz[CAP];
         size_t n = 0;
     };
 } // namespace lux2

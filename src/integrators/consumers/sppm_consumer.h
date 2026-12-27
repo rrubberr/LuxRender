@@ -252,6 +252,10 @@ namespace lux2
                 if (!any(vtxAlive))
                     return;
 
+                // First surface hit camera distance for the film Z-buffer.
+                mL.zDepth = select(hitMask && eq(depth, Int32P(0)), ev.hit.t,
+                                   mL.zDepth);
+
                 // Classify.
                 MaskP storeSurf(false);
                 if (any(hitMask))

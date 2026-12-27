@@ -81,7 +81,7 @@ namespace lux2
         // Accumulation at the generating pixel.
         void Splat(const FloatP &x, const FloatP &y, const SWCSpectrumP &L,
                    const SpectrumWavelengthsP &sw, const FloatP &alpha,
-                   const FloatP &weight) override;
+                   const FloatP &weight, const FloatP &zDepth) override;
 
         // Light splats add into the light buffer.
         void SplatLight(const FloatP &x, const FloatP &y,
@@ -140,6 +140,12 @@ namespace lux2
         unsigned char *GetFrameBuffer() override;
         float *GetFloatFrameBuffer() override;
         float *GetAlphaBuffer() override;
+
+        // Depth buffer
+        float *GetZBuffer() override;
+
+        // Turn on depth accumulation after construction.
+        void EnableZBuffer();
 
         // Accumulation buffers of the active group.
         const HugeVector<float> &BufX() const { return Active().bX; }
@@ -290,6 +296,18 @@ namespace lux2
         // Allocate display buffers.
         void CreateFrameBuffer();
 
+        // Allocate the Z accumulators to the crop area.
+        void AllocateZ();
+
+        // Normalized depth plane for EXR output (crop-sized).
+        void BuildZPlane(std::vector<float> &z) const;
+
+        // RGBA EXR appends a Z channel when the depth buffer is enabled.
+        bool WriteEXRRGBA(const std::string &out, bool useHalfFloat,
+                          int compressionType,
+                          const std::vector<RGBColor> &rgb,
+                          const std::vector<float> &alpha) const;
+
         // ToneMap built from current parameters.
         std::unique_ptr<ToneMap> BuildToneMap() const;
 
@@ -402,6 +420,12 @@ namespace lux2
         std::vector<float> m_floatFrameBuffer;
         std::vector<float> m_alphaBuffer;
 
+        // Z-buffer state.
+        HugeVector<float> m_zV, m_zW;   // sum of depths, sample count
+        std::vector<float> m_zFlat;     // GetZBuffer() scratch
+        bool m_writeEXRZBuf = false;
+        int m_zbufNormalization = 0;    // 0 none, 1 camera_start_end (stub), 2 minmax
+
         const Filter *m_filter; // owned by the Scene
         bool m_premultiplyAlpha;
         std::string m_filename;
@@ -456,6 +480,8 @@ namespace lux2
         int m_dGlareBlades = 3;
         float m_dGlareThreshold = 0.5f;
         std::string d_glarePupilFile, d_glareLashesFile;
+        bool m_dBM3DEnabled = false;
+        float m_dBM3DStrength = 1.f;
 
         // Camera response function state and defaults.
         bool m_cameraResponseEnabled = false;

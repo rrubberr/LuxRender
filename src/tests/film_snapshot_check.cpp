@@ -185,16 +185,18 @@ void CheckExportRoundTrip()
 {
     GaussianFilter f(2.f, 2.f, 2.f);
     MAKE_FILM(a);
+    a.EnableZBuffer();
     // One splat so BufY is nonzero at the generating pixel.
     SpectrumWavelengthsP sw;
     sw.FromWavelength(FloatP(550.f));
     a.Splat(FloatP(4.5f), FloatP(4.5f), SWCSpectrumP(1.f), sw, FloatP(1.f),
-            FloatP(1.f));
+            FloatP(1.f), FloatP(2.5f));
 
     std::vector<std::byte> buf(a.SnapshotBytes());
     a.ExportSnapshot(buf.data());
 
     MAKE_FILM(m);
+    m.EnableZBuffer();
     std::vector<const std::byte *> nodes{buf.data()};
     m.CombineSnapshots(std::span<const std::byte *const>(nodes));
 
@@ -206,6 +208,27 @@ void CheckExportRoundTrip()
     Check(ok, "single-node export/combine round-trips BufY");
     Check(Close(float(SumY(m)), float(SumY(a))),
           "single-node combine preserves total BufY");
+
+    // The film-level Z accumulators ride along in the snapshot too.
+    if (const float *za = a.GetZBuffer(); za)
+    {
+        const float *zm = m.GetZBuffer();
+        bool zok = zm != nullptr;
+        for (size_t i = 0; zok && i < size_t(8) * 8; ++i)
+            if (!Close(zm[i], za[i]))
+                zok = false;
+        Check(zok, "single-node export/combine round-trips the Z buffer");
+    }
+    else
+    {
+        Check(false, "Z buffer available after EnableZBuffer");
+    }
+
+    // A master without a Z-buffer must still consume the payload cleanly.
+    MAKE_FILM(m2);
+    m2.CombineSnapshots(std::span<const std::byte *const>(nodes));
+    Check(Close(float(SumY(m2)), float(SumY(a))),
+          "combine into a master without a Z buffer stays aligned");
 }
 
 } // namespace

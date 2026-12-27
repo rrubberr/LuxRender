@@ -34,6 +34,7 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <string>
 #include <thread>
@@ -63,11 +64,11 @@ float RandUnit() { return float(std::rand()) / float(RAND_MAX); }
 
 // Broadcast a scalar splat of a monochromatic spectrum value at wl.
 void SplatOne(Film &film, float px, float py, float wl, float L,
-              float alpha, float weight) {
+              float alpha, float weight, float z = 0.f) {
     SpectrumWavelengthsP sw;
     sw.FromWavelength(FloatP(wl));
     film.Splat(FloatP(px), FloatP(py), SWCSpectrumP(L), sw, FloatP(alpha),
-               FloatP(weight));
+               FloatP(weight), FloatP(z));
 }
 
 XYZColorP ExpectedXYZ(float wl, float L) {
@@ -164,6 +165,48 @@ void CheckSplatReadback() {
     Check(nxyz[0] == 0.f && nalpha == 0.f, "single-tap: neighbor untouched");
     film.GetPixelNormalized(60, 60, nxyz, &nalpha);
     Check(nxyz[0] == 0.f && nalpha == 0.f, "far pixel unsampled");
+}
+
+// Z-buffer: unweighted average of positive finite depths, 0 untouched.
+void CheckZBuffer() {
+    GaussianFilter f(2.f, 2.f, 2.f);
+    const float full[4] = {0.f, 1.f, 0.f, 1.f};
+    FlexImageFilm film(64, 64, &f, full, "out", false);
+
+    Check(film.GetZBuffer() == nullptr,
+          "no depth buffer before EnableZBuffer");
+    SplatOne(film, 32.5f, 32.5f, 500.f, 1.f, 1.f, 1.f, 4.f);
+
+    film.EnableZBuffer();
+    float *z = film.GetZBuffer();
+    Check(z != nullptr, "depth buffer after EnableZBuffer");
+    const size_t nPix = 64 * 64;
+    Check(z[32 * 64 + 32] == 0.f, "pre-enable splat not recorded");
+
+    SplatOne(film, 32.5f, 32.5f, 500.f, 1.f, 1.f, 1.f, 2.f);
+    SplatOne(film, 32.5f, 32.5f, 500.f, 1.f, 1.f, 1.f, 4.f);
+    // Background (INF) and zero-depth splats must not count.
+    SplatOne(film, 32.5f, 32.5f, 500.f, 1.f, 0.f, 1.f,
+             std::numeric_limits<float>::infinity());
+    z = film.GetZBuffer();
+    Check(Close(z[32 * 64 + 32], 3.f), "depth averages (2+4)/2 = 3");
+    Check(z[10 * 64 + 10] == 0.f, "untouched pixel depth is 0");
+
+    // Merge sums the accumulators: averaging across films.
+    FlexImageFilm b(64, 64, &f, full, "out", false);
+    b.EnableZBuffer();
+    SplatOne(b, 32.5f, 32.5f, 500.f, 1.f, 1.f, 1.f, 9.f);
+    film.Merge(&b);
+    z = film.GetZBuffer();
+    Check(Close(z[32 * 64 + 32], 5.f), "merged depth averages (2+4+9)/3 = 5");
+
+    // Clear resets depth.
+    film.Clear();
+    z = film.GetZBuffer();
+    bool allZero = true;
+    for (size_t i = 0; i < nPix; ++i)
+        if (z[i] != 0.f) allZero = false;
+    Check(allZero, "Clear resets depth");
 }
 
 // Merging two films equals a film that received all splats directly.
@@ -1113,6 +1156,7 @@ int main() {
     CheckCropWindow();
     CheckWeightConservation();
     CheckSplatReadback();
+    CheckZBuffer();
     CheckMerge();
     CheckValidity();
     CheckPremultiply();

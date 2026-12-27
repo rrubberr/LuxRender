@@ -26,6 +26,7 @@
 #include "core/sampler.h"
 
 #include <algorithm>
+#include <cmath>
 #include <enoki/array.h>
 
 namespace lux2
@@ -107,6 +108,7 @@ namespace lux2
                 const uint32_t s = slotA[i];
                 tbl.L[s] = 0.f;
                 tbl.alpha[s] = 0.f;
+                tbl.zdepth[s] = 0.f;
                 tbl.seed[s] = seedA[i];
                 tbl.sidx[s] = sidxA[i];
             }
@@ -260,11 +262,13 @@ namespace lux2
         {
             alignas(64) uint32_t pathA[PACKET_WIDTH], slotA[PACKET_WIDTH];
             alignas(64) float dieA[PACKET_WIDTH], alphaA[PACKET_WIDTH];
+            alignas(64) float tA[PACKET_WIDTH];
             alignas(64) int32_t vi[PACKET_WIDTH];
             enoki::store_unaligned(dieA, select(dying, FloatP(1.f), FloatP(0.f)));
             enoki::store_unaligned(pathA, lane.path);
             enoki::store_unaligned(slotA, lane.slot);
             enoki::store_unaligned(alphaA, lane.alpha);
+            enoki::store_unaligned(tA, lane.firstT);
             enoki::store_unaligned(vi, lane.v);
             for (size_t i = 0; i < PACKET_WIDTH; ++i)
             {
@@ -272,8 +276,10 @@ namespace lux2
                     continue;
                 const uint32_t p = pathA[i];
                 ps.n[p] = uint32_t(vi[i] < 0 ? 0 : vi[i]);
-                // Record the final alpha.
+                // Record the final alpha and first hit depth.
                 sched.tbl.alpha[slotA[i]] = alphaA[i];
+                sched.tbl.zdepth[slotA[i]] =
+                    (tA[i] > 0.f && std::isfinite(tA[i])) ? tA[i] : 0.f;
                 // The path stays allocated until the sample retires.
                 sched.OnEyeDone(slotA[i], p);
             }

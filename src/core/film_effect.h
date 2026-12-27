@@ -37,6 +37,7 @@ namespace lux2
     // Where an effect sits in the display pipeline.
     enum class FilmEffectStage
     {
+        kPreFilterXYZ,  // linear XYZ pixel means, before filter convolution
         kPreToneMapXYZ, // linear XYZ, after filter convolution
         kPostRGB        // display RGB, after tonemap/camera response
     };
