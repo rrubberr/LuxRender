@@ -196,6 +196,42 @@ namespace lux2
         rows[7] = _mm512_shuffle_ps(q1, q3, _MM_SHUFFLE(3, 2, 3, 2));
     }
 
+    // Two independent 8x8 transposes.
+    inline void Transpose8x8Dual(const __m512 in[8], __m512 out[8])
+    {
+        const __m512 a0 = _mm512_unpacklo_ps(in[0], in[1]);
+        const __m512 a1 = _mm512_unpackhi_ps(in[0], in[1]);
+        const __m512 a2 = _mm512_unpacklo_ps(in[2], in[3]);
+        const __m512 a3 = _mm512_unpackhi_ps(in[2], in[3]);
+        const __m512 b0 = _mm512_unpacklo_ps(in[4], in[5]);
+        const __m512 b1 = _mm512_unpackhi_ps(in[4], in[5]);
+        const __m512 b2 = _mm512_unpacklo_ps(in[6], in[7]);
+        const __m512 b3 = _mm512_unpackhi_ps(in[6], in[7]);
+
+        const __m512 t0 = _mm512_shuffle_ps(a0, a2, _MM_SHUFFLE(1, 0, 1, 0));
+        const __m512 t1 = _mm512_shuffle_ps(a0, a2, _MM_SHUFFLE(3, 2, 3, 2));
+        const __m512 t2 = _mm512_shuffle_ps(a1, a3, _MM_SHUFFLE(1, 0, 1, 0));
+        const __m512 t3 = _mm512_shuffle_ps(a1, a3, _MM_SHUFFLE(3, 2, 3, 2));
+        const __m512 u0 = _mm512_shuffle_ps(b0, b2, _MM_SHUFFLE(1, 0, 1, 0));
+        const __m512 u1 = _mm512_shuffle_ps(b0, b2, _MM_SHUFFLE(3, 2, 3, 2));
+        const __m512 u2 = _mm512_shuffle_ps(b1, b3, _MM_SHUFFLE(1, 0, 1, 0));
+        const __m512 u3 = _mm512_shuffle_ps(b1, b3, _MM_SHUFFLE(3, 2, 3, 2));
+
+        // 128 bit blocks {t.0, u.0, t.2, u.2} and {t.1, u.1, t.3, u.3}.
+        const __m512i lo = _mm512_setr_epi32(0, 1, 2, 3, 16, 17, 18, 19,
+                                             8, 9, 10, 11, 24, 25, 26, 27);
+        const __m512i hi = _mm512_setr_epi32(4, 5, 6, 7, 20, 21, 22, 23,
+                                             12, 13, 14, 15, 28, 29, 30, 31);
+        out[0] = _mm512_permutex2var_ps(t0, lo, u0);
+        out[1] = _mm512_permutex2var_ps(t1, lo, u1);
+        out[2] = _mm512_permutex2var_ps(t2, lo, u2);
+        out[3] = _mm512_permutex2var_ps(t3, lo, u3);
+        out[4] = _mm512_permutex2var_ps(t0, hi, u0);
+        out[5] = _mm512_permutex2var_ps(t1, hi, u1);
+        out[6] = _mm512_permutex2var_ps(t2, hi, u2);
+        out[7] = _mm512_permutex2var_ps(t3, hi, u3);
+    }
+
  #endif // __AVX512F__
 
 #if defined(__AVX2__)

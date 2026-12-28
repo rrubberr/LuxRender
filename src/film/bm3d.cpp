@@ -19,19 +19,12 @@
  *   This project is based on PBRT; see <http://www.pbrt.org>              *
  ***************************************************************************/
 
-// BM3D after K. Dabov, A. Foi, V. Katkovnik, K. Egiazarian, "Image denoising
-// by sparse 3D transform-domain collaborative filtering", IEEE TIP 2007.
-// Parameters follow M. Lebrun's IPOL implementation (GPLv3+).
-//
-// Differences from the reference, for Monte Carlo chroma noise:
-//  - square root variance stabilisation with a bias corrected inverse,
-//  - a Lab like opponent space (luma, two chroma differences),
-//  - noise sigma estimated per channel and per 32x32 tile,
-//  - matching on all channels, each normalised by its noise level,
-//  - orthonormal 8x8 DCT in both steps.
+// BM3D after K. Dabov et al. "Image denoising by sparse 3D transform-domain
+// collaborative filtering".
 
 #include "film/bm3d.h"
 
+#include "core/math/dct.h"
 #include "core/math/simd_transpose.h"
 #include "core/math/vecp.h"
 #include "core/paramset.h"
@@ -47,29 +40,29 @@ namespace lux2
 {
     namespace
     {
-        constexpr int kPatch = 8;
-        constexpr int kArea = kPatch * kPatch;
-        constexpr int kStep = 3;       // reference patch spacing
-        constexpr int kRadius = 16;    // search window half size
-        constexpr int kMaxHard = 16;   // group size, step 1 (power of two)
-        constexpr int kMaxWiener = 32; // group size, step 2 (power of two)
-        constexpr float kLambda = 2.7f;    // hard threshold in sigmas
-        constexpr float kTauHard = 4.f;    // match limits, in sigma^2 per
-        constexpr float kTauWiener = .65f; // pixel (reference 2500/400 at 25)
-        constexpr int kTile = 48;      // aggregation tile
-        constexpr int kNoiseTile = 32; // noise estimation tile
+        constexpr int kPatch = kDCT8;
+        constexpr int kArea = kDCT8Area;
+        constexpr int kStep = 3;            // reference patch spacing
+        constexpr int kRadius = 16;         // search window half size
+        constexpr int kMaxHard = 16;        // group size, step 1 (pow2)
+        constexpr int kMaxWiener = 32;      // group size, step 2 (pow2)
+        constexpr float kLambda = 2.7f;     // hard threshold in sigmas
+        constexpr float kTauHard = 4.f;     // match limits, in sigma^2 per
+        constexpr float kTauWiener = .65f;  // pixel (reference 2500/400 at 25)
+        constexpr int kTile = 48;           // aggregation tile
+        constexpr int kNoiseTile = 32;      // noise estimation tile
         constexpr float kMinSigma = 1e-4f;
         constexpr int kLanes = int(PACKET_WIDTH);
+        using PatchP = enoki::Packet<float, kPatch>;
 
-        // Same coloured tiles are kTile apart and must not overlap after
-        // spreading by the search radius plus a patch.
+        // Same-color tiles are kTile apart and must not overlap.
         static_assert(kTile > 2 * kRadius + kPatch - 2);
-        static_assert(kArea % PACKET_WIDTH == 0);
+        static_assert(kArea % kLanes == 0);
 
-        // D65, only scales the planes before the opponent transform.
+        // D65.
         constexpr float kWhite[3] = {0.95047f, 1.f, 1.08883f};
 
-        // Planes are padded so SIMD reads past the right edge stay in bounds.
+        // Planes are padded.
         struct Planes
         {
             int w = 0, h = 0, stride = 0;
@@ -88,7 +81,7 @@ namespace lux2
             int nx = 0, ny = 0;
             std::vector<float> v[3];
 
-            // Bilinear between tile centres, clamped at the border.
+            // Bilinear between tile centers, clamped.
             float At(int c, int x, int y) const
             {
                 const float fx = std::clamp(
@@ -104,13 +97,35 @@ namespace lux2
                 const float b = p[y1 * nx + x0] * (1 - tx) + p[y1 * nx + x1] * tx;
                 return a * (1 - ty) + b * ty;
             }
+            // One row of interpolated sigmas into dst.
+            void RowAt(int c, int y, float *dst, int w) const
+            {
+                const float fy = std::clamp(
+                    (y + .5f) / kNoiseTile - .5f, 0.f, float(ny - 1));
+                const int y0 = int(fy), y1 = std::min(y0 + 1, ny - 1);
+                const float ty = fy - y0;
+                const float *p = v[c].data();
+                for (int x = 0; x < w; x += kLanes)
+                {
+                    const FloatP xs = enoki::arange<FloatP>() + FloatP(float(x));
+                    const FloatP fx = enoki::clamp(
+                        (xs + .5f) / FloatP(float(kNoiseTile)) - .5f, 0.f,
+                        FloatP(float(nx - 1)));
+                    const FloatP tx = fx - enoki::floor(fx);
+                    const Int32P i0 = enoki::floor2int<Int32P>(fx);
+                    const Int32P i1 = enoki::min(i0 + 1, Int32P(nx - 1));
+                    const FloatP a = enoki::lerp(
+                        enoki::gather<FloatP>(p + y0 * nx, i0),
+                        enoki::gather<FloatP>(p + y0 * nx, i1), tx);
+                    const FloatP b = enoki::lerp(
+                        enoki::gather<FloatP>(p + y1 * nx, i0),
+                        enoki::gather<FloatP>(p + y1 * nx, i1), tx);
+                    enoki::store_unaligned(dst + x, a * (1.f - ty) + b * ty);
+                }
+            }
         };
 
-        // Robust sigma from the median absolute diagonal Haar coefficient,
-        // then a 3x3 median over tiles to drop texture outliers. Blocks with no
-        // variation at all (black background, unsampled pixels) say nothing
-        // about the noise and are skipped, or they would pull sigma to zero in
-        // every tile that they fill more than half of.
+        // Sigma from the median absolute diagonal Haar coefficient.
         SigmaMap EstimateNoise(const Planes &img)
         {
             SigmaMap m;
@@ -170,19 +185,13 @@ namespace lux2
             return m;
         }
 
-        // Orthonormal DCT-II matrix and the 2D Kaiser window (beta = 2).
+        // Orthonormal DCT-II matrix and the Kaiser window.
         struct Tables
         {
-            float dct[kPatch][kPatch];
-            alignas(32) float kaiser[kArea];
+            alignas(64) float kaiser[kArea];
 
             Tables()
             {
-                for (int k = 0; k < kPatch; ++k)
-                    for (int n = 0; n < kPatch; ++n)
-                        dct[k][n] = float(
-                            std::sqrt((k ? 2.0 : 1.0) / kPatch) *
-                            std::cos(M_PI * (2 * n + 1) * k / (2.0 * kPatch)));
                 // Modified Bessel I0 by its series.
                 auto i0 = [](double x)
                 {
@@ -206,52 +215,7 @@ namespace lux2
             }
         };
 
-        // One 8 point DCT down each of the 8 lanes.
-        template <bool Inverse>
-        inline void DCT8(const Tables &t, __m256 v[8])
-        {
-            __m256 out[8];
-            for (int k = 0; k < 8; ++k)
-            {
-                __m256 acc = _mm256_mul_ps(
-                    _mm256_set1_ps(Inverse ? t.dct[0][k] : t.dct[k][0]), v[0]);
-                for (int n = 1; n < 8; ++n)
-                    acc = _mm256_fmadd_ps(
-                        _mm256_set1_ps(Inverse ? t.dct[n][k] : t.dct[k][n]),
-                        v[n], acc);
-                out[k] = acc;
-            }
-            std::copy(out, out + 8, v);
-        }
-
-        // 2D DCT of one patch. The coefficients come out transposed, which
-        // the pointwise shrinkage does not care about.
-        inline void ForwardPatch(const Tables &t, const float *src, int stride,
-                                 float *dst)
-        {
-            __m256 v[8];
-            for (int r = 0; r < 8; ++r)
-                v[r] = _mm256_loadu_ps(src + size_t(r) * stride);
-            DCT8<false>(t, v);
-            Transpose8x8(v, v);
-            DCT8<false>(t, v);
-            for (int r = 0; r < 8; ++r)
-                _mm256_store_ps(dst + 8 * r, v[r]);
-        }
-
-        inline void InversePatch(const Tables &t, float *p)
-        {
-            __m256 v[8];
-            for (int r = 0; r < 8; ++r)
-                v[r] = _mm256_load_ps(p + 8 * r);
-            DCT8<true>(t, v);
-            Transpose8x8(v, v);
-            DCT8<true>(t, v);
-            for (int r = 0; r < 8; ++r)
-                _mm256_store_ps(p + 8 * r, v[r]);
-        }
-
-        // Unnormalised Walsh-Hadamard transform across the n patches.
+        // Unnormalized Walsh-Hadamard transform across patches.
         inline void Hadamard(float *g, int n)
         {
             for (int len = 1; len < n; len *= 2)
@@ -276,9 +240,7 @@ namespace lux2
             int x, y;
         };
 
-        // The up to maxN patches closest to the one at (rx, ry), itself
-        // first. Returns the count rounded down to a power of two. Distances
-        // for kLanes neighbouring candidates are accumulated at once.
+        // maxN patches closest to the one at (rx, ry).
         int FindMatches(const Planes &img, int rx, int ry, const float weight[3],
                         float tau, Match *best, int maxN)
         {
@@ -290,13 +252,18 @@ namespace lux2
             const int y1 = std::min(ry + kRadius, img.h - kPatch);
             const int s = img.stride;
 
+            // Reference patch rows.
+            const float *ref[kPatch][3];
+            for (int c = 0; c < 3; ++c)
+                for (int r = 0; r < kPatch; ++r)
+                    ref[r][c] = img.c[c].data() + size_t(ry + r) * s + rx;
+
             for (int y = y0; y <= y1; ++y)
                 for (int x = x0; x <= x1; x += kLanes)
                 {
                     FloatP dist(0.f);
                     for (int c = 0; c < 3; ++c)
                     {
-                        const float *ref = img.c[c].data() + size_t(ry) * s + rx;
                         const float *cand = img.c[c].data() + size_t(y) * s + x;
                         FloatP sum(0.f);
                         for (int r = 0; r < kPatch; ++r)
@@ -305,7 +272,7 @@ namespace lux2
                                 const FloatP d =
                                     enoki::load_unaligned<FloatP>(
                                         cand + size_t(r) * s + k) -
-                                    FloatP(ref[size_t(r) * s + k]);
+                                    FloatP(ref[r][c][k]);
                                 sum = enoki::fmadd(d, d, sum);
                             }
                         dist = enoki::fmadd(sum, FloatP(weight[c]), dist);
@@ -342,7 +309,7 @@ namespace lux2
             return p;
         }
 
-        // Weighted estimates of every pixel, shared between tiles.
+        // Weighted estimates of every pixel.
         struct Accum
         {
             Planes num, den;
@@ -353,25 +320,25 @@ namespace lux2
                      const Tables &t, float weight)
             {
                 const size_t o = size_t(m.y) * num.stride + m.x;
-                const __m256 w = _mm256_set1_ps(weight);
+                const PatchP w(weight);
                 for (int r = 0; r < kPatch; ++r)
                 {
                     float *pn = num.c[c].data() + o + size_t(r) * num.stride;
                     float *pd = den.c[c].data() + o + size_t(r) * num.stride;
-                    const __m256 wk = _mm256_mul_ps(
-                        w, _mm256_load_ps(t.kaiser + r * kPatch));
-                    _mm256_storeu_ps(
-                        pn, _mm256_fmadd_ps(
-                                wk, _mm256_load_ps(patch + r * kPatch),
-                                _mm256_loadu_ps(pn)));
-                    _mm256_storeu_ps(pd,
-                                     _mm256_add_ps(wk, _mm256_loadu_ps(pd)));
+                    const PatchP wk =
+                        w * enoki::load_unaligned<PatchP>(t.kaiser + r * kPatch);
+                    enoki::store_unaligned(
+                        pn, enoki::fmadd(wk,
+                                         enoki::load_unaligned<PatchP>(
+                                             patch + r * kPatch),
+                                         enoki::load_unaligned<PatchP>(pn)));
+                    enoki::store_unaligned(pd,
+                                           wk + enoki::load_unaligned<PatchP>(pd));
                 }
             }
         };
 
-        // Hard threshold the 3D spectrum, keeping the group mean. Returns
-        // the aggregation weight.
+        // Hard threshold the 3D spectrum.
         float ShrinkHard(float *g, int n, float sigma)
         {
             Hadamard(g, n);
@@ -382,7 +349,7 @@ namespace lux2
             {
                 const FloatP v = enoki::load<FloatP>(g + k);
                 const MaskP keep = enoki::abs(v) > thr;
-                kept += __builtin_popcount(LaneBits(keep));
+                kept += enoki::count(keep);
                 enoki::store(g + k, enoki::select(keep, v, FloatP(0.f)));
             }
             g[0] = dc;
@@ -393,7 +360,7 @@ namespace lux2
             return 1.f / (sigma * sigma * float(std::max(kept, 1)));
         }
 
-        // Empirical Wiener filter of g using the basic estimate's spectrum.
+        // Empirical Wiener filter of g.
         float ShrinkWiener(float *g, float *basic, int n, float sigma)
         {
             Hadamard(g, n);
@@ -418,7 +385,7 @@ namespace lux2
         }
 
         void FilterReference(const Planes &noisy, const Planes *basic,
-                             const SigmaMap &noise, const Tables &tables,
+                             const SigmaMap &noise, const DCT8 &dct, const Tables &tables,
                              float strength, int rx, int ry, Accum &acc)
         {
             float sigma[3], weight[3];
@@ -432,8 +399,8 @@ namespace lux2
             }
             for (int c = 0; c < 3; ++c)
             {
-                // Floor so that a nearly noise free luma does not reject
-                // every match over smooth shading.
+                // Floor so that a clean luma does not reject
+                // every smooth shading match.
                 const float s = std::max(sigma[c], .25f * maxSigma);
                 weight[c] = 1.f / (s * s * float(3 * kArea));
             }
@@ -449,23 +416,32 @@ namespace lux2
             alignas(64) float b[kMaxWiener * kArea];
             for (int c = 0; c < 3; ++c)
             {
-                for (int i = 0; i < n; ++i)
+                const float *noisyPlane = noisy.c[c].data();
+                ForwardGroup(dct, noisyPlane, noisy.stride,
+                             [&](int i)
+                             {
+                                 return noisyPlane +
+                                        size_t(match[i].y) * noisy.stride +
+                                        match[i].x;
+                             },
+                             n, g);
+                if (wiener)
                 {
-                    const size_t o =
-                        size_t(match[i].y) * noisy.stride + match[i].x;
-                    ForwardPatch(tables, noisy.c[c].data() + o, noisy.stride,
-                                 g + i * kArea);
-                    if (wiener)
-                        ForwardPatch(tables, basic->c[c].data() + o,
-                                     basic->stride, b + i * kArea);
+                    const float *basicPlane = basic->c[c].data();
+                    ForwardGroup(dct, basicPlane, basic->stride,
+                                 [&](int i)
+                                 {
+                                     return basicPlane +
+                                            size_t(match[i].y) * basic->stride +
+                                            match[i].x;
+                                 },
+                                 n, b);
                 }
                 const float w = wiener ? ShrinkWiener(g, b, n, sigma[c])
                                        : ShrinkHard(g, n, sigma[c]);
+                InverseGroup(dct, g, n);
                 for (int i = 0; i < n; ++i)
-                {
-                    InversePatch(tables, g + i * kArea);
                     acc.Add(c, match[i], g + i * kArea, tables, w);
-                }
             }
         }
 
@@ -478,9 +454,9 @@ namespace lux2
             return p;
         }
 
-        // One BM3D step; basic == nullptr selects hard thresholding.
+        // One BM3D step.
         Planes RunStep(const Planes &noisy, const Planes *basic,
-                       const SigmaMap &noise, const Tables &tables,
+                       const SigmaMap &noise, const DCT8 &dct, const Tables &tables,
                        float strength)
         {
             const int w = noisy.w, h = noisy.h;
@@ -490,10 +466,7 @@ namespace lux2
             const int tilesY = (ys.back() + kTile) / kTile;
             Accum acc(w, h);
 
-            // Four colour passes over the tiles: tiles of one colour never
-            // touch the same pixel, so there are no locks, no per thread
-            // images, and accumulation order is fixed. (With FP contraction
-            // on, thread counts can still differ by an ulp; that is codegen.)
+            // Four color passes over the tiles.
             for (int colour = 0; colour < 4; ++colour)
             {
                 const int cx = colour & 1, cy = colour >> 1;
@@ -517,7 +490,7 @@ namespace lux2
                                                                xs.end(), ox);
                                     for (; xi != xs.end() && *xi < ox + kTile;
                                          ++xi)
-                                        FilterReference(noisy, basic, noise,
+                                        FilterReference(noisy, basic, noise, dct,
                                                         tables, strength, *xi,
                                                         *yi, acc);
                                 }
@@ -560,13 +533,34 @@ namespace lux2
 
         // Square root of each white scaled channel.
         Planes img(w, h);
+        // XYZColor may be padded, so take the stride from the type.
+        static_assert(sizeof(XYZColor) % sizeof(float) == 0);
+        constexpr size_t kXYZStride = sizeof(XYZColor) / sizeof(float);
+        const float *xyzF = reinterpret_cast<const float *>(xyz.data());
         tbb::parallel_for(0, h, [&](int y)
         {
-            for (int x = 0; x < w; ++x)
+            const size_t o = size_t(y) * img.stride;
+            int x = 0;
+            for (; x + kLanes <= w; x += kLanes)
+            {
+                const Int32P idx = Int32P(x) + enoki::arange<Int32P>();
+                for (int c = 0; c < 3; ++c)
+                {
+                    const FloatP v =
+                        enoki::gather<FloatP, sizeof(XYZColor), false>(
+                            xyzF + kXYZStride * size_t(y) * w + c, idx) /
+                        FloatP(kWhite[c]);
+                    enoki::store_unaligned(
+                        img.c[c].data() + o + x,
+                        enoki::select(enoki::isfinite(v) && (v > FloatP(0.f)),
+                                      enoki::sqrt(v), FloatP(0.f)));
+                }
+            }
+            for (; x < w; ++x)
                 for (int c = 0; c < 3; ++c)
                 {
                     const float v = xyz[size_t(y) * w + x][c] / kWhite[c];
-                    img.c[c][size_t(y) * img.stride + x] =
+                    img.c[c][o + x] =
                         std::isfinite(v) && v > 0.f ? std::sqrt(v) : 0.f;
                 }
         });
@@ -577,7 +571,17 @@ namespace lux2
         tbb::parallel_for(0, h, [&](int y)
         {
             const size_t o = size_t(y) * img.stride;
-            for (int x = 0; x < w; ++x)
+            int x = 0;
+            for (; x + kLanes <= w; x += kLanes)
+            {
+                const FloatP Y =
+                    enoki::load_unaligned<FloatP>(img.c[1].data() + o + x);
+                enoki::store_unaligned(img.c[0].data() + o + x,
+                             enoki::load_unaligned<FloatP>(img.c[0].data() + o + x) - Y);
+                enoki::store_unaligned(img.c[2].data() + o + x,
+                             enoki::load_unaligned<FloatP>(img.c[2].data() + o + x) - Y);
+            }
+            for (; x < w; ++x)
             {
                 img.c[0][o + x] -= img.c[1][o + x];
                 img.c[2][o + x] -= img.c[1][o + x];
@@ -586,15 +590,45 @@ namespace lux2
         std::swap(img.c[0], img.c[1]);
         const SigmaMap noise = EstimateNoise(img);
 
-        const Tables tables;
-        const Planes basic = RunStep(img, nullptr, noise, tables, m_strength);
-        const Planes den = RunStep(img, &basic, noise, tables, m_strength);
+        static const DCT8 kDct;
+        static const Tables kWin;
+        const Planes basic = RunStep(img, nullptr, noise, kDct, kWin, m_strength);
+        const Planes den = RunStep(img, &basic, noise, kDct, kWin, m_strength);
 
-        // Back to XYZ. E[v] = E[sqrt v]^2 + Var(sqrt v), so adding the
-        // variance restores the mean that the square root would lose.
+        // Back to XYZ. E[v] = E[sqrt v]^2 + Var(sqrt v).
         tbb::parallel_for(0, h, [&](int y)
         {
-            for (int x = 0; x < w; ++x)
+            // Interpolated sigma per channel for this row.
+            std::vector<float> sbuf(size_t(3) * (w + kLanes));
+            for (int c = 0; c < 3; ++c)
+                rootNoise.RowAt(c, y, sbuf.data() + size_t(c) * (w + kLanes), w);
+
+            float *xyzF = reinterpret_cast<float *>(xyz.data());
+            const size_t o = size_t(y) * den.stride;
+            int x = 0;
+            for (; x + kLanes <= w; x += kLanes)
+            {
+                const Int32P idx = Int32P(x) + enoki::arange<Int32P>();
+                const FloatP luma = enoki::load_unaligned<FloatP>(den.c[0].data() + o + x);
+                const FloatP root[3] = {enoki::load_unaligned<FloatP>(den.c[1].data() + o + x) +
+                                            luma,
+                                        luma,
+                                        enoki::load_unaligned<FloatP>(den.c[2].data() + o + x) +
+                                            luma};
+                for (int c = 0; c < 3; ++c)
+                {
+                    const FloatP r =
+                        enoki::max(root[c], FloatP(0.f));
+                    const FloatP s = enoki::load_unaligned<FloatP>(
+                        sbuf.data() + size_t(c) * (w + kLanes) + x);
+                    // Capped by the signal, so black stays black.
+                    enoki::scatter<sizeof(XYZColor), false>(
+                        xyzF + kXYZStride * size_t(y) * w + c,
+                        (r * r + enoki::min(s * s, r * r)) * FloatP(kWhite[c]),
+                        idx);
+                }
+            }
+            for (; x < w; ++x)
             {
                 const size_t i = size_t(y) * den.stride + x;
                 const float luma = den.c[0][i];
@@ -605,8 +639,7 @@ namespace lux2
                 {
                     const float s = rootNoise.At(c, x, y);
                     const float r = std::max(root[c], 0.f);
-                    // Capped by the signal, so black stays black next to a
-                    // noisy region that shares its sigma tile.
+                    // Capped by the signal, so black stays black.
                     out[c] = (r * r + std::min(s * s, r * r)) * kWhite[c];
                 }
                 xyz[size_t(y) * w + x] = XYZColor(out[0], out[1], out[2]);

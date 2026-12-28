@@ -3,18 +3,18 @@
 Renderer "sampler"
 
 Sampler "lowdiscrepancy"
-	"integer pixelsamples" [32]
+	"integer pixelsamples" [64]
 	"string pixelsampler" ["hilbert"]
 
 Accelerator "embree"
 
 SurfaceIntegrator "bidirectional"
-	"integer eyedepth" [16]
-	"integer lightdepth" [8]
+	"integer eyedepth" [8]
+	"integer lightdepth" [4]
 	"integer lightraycount" [1]
 	"float eyerrthreshold" [0.000000000000000]
 	"float lightrrthreshold" [0.000000000000000]
-	"string lightpathstrategy" ["auto"]
+	"string lightpathstrategy" ["one"]
 	"integer shadowraycount" [1]
 	"string lightstrategy" ["one"]
 
@@ -61,7 +61,9 @@ Film "fleximage"
 	"integer displayinterval" [10]
 	"integer writeinterval" [90]
 	"integer flmwriteinterval" [900]
-	"integer haltspp" [8192]
+	"integer haltspp" [4096]
+	"bool bm3d_enabled" ["true"]
+	"float bm3d_strength" [4.000000000000000]
 	"integer tilecount" [0]
 	"string tonemapkernel" ["autolinear"]
 
