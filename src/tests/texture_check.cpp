@@ -23,12 +23,17 @@
 #include "core/fresnel.h"
 #include "core/color/spectrum.h"
 #include "core/math/vecp.h"
+#include "core/math/transform.h"
+#include "core/texture_mapping.h"
 #include "textures/constant.h"
 #include "textures/fresnelcolor.h"
 #include "textures/cauchytexture.h"
 #include "textures/sellmeiertexture.h"
 #include "textures/tabulatedfresnel.h"
 #include "textures/frequencytexture.h"
+#include "textures/gaussiantexture.h"
+#include "textures/exponential.h"
+#include "textures/colordepth.h"
 
 #include <cmath>
 #include <iostream>
@@ -360,6 +365,177 @@ void CheckFrequency() {
         if (!(negOut[i] >= 0.f)) clampOk = false;
     Check(clampOk, "frequency clamps negative-energy samples to >= 0");
 }
+
+// -----------------------------------------------------------------------
+// Gaussian SPD texture (legacy GaussianSPD cache over [380,720], 512).
+// -----------------------------------------------------------------------
+namespace {
+float GaussRef(float w, float mean, float width, float refl) {
+    constexpr float lo = 380.f, hi = 720.f;
+    constexpr int n = 512;
+    if (w < lo || w > hi)
+        return 0.f;
+    const float delta = (hi - lo) / float(n - 1);
+    const float scale2 = -0.5f / (width * width);
+    const float x = (w - lo) / delta;
+    const int b0 = static_cast<int>(x);
+    const int b1 = (b0 + 1 < n) ? b0 + 1 : n - 1;
+    auto curve = [&](int i) {
+        const float wi = lo + delta * float(i);
+        const float d = wi - mean;
+        return std::max(0.f, refl * std::exp(d * d * scale2));
+    };
+    const float dx = x - float(b0);
+    return curve(b0) + dx * (curve(b1) - curve(b0));
+}
+} // namespace
+
+void CheckGaussian() {
+    const float mean = 550.f, width = 50.f, refl = 1.f;
+    GaussianTexture tex(mean, width, refl);
+    Check(tex.IsConstant(), "gaussian IsConstant() == true");
+
+    // In-range wavelengths match the scalar lerp reference.
+    std::vector<float> wls(PACKET_WIDTH);
+    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        wls[i] = 380.f + float(i) * (340.f / float(PACKET_WIDTH - 1));
+    DifferentialGeometryP dg = MakeDG();
+    SpectrumWavelengthsP sw;
+    FloatP wl;
+    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        wl[i] = wls[i];
+    sw.FromWavelength(wl);
+    SWCSpectrumP out = tex.Evaluate(dg, sw, MaskP(true));
+    bool ok = true;
+    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        if (!Close(out[i], GaussRef(wls[i], mean, width, refl), 2e-3f))
+            ok = false;
+    Check(ok, "gaussian SPD matches scalar gaussian-grid reference in range");
+
+    // Peak at the mean samples to ~refl.
+    SpectrumWavelengthsP swPeak;
+    swPeak.FromWavelength(FloatP(550.f));
+    SWCSpectrumP peak = tex.Evaluate(dg, swPeak, MaskP(true));
+    bool peakOk = true;
+    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        if (!Close(peak[i], 1.f, 1e-2f)) peakOk = false;
+    Check(peakOk, "gaussian peaks at ~refl on the mean wavelength");
+
+    // Out-of-range wavelengths sample to 0 (legacy lambdaMin/Max cutoff).
+    SpectrumWavelengthsP swOut;
+    FloatP wlOut;
+    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        wlOut[i] = (i % 2 == 0) ? 300.f : 800.f;
+    swOut.FromWavelength(wlOut);
+    SWCSpectrumP outOfRange = tex.Evaluate(dg, swOut, MaskP(true));
+    bool zeroOk = true;
+    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        if (!Close(outOfRange[i], 0.f)) zeroOk = false;
+    Check(zeroOk, "gaussian samples to 0 outside [380,720]");
+
+    // Negative energy clamps the curve to >= 0 (legacy SPD::Clamp).
+    GaussianTexture neg(mean, width, -1.f);
+    SpectrumWavelengthsP swNeg;
+    FloatP wlNeg;
+    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        wlNeg[i] = wls[i];
+    swNeg.FromWavelength(wlNeg);
+    SWCSpectrumP negOut = neg.Evaluate(dg, swNeg, MaskP(true));
+    bool clampOk = true;
+    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        if (!(negOut[i] >= 0.f)) clampOk = false;
+    Check(clampOk, "gaussian clamps negative-energy samples to >= 0");
+
+    Check(tex.IntegratedLuminance().has_value() &&
+              *tex.IntegratedLuminance() > 0.f,
+          "gaussian IntegratedLuminance() is positive");
+}
+
+// -----------------------------------------------------------------------
+// Exponential decay texture: clamp(exp(-decay * (P - origin) . updir)).
+// -----------------------------------------------------------------------
+void CheckExponential() {
+    const Transform identity;
+    ExponentialTexture tex(Point3f(0.f, 0.f, 0.f), Vector3f(0.f, 0.f, 1.f),
+                           1.f, TextureMapping3D::Global(identity));
+
+    DifferentialGeometryP dg = MakeDG();
+    FloatP z;
+    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        z[i] = -1.f + 2.f * float(i) / float(PACKET_WIDTH - 1);
+    dg.p = Point3fP(FloatP(0.25f), FloatP(-3.f), z);
+    // Align the u tangent with the decay axis so the finite-difference
+    // GetDuv offsets along z (the varying coordinate).
+    dg.dp_du = Vector3fP(FloatP(0.f), FloatP(0.f), FloatP(1.f));
+
+    SWCSpectrumP out = tex.Evaluate(dg, MakeSW(), MaskP(true));
+    bool ok = true;
+    for (size_t i = 0; i < PACKET_WIDTH; ++i) {
+        const float ref = std::min(1.f, std::max(0.f, std::exp(-z[i])));
+        if (!Close(out[i], ref, 1e-4f)) ok = false;
+    }
+    Check(ok, "exponential matches clamp(exp(-z), 0, 1) per lane");
+
+    // Generic finite-difference GetDuv: d/dx exp(-x) = -exp(-x).
+    FloatP du, dv;
+    tex.GetDuv(dg, &du, &dv);
+    bool gradOk = true;
+    for (size_t i = 0; i < PACKET_WIDTH; ++i) {
+        const float ref = z[i] > 0.f ? -std::exp(-z[i]) : 0.f;
+        if (std::fabs(du[i] - ref) > 0.1f * std::max(1.f, std::fabs(ref)))
+            gradOk = false;
+    }
+    Check(gradOk, "exponential GetDuv approximates the analytic gradient");
+
+    Check(tex.IntegratedLuminance().has_value() &&
+              Close(*tex.IntegratedLuminance(), .5f),
+          "exponential IntegratedLuminance() == .5 (legacy Y())");
+}
+
+// -----------------------------------------------------------------------
+// ColorDepth: Ln(clamp(Kt, 1e-9, 1)) / d, d = -max(1e-3, depth).
+// -----------------------------------------------------------------------
+void CheckColorDepth() {
+    DifferentialGeometryP dg = MakeDG();
+    SpectrumWavelengthsP sw = MakeSW();
+
+    // Constant mid-gray Kt with depth 1 -> d = -1: out = -ln(clamp(v)).
+    auto kt = std::make_shared<ConstantColorTexture>(
+        RGBColorP(FloatP(0.5f), FloatP(0.5f), FloatP(0.5f)));
+    ColorDepthTexture tex(1.f, kt);
+    Check(tex.IsConstant(), "colordepth IsConstant() follows its child");
+
+    SWCSpectrumP v = kt->Evaluate(dg, sw, MaskP(true));
+    SWCSpectrumP out = tex.Evaluate(dg, sw, MaskP(true));
+    bool ok = true;
+    for (size_t i = 0; i < PACKET_WIDTH; ++i) {
+        const float ref =
+            std::log(std::min(1.f, std::max(1e-9f, v[i]))) / -1.f;
+        if (!Close(out[i], ref, 1e-4f)) ok = false;
+    }
+    Check(ok, "colordepth matches Ln(clamp(Kt,1e-9,1))/-d per lane");
+
+    // Black Kt stays finite thanks to the 1e-9 clamp.
+    auto black = std::make_shared<ConstantColorTexture>(
+        RGBColorP(FloatP(0.f), FloatP(0.f), FloatP(0.f)));
+    ColorDepthTexture texBlack(1.f, black);
+    SWCSpectrumP outBlack = texBlack.Evaluate(dg, sw, MaskP(true));
+    bool finiteBlack = true;
+    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        if (!(std::fabs(outBlack[i]) < 1e30f)) finiteBlack = false;
+    Check(finiteBlack, "colordepth stays finite on black Kt");
+
+    // depth <= 0 clamps to d = -1e-3 (legacy max(1e-3f, t)).
+    ColorDepthTexture texD0(0.f, kt);
+    SWCSpectrumP outD0 = texD0.Evaluate(dg, sw, MaskP(true));
+    bool d0Ok = true;
+    for (size_t i = 0; i < PACKET_WIDTH; ++i) {
+        const float ref =
+            std::log(std::min(1.f, std::max(1e-9f, v[i]))) / -1e-3f;
+        if (!Close(outD0[i], ref, 1e-4f)) d0Ok = false;
+    }
+    Check(d0Ok, "colordepth clamps depth<=0 to d=-1e-3");
+}
 } // namespace
 
 int main() {
@@ -375,6 +551,9 @@ int main() {
     CheckSellmeier();
     CheckTabulatedFresnel();
     CheckFrequency();
+    CheckGaussian();
+    CheckExponential();
+    CheckColorDepth();
 
     if (g_failures == 0) {
         std::cout << "lux2texturecheck: ALL CHECKS PASSED\n";
