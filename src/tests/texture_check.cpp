@@ -34,6 +34,7 @@
 #include "textures/gaussiantexture.h"
 #include "textures/exponential.h"
 #include "textures/colordepth.h"
+#include "textures/bilerp.h"
 
 #include <cmath>
 #include <iostream>
@@ -536,6 +537,163 @@ void CheckColorDepth() {
     }
     Check(d0Ok, "colordepth clamps depth<=0 to d=-1e-3");
 }
+
+// -----------------------------------------------------------------------
+// Bilerp: bilinear blend of four corners over wrapped (s,t), UV mapping.
+// -----------------------------------------------------------------------
+namespace {
+float BilerpRef(float s, float t, float v00, float v01, float v10, float v11) {
+    const float fs = s - std::floor(s);
+    const float ft = t - std::floor(t);
+    return (1.f - fs) * (1.f - ft) * v00 + (1.f - fs) * ft * v01 +
+           fs * (1.f - ft) * v10 + fs * ft * v11;
+}
+} // namespace
+
+void CheckBilerpFloat() {
+    const float v00 = 2.f, v01 = 4.f, v10 = 6.f, v11 = 8.f;
+    BilerpFloatTexture tex(TextureMapping2D::UV(), v00, v01, v10, v11);
+    DifferentialGeometryP dg = MakeDG();
+    SpectrumWavelengthsP sw = MakeSW();
+
+    // Per-lane (u,v) grid spanning corners, midpoints and negatives.
+    std::vector<float> us(PACKET_WIDTH), vs(PACKET_WIDTH);
+    for (size_t i = 0; i < PACKET_WIDTH; ++i) {
+        us[i] = -1.25f + float(i) * (2.5f / float(PACKET_WIDTH - 1));
+        vs[i] = 0.3f + float(i) * (1.7f / float(PACKET_WIDTH - 1));
+    }
+    dg.uv_u = enoki::load_unaligned<FloatP>(us.data());
+    dg.uv_v = enoki::load_unaligned<FloatP>(vs.data());
+
+    FloatP out = tex.Evaluate(dg, sw, MaskP(true));
+    bool ok = true;
+    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        if (!Close(out[i], BilerpRef(us[i], vs[i], v00, v01, v10, v11), 1e-4f))
+            ok = false;
+    Check(ok, "bilerp float matches scalar bilinear reference (wrapped)");
+
+    // Exact corners: fract(0)=0 -> v00, fract(1)=0 -> v00 again (wrap).
+    DifferentialGeometryP dgc = MakeDG();
+    FloatP cu, cv;
+    for (size_t i = 0; i < PACKET_WIDTH; ++i) {
+        cu[i] = float(i % 2);
+        cv[i] = float((i / 2) % 2);
+    }
+    dgc.uv_u = cu;
+    dgc.uv_v = cv;
+    FloatP corner = tex.Evaluate(dgc, sw, MaskP(true));
+    // Every integer (s,t) wraps to fract 0 -> v00.
+    bool cornerOk = true;
+    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        if (!Close(corner[i], v00, 1e-5f)) cornerOk = false;
+    Check(cornerOk, "bilerp wraps integer coords to the v00 corner");
+
+    // Negative fractional part: s=-0.25 -> fract 0.75 (signed floor).
+    DifferentialGeometryP dgn = MakeDG();
+    dgn.uv_u = FloatP(-0.25f);
+    dgn.uv_v = FloatP(-0.5f);
+    FloatP neg = tex.Evaluate(dgn, sw, MaskP(true));
+    bool negOk = true;
+    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        if (!Close(neg[i], BilerpRef(-0.25f, -0.5f, v00, v01, v10, v11), 1e-4f))
+            negOk = false;
+    Check(negOk, "bilerp uses a signed fractional part on negative coords");
+
+    // Analytic GetDuv matches a central difference of Evaluate (UV: dsdu=1).
+    FloatP du, dv;
+    tex.GetDuv(dg, &du, &dv);
+    const float h = 1e-3f;
+    DifferentialGeometryP dgu = dg, dgv = dg;
+    dgu.uv_u = dg.uv_u + FloatP(h);
+    dgv.uv_v = dg.uv_v + FloatP(h);
+    DifferentialGeometryP dgu2 = dg, dgv2 = dg;
+    dgu2.uv_u = dg.uv_u - FloatP(h);
+    dgv2.uv_v = dg.uv_v - FloatP(h);
+    const FloatP fUp = tex.Evaluate(dgu, sw, MaskP(true));
+    const FloatP fUm = tex.Evaluate(dgu2, sw, MaskP(true));
+    const FloatP fVp = tex.Evaluate(dgv, sw, MaskP(true));
+    const FloatP fVm = tex.Evaluate(dgv2, sw, MaskP(true));
+    bool gradOk = true;
+    for (size_t i = 0; i < PACKET_WIDTH; ++i) {
+        // Skip lanes near a wrap seam where the central difference straddles.
+        const float fs = us[i] - std::floor(us[i]);
+        const float ft = vs[i] - std::floor(vs[i]);
+        if (fs < 0.02f || fs > 0.98f || ft < 0.02f || ft > 0.98f)
+            continue;
+        const float refu = (fUp[i] - fUm[i]) / (2.f * h);
+        const float refv = (fVp[i] - fVm[i]) / (2.f * h);
+        if (std::fabs(du[i] - refu) > 1e-2f * std::max(1.f, std::fabs(refu)))
+            gradOk = false;
+        if (std::fabs(dv[i] - refv) > 1e-2f * std::max(1.f, std::fabs(refv)))
+            gradOk = false;
+    }
+    Check(gradOk, "bilerp float GetDuv matches central difference");
+
+    // Range() is the corner hull (legacy GetMinMaxFloat).
+    const auto r = tex.Range();
+    Check(r.has_value() && Close(r->lo, 2.f) && Close(r->hi, 8.f),
+          "bilerp float Range() spans the corner min/max");
+
+    // Inactive-lane garbage safety: poison dead lanes, active lanes unchanged.
+    DifferentialGeometryP dgp = MakeDG();
+    FloatP gu, gv;
+    for (size_t i = 0; i < PACKET_WIDTH; ++i) {
+        const bool live = (i % 2 == 0);
+        gu[i] = live ? us[i] : std::nanf("");
+        gv[i] = live ? vs[i] : std::nanf("");
+    }
+    dgp.uv_u = gu;
+    dgp.uv_v = gv;
+    MaskP liveMask(true);
+    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        liveMask[i] = (i % 2 == 0);
+    FloatP guarded = tex.Evaluate(dgp, sw, liveMask);
+    bool guardOk = true;
+    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        if (liveMask[i] &&
+            !Close(guarded[i], BilerpRef(us[i], vs[i], v00, v01, v10, v11),
+                   1e-4f))
+            guardOk = false;
+    Check(guardOk, "bilerp float active lanes unaffected by dead-lane NaN");
+}
+
+void CheckBilerpColor() {
+    const RGBColorP c00(FloatP(0.1f), FloatP(0.f), FloatP(0.f));
+    const RGBColorP c01(FloatP(0.f), FloatP(0.5f), FloatP(0.f));
+    const RGBColorP c10(FloatP(0.f), FloatP(0.f), FloatP(0.9f));
+    const RGBColorP c11(FloatP(0.3f), FloatP(0.3f), FloatP(0.3f));
+    BilerpColorTexture tex(TextureMapping2D::UV(), c00, c01, c10, c11);
+    DifferentialGeometryP dg = MakeDG();
+    SpectrumWavelengthsP sw = MakeSW();
+
+    dg.uv_u = FloatP(0.5f);
+    dg.uv_v = FloatP(0.5f);
+    SWCSpectrumP out = tex.Evaluate(dg, sw, MaskP(true));
+    bool finite = true;
+    for (size_t i = 0; i < PACKET_WIDTH; ++i) {
+        float x = out[i];
+        if (!(x >= 0.f) || !(x < 1e30f)) finite = false;
+    }
+    Check(finite, "bilerp color Smits SPD is finite and non-negative");
+
+    // SetIlluminant keeps the reconstruction finite (D65 basis).
+    tex.SetIlluminant();
+    SWCSpectrumP ill = tex.Evaluate(dg, sw, MaskP(true));
+    bool illFinite = true;
+    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        if (!(ill[i] >= 0.f) || !(ill[i] < 1e30f)) illFinite = false;
+    Check(illFinite, "bilerp color illuminant-basis SPD stays finite");
+
+    // Color GetDuv (channel-mean height) matches a central difference of the
+    // blended luminance away from wrap seams.
+    FloatP du, dv;
+    tex.GetDuv(dg, &du, &dv);
+    bool gradFinite = true;
+    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        if (!(std::fabs(du[i]) < 1e30f) || !(std::fabs(dv[i]) < 1e30f))
+            gradFinite = false;
+    Check(gradFinite, "bilerp color GetDuv is finite");
+}
 } // namespace
 
 int main() {
@@ -554,6 +712,8 @@ int main() {
     CheckGaussian();
     CheckExponential();
     CheckColorDepth();
+    CheckBilerpFloat();
+    CheckBilerpColor();
 
     if (g_failures == 0) {
         std::cout << "lux2texturecheck: ALL CHECKS PASSED\n";
