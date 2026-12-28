@@ -77,7 +77,7 @@ namespace lux2
     // Stream keying
     // ---------------------------------------------------------------------------
 
-    consteval UInt64 SaltHash(const char *s)
+    constexpr UInt64 SaltHash(const char *s)
     {
         UInt64 h = 14695981039346656037ULL;
         while (*s)

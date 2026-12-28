@@ -37,8 +37,22 @@
 
 #include <enoki/array.h>
 
+#include <type_traits>
+
 namespace lux2
 {
+    // Does the consumer define OnMediumSegment()?
+    template <class T, class = void>
+    struct HasOnMediumSegment : std::false_type
+    {
+    };
+    template <class T>
+    struct HasOnMediumSegment<T,
+                              std::void_t<decltype(&T::OnMediumSegment)>
+                                  > : std::true_type
+    {
+    };
+
     // Walk direction.
     enum class Dir
     {
@@ -193,12 +207,7 @@ namespace lux2
                     const MediumPtr med =
                         c.mediumTable->Gather(ray.medium, inMed);
                     // Optional per-segment hook (e.g. equiangular medium NEE).
-                    if constexpr (requires {
-                                      cons.OnMediumSegment(
-                                          lane, ray.o, ray.d, ray.mint, tEnd,
-                                          ray.medium, med, bounce, depthBase,
-                                          inMed);
-                                  })
+                    if constexpr (HasOnMediumSegment<Consumer>::value)
                         cons.OnMediumSegment(lane, ray.o, ray.d, ray.mint, tEnd,
                                              ray.medium, med, bounce,
                                              depthBase + Int32P(k), inMed);

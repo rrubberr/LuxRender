@@ -26,8 +26,6 @@
 
 #include <enoki/array.h>
 
-#include <bit>
-
 namespace lux2
 {
 
@@ -55,13 +53,25 @@ namespace lux2
         return v1;
     }
 
+    // Number of bits needed to represent x.
+    inline uint32_t bit_width(uint32_t x)
+    {
+        uint32_t n = 0;
+        while (x)
+        {
+            x >>= 1;
+            ++n;
+        }
+        return n;
+    }
+
     // Pseudorandom permutation of `index` within [0, sample_count).
     inline UInt32P permute(const UInt32P &index_, uint32_t sample_count,
                            const UInt32P &seed, int rounds = 2)
     {
         UInt32P index = index_;
         // n = ceil(log2(sample_count)).
-        const uint32_t n = std::bit_width(sample_count - 1u);
+        const uint32_t n = bit_width(sample_count - 1u);
         for (uint32_t level = 0; level < n; ++level)
         {
             const UInt32P bit(1u << level);

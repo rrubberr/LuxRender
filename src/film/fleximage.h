@@ -32,7 +32,6 @@
 #include <cstddef>
 #include <memory>
 #include <mutex>
-#include <span>
 #include <string>
 #include <vector>
 
@@ -43,6 +42,16 @@ namespace lux2
     class ToneMap;
     class CameraResponse;
     class FilmEffect;
+
+    // C++17 replacement for std::atomic<double>::fetch_add (C++20).
+    inline void AtomicFetchAdd(std::atomic<double> &dst, double v)
+    {
+        double cur = dst.load(std::memory_order_relaxed);
+        while (!dst.compare_exchange_weak(cur, cur + v,
+                                          std::memory_order_relaxed))
+        {
+        }
+    }
 
     // PReconstruction filtering happens at output.
     class FlexImageFilm : public Film
@@ -106,7 +115,7 @@ namespace lux2
         // Workers add a pixel's batch once that pixel finishes.
         void AddSampleCount(double n) override
         {
-            m_totalCommitted.fetch_add(n, std::memory_order_relaxed);
+            AtomicFetchAdd(m_totalCommitted, n);
         }
 
         bool WriteImage(ImageType type) override;
@@ -288,7 +297,7 @@ namespace lux2
         // Raw snapshot/combine for multi-node (NUMA) rendering.
         size_t SnapshotBytes() const;
         void ExportSnapshot(std::byte *dst) const;
-        void CombineSnapshots(std::span<const std::byte *const> nodes);
+        void CombineSnapshots(const std::vector<const std::byte *> &nodes);
 
         static std::shared_ptr<Film> CreateFilm(const PluginContext &ctx);
 

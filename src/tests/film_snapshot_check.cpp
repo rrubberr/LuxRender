@@ -23,7 +23,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
-#include <span>
+
 #include <vector>
 
 using namespace lux2;
@@ -120,7 +120,7 @@ void CheckSummedChannelsAdd()
     fillBufY(bufB, 5.0f);
 
     std::vector<const std::byte *> nodes{bufA.data(), bufB.data()};
-    m.CombineSnapshots(std::span<const std::byte *const>(nodes));
+    m.CombineSnapshots(nodes);
 
     Check(Close(float(m.SampleCount() * nPix), 35.0f),
           "combined total committed sums across nodes");
@@ -166,7 +166,7 @@ void CheckIndirectWeightedAverage()
     fillIRGB(bufB, 8.0f);
 
     std::vector<const std::byte *> nodes{bufA.data(), bufB.data()};
-    m.CombineSnapshots(std::span<const std::byte *const>(nodes));
+    m.CombineSnapshots(nodes);
 
     // Weighted average: (1*4 + 3*8) / 4 = 7. Read it back through the
     // composite by checking the indirect contribution is present; here we
@@ -198,7 +198,7 @@ void CheckExportRoundTrip()
     MAKE_FILM(m);
     m.EnableZBuffer();
     std::vector<const std::byte *> nodes{buf.data()};
-    m.CombineSnapshots(std::span<const std::byte *const>(nodes));
+    m.CombineSnapshots(nodes);
 
     // Single-node combine must reproduce the source's BufY exactly.
     bool ok = true;
@@ -226,7 +226,7 @@ void CheckExportRoundTrip()
 
     // A master without a Z-buffer must still consume the payload cleanly.
     MAKE_FILM(m2);
-    m2.CombineSnapshots(std::span<const std::byte *const>(nodes));
+    m2.CombineSnapshots(nodes);
     Check(Close(float(SumY(m2)), float(SumY(a))),
           "combine into a master without a Z buffer stays aligned");
 }

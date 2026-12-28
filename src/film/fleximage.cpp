@@ -44,7 +44,7 @@
 #include <cstring>
 #include <mutex>
 #include <optional>
-#include <span>
+
 
 namespace lux2
 {
@@ -288,9 +288,8 @@ namespace lux2
                 m_zV[i] += o->m_zV[i];
                 m_zW[i] += o->m_zW[i];
             }
-        m_totalCommitted.fetch_add(
-            o->m_totalCommitted.load(std::memory_order_relaxed),
-            std::memory_order_relaxed);
+        AtomicFetchAdd(m_totalCommitted,
+                       o->m_totalCommitted.load(std::memory_order_relaxed));
     }
 
     float *FlexImageFilm::GetZBuffer()
@@ -611,7 +610,7 @@ namespace lux2
     }
 
     void FlexImageFilm::CombineSnapshots(
-        std::span<const std::byte *const> nodes)
+        const std::vector<const std::byte *> &nodes)
     {
         std::lock_guard<std::mutex> lock(m_writeMutex);
         std::vector<const std::byte *> cur(nodes.begin(), nodes.end());
