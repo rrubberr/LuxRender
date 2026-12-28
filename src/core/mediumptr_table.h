@@ -73,7 +73,8 @@ namespace lux2
                 mediumID);
             const UInt32P v =
                 enoki::gather<UInt32P>(nonVacuum.data(), clamped, active);
-            return v != UInt32P(0u);
+            // enoki::neq for a lane mask.
+            return enoki::neq(v, UInt32P(0u));
         }
 
         // True if any registered medium is non-vacuum.

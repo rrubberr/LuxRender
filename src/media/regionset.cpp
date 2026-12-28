@@ -55,7 +55,8 @@ namespace lux2
                 const FloatP bmax =
                     a == 0 ? omax.x() : (a == 1 ? omax.y() : omax.z());
 
-                const MaskP zero = dd == FloatP(0.f);
+                // eq for a lane mask.
+                const MaskP zero = enoki::eq(dd, FloatP(0.f));
                 // Parallel and outside the slab => miss.
                 const MaskP parOk = (od >= bmin) && (od <= bmax);
 

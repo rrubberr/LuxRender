@@ -318,6 +318,12 @@ namespace lux2
             PluginContext pctx;
             pctx.params = const_cast<ParamSet *>(&params);
             pctx.transform = toWorld;
+            // Media may reference named textures (sigma_a/sigma_s chains,
+            // densitygrid) and use local 3D coordinates.
+            pctx.geomXforms = &m_geomXforms;
+            pctx.colorTextures = &colorTexTable;
+            pctx.floatTextures = &floatTexTable;
+            pctx.fresnelTextures = &fresnelTexTable;
             auto med = it->second(pctx);
             if (!med)
             {
