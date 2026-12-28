@@ -180,6 +180,13 @@ namespace lux2
             void OnEvent(LaneCore &core, const Event &ev)
             {
                 m_mediumEvent = ev.scatter;
+
+                // Medium flight emission.
+                const MaskP fe =
+                    core.alive && (ev.flightEmission > SWCSpectrumP(0.f));
+                if (any(fe))
+                    AddToSample(m_tbl->L.data(), mL.slot, ev.flightEmission, fe);
+
                 const MaskP miss = core.alive && ev.escape;
                 mL.alpha = select(miss && eq(mL.v, Int32P(1)), FloatP(0.f), mL.alpha);
                 core.alive &= !miss;

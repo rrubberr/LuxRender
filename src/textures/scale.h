@@ -49,10 +49,23 @@ namespace lux2
                    m_t2->Evaluate(dg, sw, active);
         }
 
+        // Texture accessors.
+        const std::shared_ptr<Texture<FloatP>> &A() const { return m_t1; }
+        const std::shared_ptr<Texture<FloatP>> &B() const { return m_t2; }
+
         // Constant only when both factors are constant.
         bool IsConstant() const override
         {
             return m_t1->IsConstant() && m_t2->IsConstant();
+        }
+
+        // Interval product of the two factors.
+        std::optional<ValueRange> Range() const override
+        {
+            const auto a = m_t1->Range(), b = m_t2->Range();
+            if (!a || !b)
+                return std::nullopt;
+            return RangeProduct(*a, *b);
         }
 
         static std::shared_ptr<FloatTexture> CreateFloatTexture(const PluginContext &ctx);

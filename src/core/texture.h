@@ -27,8 +27,10 @@
 #include "core/color/color.h"
 #include "core/bsdf.h"
 
+#include <algorithm>
 #include <array>
 #include <optional>
+#include <type_traits>
 
 namespace lux2
 {
@@ -53,6 +55,24 @@ namespace lux2
         FloatP k;   // imaginary IOR
         FresnelModel model;
     };
+
+    // ---------------------------------------------------------------------------
+    // ValueRange
+    // ---------------------------------------------------------------------------
+
+    // An interval [lo, hi] enclosing every value a texture can return.
+    struct ValueRange
+    {
+        float lo, hi;
+    };
+
+    // The tightest [lo, hi] enclosing all four pairwise products.
+    inline ValueRange RangeProduct(const ValueRange &a, const ValueRange &b)
+    {
+        const float p[4] = {a.lo * b.lo, a.lo * b.hi, a.hi * b.lo,
+                            a.hi * b.hi};
+        return ValueRange{*std::min_element(p, p + 4), *std::max_element(p, p + 4)};
+    }
 
     // ---------------------------------------------------------------------------
     // Abstract texture interface
@@ -87,6 +107,9 @@ namespace lux2
         {
             return std::nullopt;
         }
+
+        // Conservative scalar range of Evaluate output.
+        virtual std::optional<ValueRange> Range() const { return std::nullopt; }
     };
 
     // ---------------------------------------------------------------------------
@@ -121,6 +144,18 @@ namespace lux2
         }
 
         bool IsConstant() const override { return true; }
+
+        // Degenerate range for the float/color case (T == FloatP).
+        std::optional<ValueRange> Range() const override
+        {
+            if constexpr (std::is_same_v<T, FloatP>)
+            {
+                const float v = m_value[0];
+                return ValueRange{v, v};
+            }
+            else
+                return std::nullopt;
+        }
 
     private:
         T m_value;
@@ -167,6 +202,14 @@ namespace lux2
                 return std::nullopt;
             return RGBIlluminanceY(RGBColor(m_color.r()[0], m_color.g()[0],
                                            m_color.b()[0]));
+        }
+
+        // min/max of the Smits table Evaluate samples from.
+        std::optional<ValueRange> Range() const override
+        {
+            const auto [mn, mx] =
+                std::minmax_element(m_tbl.begin(), m_tbl.end());
+            return ValueRange{*mn, *mx};
         }
 
     private:

@@ -129,6 +129,20 @@ namespace lux2
         Point3fP Map(const DifferentialGeometryP &dg,
                      MaskP active = MaskP(true)) const;
 
+        // The world->texture transform used by Map().
+        const Transform *WorldToTextureOrNull() const
+        {
+            switch (m_kind)
+            {
+            case Map3DKind::Global:
+                return &m_texXform;
+            case Map3DKind::Local:
+                return m_table ? &m_texXform : nullptr;
+            default:
+                return nullptr;
+            }
+        }
+
         // TODO: There is deliberately NO 3D MapDuv.
 
     private:

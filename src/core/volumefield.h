@@ -95,19 +95,31 @@ namespace lux2
         // Current cell's majorant.
         FloatP majorant;
 
+        // Ray parameter where the ray leaves the grid box.
+        FloatP tExit;
+
         // True while the lane is still inside the grid.
         MaskP inside;
 
         ENOKI_STRUCT(MajorantDDAT, ix, iy, iz, stepX, stepY, stepZ, tMaxX,
-                     tMaxY, tMaxZ, tDeltaX, tDeltaY, tDeltaZ, majorant, inside)
+                     tMaxY, tMaxZ, tDeltaX, tDeltaY, tDeltaZ, majorant, tExit,
+                     inside)
 
         // Advance to the next cell along the dominant axis.
         void Advance(const MajorantGrid &grid, MaskP active)
         {
-            // Stage 5: not implemented yet.
-            static_cast<void>(grid);
-            static_cast<void>(active);
-            assert(false && "MajorantDDA::Advance not implemented (Stage 5)");
+            const MaskP x = active && tMaxX <= tMaxY && tMaxX <= tMaxZ;
+            const MaskP y = active && !x && tMaxY <= tMaxZ;
+            const MaskP z = active && !x && !y;
+            enoki::masked(ix, x) += stepX;
+            enoki::masked(tMaxX, x) += tDeltaX;
+            enoki::masked(iy, y) += stepY;
+            enoki::masked(tMaxY, y) += tDeltaY;
+            enoki::masked(iz, z) += stepZ;
+            enoki::masked(tMaxZ, z) += tDeltaZ;
+            inside = inside && MaskP(ix >= 0 && ix < grid.nx) &&
+                     MaskP(iy >= 0 && iy < grid.ny) &&
+                     MaskP(iz >= 0 && iz < grid.nz);
         }
     };
 
@@ -256,6 +268,7 @@ namespace lux2
         int Nz() const { return m_nz; }
         const std::vector<float> &Data() const { return m_density; }
         const BBox &Extent() const { return m_extent; }
+        WrapMode Wrap() const { return m_wrap; }
 
     private:
         float D(int x, int y, int z) const
@@ -280,6 +293,6 @@ namespace lux2
 // ---------------------------------------------------------------------------
 ENOKI_STRUCT_SUPPORT(lux2::MajorantDDAT, ix, iy, iz, stepX, stepY, stepZ,
                      tMaxX, tMaxY, tMaxZ, tDeltaX, tDeltaY, tDeltaZ, majorant,
-                     inside)
+                     tExit, inside)
 
 #endif // LUX2_VOLUMEFIELD_H
