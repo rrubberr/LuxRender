@@ -84,6 +84,12 @@ if(LUX2_SPPM_DEBUG)
 	ADD_DEFINITIONS(-DLUX2_SPPM_DEBUG)
 endif()
 
+# Medium tracking cap/majorant counters (checked by lux2heterogeneouscheck).
+option(LUX2_MEDIUM_CAP_COUNTERS "Compile medium tracking counters" OFF)
+if(LUX2_MEDIUM_CAP_COUNTERS)
+	ADD_DEFINITIONS(-DLUX2_MEDIUM_CAP_COUNTERS)
+endif()
+
 # Hugepage backed render buffers (vertex arenas, film accumulators, tables).
 option(LUX_USE_HUGEPAGES "Back lux2 render buffers with huge pages" ON)
 if(LUX_USE_HUGEPAGES)

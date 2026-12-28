@@ -88,13 +88,16 @@ endif()
 # Forwarded to the LuxRender2's build to enable/disable integrator debug.
 if(UPPER_BUILD_TYPE STREQUAL "DEBUG")
 	set(LUX2_INTEGRATOR_DEBUG_DEFAULT ON)
-    set(LUX2_SPPM_DEBUG_DEFAULT ON)  
+    set(LUX2_SPPM_DEBUG_DEFAULT ON)
+    set(LUX2_MEDIUM_CAP_COUNTERS_DEFAULT ON)
 else()
 	set(LUX2_INTEGRATOR_DEBUG_DEFAULT OFF)
     set(LUX2_SPPM_DEBUG_DEFAULT OFF)
+    set(LUX2_MEDIUM_CAP_COUNTERS_DEFAULT OFF)
 endif()
 option(LUX2_INTEGRATOR_DEBUG "Compile lux2 integrator debug instrumentation" ${LUX2_INTEGRATOR_DEBUG_DEFAULT})
 option(LUX2_SPPM_DEBUG "Compile SPPM phase and hashgrid timing instrumentation" ${LUX2_SPPM_DEBUG_DEFAULT})
+option(LUX2_MEDIUM_CAP_COUNTERS "Compile medium tracking counters" ${LUX2_MEDIUM_CAP_COUNTERS_DEFAULT})
 
 # Buffers = vertex arenas, film accumulators, pointer tables.
 option(LUX_USE_HUGEPAGES "Back lux2 render buffers with huge pages" ON)

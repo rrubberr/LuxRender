@@ -126,6 +126,14 @@ add_lux2_check(
 set_tests_properties(lux2mediumcheck PROPERTIES TIMEOUT 120)
 
 add_lux2_check(
+	NAME lux2heterogeneouscheck
+	SOURCES heterogeneous_check.cpp
+	LINKS lux2
+)
+
+set_tests_properties(lux2heterogeneouscheck PROPERTIES TIMEOUT 180)
+
+add_lux2_check(
 	NAME lux2qmccheck
 	SOURCES qmc_check.cpp
 	LINKS lux2
