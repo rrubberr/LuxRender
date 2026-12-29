@@ -90,6 +90,8 @@ namespace lux2
         const int haltSpp = film.HaltSpp();
         const int haltTime = film.HaltTime();
         const auto startTime = std::chrono::steady_clock::now();
+        // Samples per pixel already present (e.g. from a resumed .flm).
+        const double startSpp = film.SampleCount();
 
         integrator.Start(scene);
 
@@ -128,7 +130,8 @@ namespace lux2
                     // local pass drives node schedules.
                     const uint64_t ticket =
                         ClaimPass(scene.GetActiveGroup(), uint64_t(wpass));
-                    if (haltSpp > 0 && ticket >= uint64_t(haltSpp))
+                    // One pass == one sample per pixel.
+                    if (haltSpp > 0 && startSpp + double(ticket) >= double(haltSpp))
                         break;
                     integrator.RenderPass(scene, film, *ws0.sampler, wpass,
                                           ticket);
@@ -172,7 +175,8 @@ namespace lux2
             // Claim a global ticket only when starting a new pass.
             if (!resuming)
                 ticket = ClaimPass(scene.GetActiveGroup(), pass);
-            if (haltSpp > 0 && double(ticket) * double(batch) >= double(haltSpp))
+            if (haltSpp > 0 &&
+                startSpp + double(ticket) * double(batch) >= double(haltSpp))
                 break;
 
             sh.totalPixels = totalPixels;

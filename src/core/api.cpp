@@ -32,6 +32,7 @@
 #include <cstring>
 #include <cstdarg>
 #include <ctime>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -235,7 +236,9 @@ extern "C" void luxParseEnd()
 
 extern "C" void resetFlm()
 {
-    LOG(LUX_WARNING, LUX_UNIMPLEMENT) << LUX2_UNSUPPORTED_TAG << " resetFlm";
+    Film *film = Context2::GetActive() ? Context2::GetActive()->GetActiveFilm() : nullptr;
+    if (film)
+        film->ClearBuffers();
 }
 
 // ---------------------------------------------------------------------------
@@ -467,25 +470,69 @@ extern "C" void luxWorldEnd()
 // ---------------------------------------------------------------------------
 // Film
 // ---------------------------------------------------------------------------
-extern "C" void luxLoadFLM(const char *) { LOG(LUX_WARNING, LUX_UNIMPLEMENT) << LUX2_UNSUPPORTED_TAG << " luxLoadFLM"; }
-extern "C" void luxSaveFLM(const char *) { LOG(LUX_WARNING, LUX_UNIMPLEMENT) << LUX2_UNSUPPORTED_TAG << " luxSaveFLM"; }
+extern "C" void luxLoadFLM(const char *name)
+{
+    Film *film = Context2::GetActive() ? Context2::GetActive()->GetActiveFilm() : nullptr;
+    if (film && name)
+        film->LoadResumeFilm(name);
+    else
+        LOG(LUX_WARNING, LUX_SYSTEM) << "luxLoadFLM: no active film";
+}
+extern "C" void luxSaveFLM(const char *name)
+{
+    Film *film = Context2::GetActive() ? Context2::GetActive()->GetActiveFilm() : nullptr;
+    if (film && name)
+        film->WriteFilmToFile(name);
+    else
+        LOG(LUX_WARNING, LUX_SYSTEM) << "luxSaveFLM: no active film";
+}
 extern "C" unsigned char *luxSaveFLMToStream(unsigned int &size)
 {
-    LOG(LUX_WARNING, LUX_UNIMPLEMENT) << LUX2_UNSUPPORTED_TAG << " luxSaveFLMToStream";
     size = 0;
-    return nullptr;
+    Film *film = Context2::GetActive() ? Context2::GetActive()->GetActiveFilm() : nullptr;
+    if (!film)
+    {
+        LOG(LUX_WARNING, LUX_SYSTEM) << "luxSaveFLMToStream: no active film";
+        return nullptr;
+    }
+    unsigned char *buffer = film->WriteFilmToBuffer(size);
+    // Legacy parity: clear the film after streaming it out.
+    film->ClearBuffers();
+    return buffer;
 }
-extern "C" void luxDeleteFLMBuffer(unsigned char *) {}
-extern "C" void luxLoadFLMFromStream(char *, unsigned int, const char *)
+extern "C" void luxDeleteFLMBuffer(unsigned char *buffer) { delete[] buffer; }
+extern "C" void luxLoadFLMFromStream(char *buffer, unsigned int bufSize, const char *)
 {
-    LOG(LUX_WARNING, LUX_UNIMPLEMENT) << LUX2_UNSUPPORTED_TAG << " luxLoadFLMFromStream";
+    Film *film = Context2::GetActive() ? Context2::GetActive()->GetActiveFilm() : nullptr;
+    if (!film || !buffer)
+    {
+        LOG(LUX_WARNING, LUX_SYSTEM) << "luxLoadFLMFromStream: no active film";
+        return;
+    }
+    const std::string str(buffer, bufSize);
+    std::stringstream stream(std::ios_base::in | std::ios_base::out);
+    stream.write(str.data(), static_cast<std::streamsize>(str.size()));
+    film->MergeFilmFromStream(stream);
 }
-extern "C" double luxUpdateFLMFromStream(char *, unsigned int)
+extern "C" double luxUpdateFLMFromStream(char *buffer, unsigned int bufSize)
 {
-    LOG(LUX_WARNING, LUX_UNIMPLEMENT) << LUX2_UNSUPPORTED_TAG << " luxUpdateFLMFromStream";
-    return 0.0;
+    Film *film = Context2::GetActive() ? Context2::GetActive()->GetActiveFilm() : nullptr;
+    if (!film || !buffer)
+    {
+        LOG(LUX_WARNING, LUX_SYSTEM) << "luxUpdateFLMFromStream: no active film";
+        return 0.0;
+    }
+    const std::string str(buffer, bufSize);
+    std::stringstream stream(std::ios_base::in | std::ios_base::out);
+    stream.write(str.data(), static_cast<std::streamsize>(str.size()));
+    return film->MergeFilmFromStream(stream);
 }
-extern "C" void luxOverrideResumeFLM(const char *) { LOG(LUX_WARNING, LUX_UNIMPLEMENT) << LUX2_UNSUPPORTED_TAG << " luxOverrideResumeFLM"; }
+extern "C" void luxOverrideResumeFLM(const char *name)
+{
+    Context2 *ctx = Context2::GetActive();
+    if (ctx && name)
+        ctx->SetResumeFlmOverride(name);
+}
 extern "C" void luxOverrideFilename(const char *name)
 {
     Context2 *c = Context2::GetActive();

@@ -767,6 +767,11 @@ namespace lux2
                 // Size the film's buffers and ordered group names.
                 m_film->SetLightGroupCount(groupCount);
                 m_film->SetLightGroupNames(desc.lightGroups);
+                // Merge a resume .flm now that groups are sized.
+                if (!desc.resumeFlmOverride.empty())
+                    m_film->ApplyResumeFlmOverride(desc.resumeFlmOverride);
+                else
+                    m_film->ResumeFromFlmIfNeeded();
             }
             else
             {

@@ -466,6 +466,9 @@ namespace lux2
         m_terminated.store(false);
         m_renderRound = 0; // first render is round 0
 
+        // Propagate any resume film override to the committed film.
+        m_desc.resumeFlmOverride = m_resumeFlmOverride;
+
         // Build a coordinator with a master film. Rendering happens in spawned workers.
         if (m_nodeCount > 1)
         {

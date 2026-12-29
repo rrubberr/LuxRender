@@ -73,6 +73,8 @@ namespace lux2
         // DisplayTimer cadence in seconds. 0 disables.
         virtual int DisplayInterval() const { return 0; }
         virtual int WriteInterval() const { return 0; }
+        // Film write cadence in seconds. 0 disables.
+        virtual int FlmWriteInterval() const { return 0; }
 
         // Splat contributions. zDepth is the camera-to-first-hit distance.
         virtual void Splat(const FloatP &x, const FloatP &y,
@@ -96,6 +98,9 @@ namespace lux2
 
         // Zero the accumulation buffers.
         virtual void Clear() {}
+
+        // Clear the accumulation buffers for a resume film cycle.
+        virtual void ClearBuffers() { Clear(); }
 
         // Size for lightgroup accumulation.
         virtual void SetLightGroupCount(int n) { (void)n; }
@@ -162,6 +167,22 @@ namespace lux2
         {
             (void)stream;
             return 0.0;
+        }
+
+        // Serialize the resume film into a gzip buffer.
+        virtual unsigned char *WriteFilmToBuffer(unsigned int &size)
+        {
+            (void)size;
+            return nullptr;
+        }
+
+        // Resume from the .flm after groups are sized.
+        virtual void ResumeFromFlmIfNeeded() {}
+
+        // Force resume from the given .flm path.
+        virtual void ApplyResumeFlmOverride(const std::string &path)
+        {
+            (void)path;
         }
 
         // Display framebuffer access for the C API.

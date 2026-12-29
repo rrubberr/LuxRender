@@ -84,6 +84,13 @@ ELSE()
 	MESSAGE(FATAL_ERROR "No PNG target (PNG::PNG) found.")
 ENDIF()
 
+FIND_PACKAGE(ZLIB CONFIG REQUIRED)
+IF(TARGET ZLIB::ZLIB)
+	MESSAGE(STATUS "lux2: ZLIB found (ZLIB::ZLIB)")
+ELSE()
+	MESSAGE(FATAL_ERROR "No ZLIB target (ZLIB::ZLIB) found.")
+ENDIF()
+
 FIND_PACKAGE(libjpeg-turbo CONFIG REQUIRED)
 MESSAGE(STATUS "lux2: libjpeg-turbo found (libjpeg-turbo::jpeg-static)")
 

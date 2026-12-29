@@ -114,6 +114,10 @@ namespace lux2
         void SetSceneFile(const std::string &f) { m_sceneFile = f; }
         const std::string &SceneFilePath() const { return m_sceneFile; }
 
+        // Resume film override.
+        void SetResumeFlmOverride(const std::string &f) { m_resumeFlmOverride = f; }
+        const std::string &ResumeFlmOverride() const { return m_resumeFlmOverride; }
+
         // Reproducibility flags.
         void EnableDebugMode() { m_debugMode = true; }
         void DisableRandomMode() { m_randomMode = false; }
@@ -253,6 +257,8 @@ namespace lux2
         // Multinode coordinator.
         unsigned int m_nodeCount = 1;
         std::string m_sceneFile;
+        // Non empty forces the committed film to resume from this .flm path.
+        std::string m_resumeFlmOverride;
         uint64_t m_baseSeed = 0;
         bool m_hasBaseSeed = false;
         std::unique_ptr<NodeSession> m_session;

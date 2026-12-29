@@ -148,7 +148,7 @@ SET_TARGET_PROPERTIES(lux2 PROPERTIES
 TARGET_LINK_LIBRARIES(lux2 PUBLIC
 	${LUX2_EMBREE_TARGET} TBB::tbb
 	OpenEXR::OpenEXR OpenEXR::Iex Imath::Imath PNG::PNG
-	libjpeg-turbo::jpeg-static TIFF::tiff)
+	libjpeg-turbo::jpeg-static TIFF::tiff ZLIB::ZLIB)
 
 # Optional NUMA support.
 if(LUX2_HAVE_NUMA)

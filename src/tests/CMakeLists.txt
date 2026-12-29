@@ -68,6 +68,18 @@ add_lux2_check(
 set_tests_properties(lux2glarecheck PROPERTIES TIMEOUT 300)
 
 add_lux2_check(
+	NAME lux2flmcheck
+	SOURCES flm_check.cpp
+	LINKS lux2
+)
+
+add_lux2_check(
+	NAME lux2flmfilmcheck
+	SOURCES flm_film_check.cpp
+	LINKS lux2
+)
+
+add_lux2_check(
 	NAME lux2hugeallocheck
 	SOURCES huge_alloc_check.cpp
 	LINKS lux2

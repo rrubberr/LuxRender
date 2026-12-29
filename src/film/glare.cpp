@@ -376,6 +376,8 @@ namespace lux2
                 m_haveLayer = true;
                 return;
             }
+            // Disable so we do not re-log on every subsequent layer rebuild.
+            m_useMap = false;
             LOG(LUX_WARNING, LUX_BADFILE)
                 << "Error loading glare map files, falling back to classic "
                    "mode";

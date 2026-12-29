@@ -24,6 +24,7 @@
 #include "film/aberration.h"
 #include "film/bloom.h"
 #include "film/cameraresponse.h"
+#include "film/flmio.h"
 #include "film/vignetting.h"
 #include "core/color/color.h"
 #include "core/color/colorsystem.h"
@@ -40,10 +41,13 @@
 #include <cassert>
 #include <cfloat>
 #include <cmath>
+#include <cstdio>
 #include <cstddef>
 #include <cstring>
+#include <fstream>
 #include <mutex>
 #include <optional>
+#include <sstream>
 
 
 namespace lux2
@@ -974,6 +978,17 @@ namespace lux2
 
     bool FlexImageFilm::WriteImage(ImageType type)
     {
+        const bool flmOut = (type & IMAGE_FLMOUTPUT) != 0;
+        if (!(type & (IMAGE_FILEOUTPUT | IMAGE_FRAMEBUFFER)) && !flmOut)
+            return true;
+
+        // Film write. Done first, and outside the imaging lock below:
+        // WriteFilmToFile serializes under m_writeMutex itself, so calling it
+        // while that lock is held would deadlock (std::mutex is not
+        // recursive).
+        if (flmOut && m_writeResumeFlm)
+            WriteFilmToFile(m_filename + ".flm");
+
         if (!(type & (IMAGE_FILEOUTPUT | IMAGE_FRAMEBUFFER)))
             return true;
 
@@ -1114,6 +1129,384 @@ namespace lux2
 
         const std::string out = name.empty() ? (m_filename + ".exr") : name;
         return WriteEXRRGBA(out, useHalfFloat, compressionType, rgb, alpha);
+    }
+
+    // -----------------------------------------------------------------------
+    // Film I/O
+    // -----------------------------------------------------------------------
+
+    namespace
+    {
+        // The parameter list, in order.
+        const luxComponentParameters kFlmScalarParams[] = {
+            LUX_FILM_TM_TONEMAPKERNEL,
+            LUX_FILM_TM_REINHARD_PRESCALE,
+            LUX_FILM_TM_REINHARD_POSTSCALE,
+            LUX_FILM_TM_REINHARD_BURN,
+            LUX_FILM_TM_LINEAR_SENSITIVITY,
+            LUX_FILM_TM_LINEAR_EXPOSURE,
+            LUX_FILM_TM_LINEAR_FSTOP,
+            LUX_FILM_TM_LINEAR_GAMMA,
+            LUX_FILM_TM_CONTRAST_YWA,
+            LUX_FILM_LDR_CLAMP_METHOD,
+            LUX_FILM_TORGB_X_WHITE,
+            LUX_FILM_TORGB_Y_WHITE,
+            LUX_FILM_TORGB_X_RED,
+            LUX_FILM_TORGB_Y_RED,
+            LUX_FILM_TORGB_X_GREEN,
+            LUX_FILM_TORGB_Y_GREEN,
+            LUX_FILM_TORGB_X_BLUE,
+            LUX_FILM_TORGB_Y_BLUE,
+            LUX_FILM_TORGB_GAMMA,
+            LUX_FILM_CAMERA_RESPONSE_ENABLED,
+        };
+        // String param that sits between the scalar block and bloom.
+        constexpr luxComponentParameters kFlmCameraResponseFile =
+            LUX_FILM_CAMERA_RESPONSE_FILE;
+        const luxComponentParameters kFlmPostStringScalars[] = {
+            LUX_FILM_UPDATEBLOOMLAYER,
+            LUX_FILM_DELETEBLOOMLAYER,
+            LUX_FILM_BLOOMRADIUS,
+            LUX_FILM_BLOOMWEIGHT,
+            LUX_FILM_VIGNETTING_ENABLED,
+            LUX_FILM_VIGNETTING_SCALE,
+            LUX_FILM_ABERRATION_ENABLED,
+            LUX_FILM_ABERRATION_AMOUNT,
+            LUX_FILM_UPDATEGLARELAYER,
+            LUX_FILM_DELETEGLARELAYER,
+            LUX_FILM_GLARE_AMOUNT,
+            LUX_FILM_GLARE_RADIUS,
+            LUX_FILM_GLARE_BLADES,
+            LUX_FILM_GLARE_THRESHOLD,
+            LUX_FILM_GLARE_MAP,
+        };
+        const luxComponentParameters kFlmGlareStrings[] = {
+            LUX_FILM_GLARE_PUPIL,
+            LUX_FILM_GLARE_LASHES,
+        };
+        const luxComponentParameters kFlmDenoiseScalars[] = {
+            LUX_FILM_NOISE_CHIU_ENABLED,
+            LUX_FILM_NOISE_CHIU_RADIUS,
+            LUX_FILM_NOISE_CHIU_INCLUDECENTER,
+            LUX_FILM_NOISE_GREYC_ENABLED,
+            LUX_FILM_NOISE_GREYC_AMPLITUDE,
+            LUX_FILM_NOISE_GREYC_NBITER,
+            LUX_FILM_NOISE_GREYC_SHARPNESS,
+            LUX_FILM_NOISE_GREYC_ANISOTROPY,
+            LUX_FILM_NOISE_GREYC_ALPHA,
+            LUX_FILM_NOISE_GREYC_SIGMA,
+            LUX_FILM_NOISE_GREYC_FASTAPPROX,
+            LUX_FILM_NOISE_GREYC_GAUSSPREC,
+            LUX_FILM_NOISE_GREYC_DL,
+            LUX_FILM_NOISE_GREYC_DA,
+            LUX_FILM_NOISE_GREYC_INTERP,
+            LUX_FILM_NOISE_GREYC_TILE,
+            LUX_FILM_NOISE_GREYC_BTILE,
+            LUX_FILM_NOISE_GREYC_THREADS,
+        };
+    } // namespace
+
+    bool FlexImageFilm::WriteFilmDataToStream(std::ostream &os) const
+    {
+        using namespace flmio;
+        Header h;
+        h.xRes = static_cast<std::uint32_t>(m_xCount);
+        h.yRes = static_cast<std::uint32_t>(m_yCount);
+        h.numGroups = static_cast<std::uint32_t>(m_groups.size());
+        h.numConfigs = 1;
+        h.bufferTypes = {kBufPerPixel};
+
+        auto addFloat = [&](luxComponentParameters id, std::uint32_t index)
+        {
+            Param p;
+            p.type = kParamFloat;
+            p.id = static_cast<std::int32_t>(id);
+            p.index = index;
+            p.fval = GetParameterValue(id, index);
+            h.params.push_back(std::move(p));
+        };
+        auto addString = [&](luxComponentParameters id, std::uint32_t index)
+        {
+            Param p;
+            p.type = kParamString;
+            p.id = static_cast<std::int32_t>(id);
+            p.index = index;
+            p.sval = GetStringParameterValue(id, index);
+            h.params.push_back(std::move(p));
+        };
+
+        for (luxComponentParameters id : kFlmScalarParams)
+            addFloat(id, 0);
+        addString(kFlmCameraResponseFile, 0);
+        for (luxComponentParameters id : kFlmPostStringScalars)
+            addFloat(id, 0);
+        for (luxComponentParameters id : kFlmGlareStrings)
+            addString(id, 0);
+        for (luxComponentParameters id : kFlmDenoiseScalars)
+            addFloat(id, 0);
+        // Group block, in legacy order.
+        for (std::uint32_t g = 0; g < h.numGroups; ++g)
+        {
+            addFloat(LUX_FILM_LG_SCALE, g);
+            addFloat(LUX_FILM_LG_ENABLE, g);
+            addFloat(LUX_FILM_LG_SCALE_RED, g);
+            addFloat(LUX_FILM_LG_SCALE_GREEN, g);
+            addFloat(LUX_FILM_LG_SCALE_BLUE, g);
+            addFloat(LUX_FILM_LG_TEMPERATURE, g);
+            addString(LUX_FILM_LG_NAME, g);
+        }
+
+        const double total = m_totalCommitted.load(std::memory_order_relaxed);
+        const float invP = total > 0.0 ? float(1.0 / total) : 0.f;
+
+        GzipWriter gw(os, 4);
+        WriteHeader(gw, h);
+        if (!gw.ok())
+            return false;
+
+        // Fold light tracing into the beauty Pixel so the file stays at the
+        // legacy 5 floats/pixel where L = bX + (lRGB * invP) * w. INTERLEAVED
+        // per pixel {L.c0, L.c1, L.c2, alpha, weightSum}.
+        const size_t nPix = size_t(m_xCount) * size_t(m_yCount);
+        std::vector<float> row;
+        row.resize(nPix * 5);
+        for (size_t g = 0; g < m_groups.size(); ++g)
+        {
+            const BufferSet &s = m_groups[g];
+            // Group 0 carries the total eye samples; extra groups write 0.
+            gw.writeF64(g == 0 ? total : 0.0);
+
+            const bool hasLight = !s.lRGB.empty();
+            const size_t n = std::min(nPix, s.bX.size());
+            for (size_t i = 0; i < n; ++i)
+            {
+                const float w = s.bW[i];
+                float *px = &row[i * 5];
+                px[0] = s.bX[i];
+                px[1] = s.bY[i];
+                px[2] = s.bZ[i];
+                if (hasLight)
+                {
+                    px[0] += s.lRGB[i * BufferSet::kStride + 0] * invP * w;
+                    px[1] += s.lRGB[i * BufferSet::kStride + 1] * invP * w;
+                    px[2] += s.lRGB[i * BufferSet::kStride + 2] * invP * w;
+                }
+                px[3] = s.bAlpha[i];
+                px[4] = w;
+            }
+            // Zero any pixels beyond the buffer size (should not occur).
+            for (size_t i = n * 5; i < row.size(); ++i)
+                row[i] = 0.f;
+            gw.writeFloats(row.data(), nPix * 5);
+        }
+        return gw.ok();
+    }
+
+    unsigned char *FlexImageFilm::WriteFilmToBuffer(unsigned int &size)
+    {
+        size = 0;
+        std::stringstream stream(std::stringstream::in |
+                                 std::stringstream::out);
+        {
+            std::lock_guard<std::mutex> writeLock(m_writeMutex);
+            if (!WriteFilmDataToStream(stream))
+                return nullptr;
+        }
+
+        const std::string str = stream.str();
+        size = static_cast<unsigned int>(str.length());
+        unsigned char *buffer = new unsigned char[size];
+        std::memcpy(buffer, str.data(), size);
+        return buffer;
+    }
+
+    bool FlexImageFilm::WriteFilmToFile(const std::string &filename)
+    {
+        const std::string tempFilename = filename + ".temp";
+        LOG(LUX_INFO, LUX_NOERROR) << "Writing resume film file";
+
+        unsigned int size = 0;
+        unsigned char *buffer = WriteFilmToBuffer(size);
+        if (!buffer)
+        {
+            LOG(LUX_ERROR, LUX_SYSTEM)
+                << "Failed to serialize resume film for '" << filename << "'";
+            return false;
+        }
+
+        bool ok = true;
+        {
+            std::ofstream ofs(tempFilename.c_str(),
+                              std::ios_base::out | std::ios_base::binary);
+            if (!ofs.good())
+            {
+                LOG(LUX_ERROR, LUX_SYSTEM)
+                    << "Cannot open file '" << tempFilename
+                    << "' for writing resume film";
+                ok = false;
+            }
+            else
+            {
+                ofs.write(reinterpret_cast<const char *>(buffer), size);
+                ofs.close();
+                ok = ofs.good();
+            }
+        }
+        delete[] buffer;
+
+        if (ok)
+        {
+            if (std::rename(tempFilename.c_str(), filename.c_str()) != 0)
+            {
+                LOG(LUX_ERROR, LUX_SYSTEM)
+                    << "Failed to rename new resume film, leaving it as '"
+                    << tempFilename << "'";
+            }
+            else
+            {
+                LOG(LUX_INFO, LUX_NOERROR)
+                    << "Resume film written to '" << filename << "'";
+            }
+        }
+        return ok;
+    }
+
+    bool FlexImageFilm::LoadResumeFilm(const std::string &filename)
+    {
+        // Validate the header.
+        std::ifstream is(filename.c_str(),
+                         std::ios_base::in | std::ios_base::binary);
+        if (!is.good())
+        {
+            LOG(LUX_ERROR, LUX_SYSTEM)
+                << "Cannot open resume film '" << filename << "'";
+            return false;
+        }
+        flmio::GzipReader gr(is);
+        flmio::Header h;
+        if (!flmio::ReadHeader(gr, h))
+            return false;
+        if (h.xRes != std::uint32_t(m_xCount) ||
+            h.yRes != std::uint32_t(m_yCount) ||
+            h.numGroups != std::uint32_t(m_groups.size()) ||
+            h.numConfigs != 1)
+        {
+            LOG(LUX_ERROR, LUX_SYSTEM)
+                << "Resume film '" << filename
+                << "' does not match this film's resolution/groups";
+            return false;
+        }
+        return true;
+    }
+
+    double FlexImageFilm::MergeFilmFromStream(std::istream &stream)
+    {
+        flmio::GzipReader gr(stream);
+        flmio::Header h;
+        if (!flmio::ReadHeader(gr, h))
+            return 0.0;
+        if (h.xRes != std::uint32_t(m_xCount) ||
+            h.yRes != std::uint32_t(m_yCount))
+        {
+            LOG(LUX_ERROR, LUX_SYSTEM)
+                << "MergeFilmFromStream resolution mismatch";
+            return 0.0;
+        }
+
+        // Apply header parameters before accumulating buffers.
+        for (const flmio::Param &p : h.params)
+        {
+            if (p.type == flmio::kParamString)
+                SetStringParameterValue(luxComponentParameters(p.id), p.sval,
+                                        p.index);
+            else
+                SetParameterValue(luxComponentParameters(p.id), p.fval,
+                                  p.index);
+        }
+
+        const size_t nPix = size_t(m_xCount) * size_t(m_yCount);
+        const size_t nsets = std::min(m_groups.size(), size_t(h.numGroups));
+        double maxSamples = 0.0;
+        double totalReceived = 0.0;
+        // Legacy is INTERLEAVED per pixel.
+        std::vector<float> plane;
+        plane.resize(nPix * 5);
+
+        for (size_t g = 0; g < nsets; ++g)
+        {
+            double samples = 0.0;
+            if (!gr.ReadF64(samples))
+                return 0.0;
+            maxSamples = std::max(maxSamples, samples);
+            totalReceived += samples;
+
+            BufferSet &d = m_groups[g];
+            // Resolution was validated, so every beauty buffer is nPix long.
+            if (!gr.readFloats(plane.data(), nPix * 5))
+                return 0.0;
+            const size_t n = std::min(nPix, d.bX.size());
+            for (size_t i = 0; i < n; ++i)
+            {
+                const float *px = &plane[i * 5];
+                d.bX[i] += px[0];
+                d.bY[i] += px[1];
+                d.bZ[i] += px[2];
+                d.bAlpha[i] += px[3];
+                d.bW[i] += px[4];
+            }
+        }
+        // Skip any groups present in the file but not in this film.
+        for (size_t g = nsets; g < h.numGroups; ++g)
+        {
+            double samples = 0.0;
+            if (!gr.ReadF64(samples))
+                break;
+            const size_t floats = nPix * 5;
+            plane.resize(floats);
+            if (!gr.readFloats(plane.data(), floats))
+                break;
+        }
+
+        AtomicFetchAdd(m_totalCommitted, totalReceived);
+        return maxSamples;
+    }
+
+    void FlexImageFilm::ResumeFromFlmIfNeeded()
+    {
+        if (!m_writeResumeFlm)
+            return;
+        const std::string fname = m_filename + ".flm";
+        if (m_restartResumeFlm)
+        {
+            // Discard any existing resume film.
+            std::remove(fname.c_str());
+            return;
+        }
+        std::ifstream is(fname.c_str(),
+                         std::ios_base::in | std::ios_base::binary);
+        if (!is.good())
+            return; // nothing to resume from
+        const double s = MergeFilmFromStream(is);
+        if (s > 0.0)
+            LOG(LUX_INFO, LUX_NOERROR)
+                << "Resumed film from '" << fname << "' with " << s
+                << " samples";
+    }
+
+    void FlexImageFilm::ApplyResumeFlmOverride(const std::string &path)
+    {
+        if (path.empty())
+            return;
+        // Strip any extension and use the remainder as the base filename.
+        std::string base = path;
+        const std::size_t dot = base.find_last_of('.');
+        const std::size_t sep = base.find_last_of("/\\");
+        if (dot != std::string::npos && (sep == std::string::npos || dot > sep))
+            base = base.substr(0, dot);
+        m_filename = base;
+        m_writeResumeFlm = true;
+        m_restartResumeFlm = false;
+        ResumeFromFlmIfNeeded();
     }
 
     void FlexImageFilm::SetParameterValue(luxComponentParameters param,
@@ -1522,6 +1915,9 @@ namespace lux2
         film->m_writeInterval = params.FindOneInt("writeinterval", 60);
         film->m_flmWriteInterval =
             params.FindOneInt("flmwriteinterval", film->m_writeInterval);
+        film->m_writeResumeFlm = params.FindOneBool("write_resume_flm", false);
+        film->m_restartResumeFlm =
+            params.FindOneBool("restart_resume_flm", false);
         film->m_displayInterval = params.FindOneInt("displayinterval", 12);
         film->m_haltspp = params.FindOneInt("haltspp", -1);
         film->m_halttime = params.FindOneInt("halttime", -1);

@@ -129,6 +129,8 @@ namespace lux2
 
         std::string filmName;
         ParamSet filmParams;
+        // Resumes from this .flm path.
+        std::string resumeFlmOverride;
         std::string filterName;
         ParamSet filterParams;
         std::string cameraName;

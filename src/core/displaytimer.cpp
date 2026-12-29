@@ -77,6 +77,7 @@ namespace lux2
         // Seconds since the last refresh / write.
         double lastDisplay = 0.0;
         double lastWrite = 0.0;
+        double lastFlmWrite = 0.0;
 
         while (true)
         {
@@ -105,6 +106,13 @@ namespace lux2
             {
                 m_film.WriteImage(IMAGE_FILEOUTPUT);
                 lastWrite = now;
+            }
+
+            const int flmInterval = m_film.FlmWriteInterval();
+            if (flmInterval > 0 && now - lastFlmWrite >= flmInterval)
+            {
+                m_film.WriteImage(IMAGE_FLMOUTPUT);
+                lastFlmWrite = now;
             }
         }
     }

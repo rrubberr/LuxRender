@@ -125,6 +125,14 @@ namespace lux2
                      bool includeZBuffer, int compressionType,
                      bool tonemapped) override;
 
+        // Film (.flm) read/write.
+        bool WriteFilmToFile(const std::string &filename) override;
+        bool LoadResumeFilm(const std::string &filename) override;
+        double MergeFilmFromStream(std::istream &stream) override;
+        unsigned char *WriteFilmToBuffer(unsigned int &size) override;
+        void ResumeFromFlmIfNeeded() override;
+        void ApplyResumeFlmOverride(const std::string &path) override;
+
         // Live parameter access.
         void SetParameterValue(luxComponentParameters param, double value,
                                unsigned int index) override;
@@ -268,7 +276,7 @@ namespace lux2
         bool WritePNG16() const { return m_writePNG16; }
         bool PremultiplyAlpha() const { return m_premultiplyAlpha; }
         int WriteInterval() const override { return m_writeInterval; }
-        int FlmWriteInterval() const { return m_flmWriteInterval; }
+        int FlmWriteInterval() const override { return m_flmWriteInterval; }
         int DisplayInterval() const override { return m_displayInterval; }
         int HaltSpp() const override { return m_haltspp; }
         int HaltTime() const override { return m_halttime; }
@@ -396,6 +404,9 @@ namespace lux2
         // Multichannel linear EXR with beauty.
         bool WriteGroupEXR(const std::vector<BufferSet> &sets) const;
 
+        // Serialize the current accumulation into an FLM stream (gzip).
+        bool WriteFilmDataToStream(std::ostream &os) const;
+
         // (Re)parse the camera response file.
         void RebuildCameraResponse();
 
@@ -447,6 +458,9 @@ namespace lux2
         bool m_writePNG16 = false;
         int m_writeInterval = 60;
         int m_flmWriteInterval = 60;
+        // Resume film state (parsed from write_resume_flm/restart_resume_flm).
+        bool m_writeResumeFlm = false;
+        bool m_restartResumeFlm = false;
         int m_displayInterval = 12;
         int m_haltspp = -1;
         int m_halttime = -1;
