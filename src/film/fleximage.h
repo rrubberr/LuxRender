@@ -175,9 +175,9 @@ namespace lux2
         float LightAt(size_t pix, int comp) const
         {
             const BufferSet &b = Active();
-            if (b.lRGB.empty())
+            if (b.lXYZ.empty())
                 return 0.f;
-            return b.lRGB[pix * BufferSet::kStride + comp];
+            return b.lXYZ[pix * BufferSet::kStride + comp];
         }
 
         // Lightgroup accumulation.
@@ -342,7 +342,7 @@ namespace lux2
 
             HugeVector<float> bX, bY, bZ, bAlpha, bW;
             // Light tracing accumulators (interleaved, size = 4 * npix).
-            HugeVector<float> lRGB;
+            HugeVector<float> lXYZ;
             // Indirect radiance estimate.
             HugeVector<float> iRGB;
             static constexpr size_t kIndStride = 3;
@@ -478,6 +478,8 @@ namespace lux2
         float m_linearGamma = 1.f, m_dLinearGamma = 1.f;
         // Display gamma for the viewport and PNG.
         float m_gamma = 2.2f, m_dGamma = 2.2f;
+        // LDR clamp 0=lum, 1=hue, 2=cut, 3=darken.
+        int m_ldrClampMethod = 2, m_dLdrClampMethod = 2;
         mutable bool m_tonemapWarned = false;
         // SMPTE primaries + white point.
         float m_csRed[2] = {0.63f, 0.34f};

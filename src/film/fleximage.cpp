@@ -39,6 +39,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cerrno>
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
@@ -84,7 +85,7 @@ namespace lux2
             s.bZ.assign(n, 0.f);
             s.bAlpha.assign(n, 0.f);
             s.bW.assign(n, 0.f);
-            s.lRGB.assign(n * BufferSet::kStride, 0.f);
+            s.lXYZ.assign(n * BufferSet::kStride, 0.f);
             s.iRGB.assign(n * BufferSet::kIndStride, 0.f);
         }
         m_gmod.assign(m_groups.size(), GroupModifier{});
@@ -124,7 +125,7 @@ namespace lux2
             std::fill(s.bZ.begin(), s.bZ.end(), 0.f);
             std::fill(s.bAlpha.begin(), s.bAlpha.end(), 0.f);
             std::fill(s.bW.begin(), s.bW.end(), 0.f);
-            std::fill(s.lRGB.begin(), s.lRGB.end(), 0.f);
+            std::fill(s.lXYZ.begin(), s.lXYZ.end(), 0.f);
             std::fill(s.iRGB.begin(), s.iRGB.end(), 0.f);
             s.iPasses = 0;
         }
@@ -188,8 +189,7 @@ namespace lux2
         enoki::scatter_add(bufA, alpha * weight, idx, ok);
         enoki::scatter_add(bufW, weight, idx, ok);
 
-        // Depth: unweighted average of first-hit distances, legacy
-        // semantics. Skip background (INF/0) and non-finite lanes.
+        // Unweighted average of first hit distances.
         if (!m_zV.empty())
         {
             const MaskP zok =
@@ -226,7 +226,7 @@ namespace lux2
             return;
 
         BufferSet &bs = Active();
-        if (bs.lRGB.empty())
+        if (bs.lXYZ.empty())
             return;
 
         const Int32P px = enoki::floor2int<Int32P>(x);
@@ -245,7 +245,7 @@ namespace lux2
                          nIdxP);
 
         // Interleaved RGB at kStride floats per pixel.
-        float *pL = bs.lRGB.data();
+        float *pL = bs.lXYZ.data();
         const Int32P sIdx = idx * Int32P(BufferSet::kStride);
         enoki::scatter_add(pL + BufferSet::LX, xyzP[0], sIdx, ok);
         enoki::scatter_add(pL + BufferSet::LY, xyzP[1], sIdx, ok);
@@ -480,7 +480,7 @@ namespace lux2
         const std::vector<BufferSet> &sets, const SnapshotColor &sc,
         size_t idx, float &alpha, float invP) const
     {
-        // For G==1 with an identity convert this reduces to bX/W.
+        // For G == 1 with an identity convert this reduces to bX/W.
         XYZColor acc(0.f);
         float aSum = 0.f;
         int started = 0;
@@ -502,16 +502,16 @@ namespace lux2
             acc += GroupConvertIsIdentity(g) ? c : sc.converts[g].Adapt(c);
         }
         // Light tracing contribution.
-        if (invP > 0.f && !sets.empty() && !sets[0].lRGB.empty())
+        if (invP > 0.f && !sets.empty() && !sets[0].lXYZ.empty())
         {
             for (size_t g = 0; g < sets.size(); ++g)
             {
                 if (g >= m_gmod.size() || !m_gmod[g].enable)
                     continue;
                 const BufferSet &s = sets[g];
-                if (s.lRGB.empty())
+                if (s.lXYZ.empty())
                     continue;
-                const float *p = &s.lRGB[idx * BufferSet::kStride];
+                const float *p = &s.lXYZ[idx * BufferSet::kStride];
                 const float lx = p[BufferSet::LX];
                 const float ly = p[BufferSet::LY];
                 const float lz = p[BufferSet::LZ];
@@ -562,7 +562,7 @@ namespace lux2
             f(s.bZ);
             f(s.bAlpha);
             f(s.bW);
-            f(s.lRGB);
+            f(s.lXYZ);
         }
 
         // Read a trivially copyable value from a byte cursor.
@@ -806,17 +806,21 @@ namespace lux2
         }
 
         for (size_t i = 0; i < nPix; ++i)
-        {
             rgb[i] = sc.cs.ToRGBConstrained(xyz[i]);
-            if (crf && crf->validFile)
-                crf->Map(rgb[i]);
-        }
 
+        // Lens effects (aberration, vignetting) run before the camera
+        // response because they happen at the lens, "in front" of the emulsion.
         if (applyTonemap)
         {
             for (const auto &e : m_effects)
                 if (e->Stage() == FilmEffectStage::kPostRGB)
                     e->ApplyRGB(rgb, fctx);
+        }
+
+        if (crf && crf->validFile)
+        {
+            for (size_t i = 0; i < nPix; ++i)
+                crf->Map(rgb[i]);
         }
         return true;
     }
@@ -1066,7 +1070,7 @@ namespace lux2
         // LDR output and the display buffer.
         std::vector<RGBColor> displayRgb(rgb.size());
         for (size_t i = 0; i < rgb.size(); ++i)
-            displayRgb[i] = cs.Limit(rgb[i], 0).Pow(invGamma);
+            displayRgb[i] = cs.Limit(rgb[i], m_ldrClampMethod).Pow(invGamma);
 
         if (anyFile && m_writePNG)
         {
@@ -1084,7 +1088,8 @@ namespace lux2
                 for (int x = m_xStart; x < m_xStart + m_xCount; ++x, ++i)
                 {
                     const size_t off = size_t(y) * m_xres + size_t(x);
-                    const RGBColor limited = cs.Limit(rgb[i], 0);
+                    const RGBColor limited =
+                        cs.Limit(rgb[i], m_ldrClampMethod);
                     m_floatFrameBuffer[3 * off] = limited[0];
                     m_floatFrameBuffer[3 * off + 1] = limited[1];
                     m_floatFrameBuffer[3 * off + 2] = limited[2];
@@ -1264,9 +1269,7 @@ namespace lux2
         if (!gw.ok())
             return false;
 
-        // Fold light tracing into the beauty Pixel so the file stays at the
-        // legacy 5 floats/pixel where L = bX + (lRGB * invP) * w. INTERLEAVED
-        // per pixel {L.c0, L.c1, L.c2, alpha, weightSum}.
+        // Merge light tracing into the beauty Pixel.
         const size_t nPix = size_t(m_xCount) * size_t(m_yCount);
         std::vector<float> row;
         row.resize(nPix * 5);
@@ -1276,7 +1279,7 @@ namespace lux2
             // Group 0 carries the total eye samples; extra groups write 0.
             gw.writeF64(g == 0 ? total : 0.0);
 
-            const bool hasLight = !s.lRGB.empty();
+            const bool hasLight = !s.lXYZ.empty();
             const size_t n = std::min(nPix, s.bX.size());
             for (size_t i = 0; i < n; ++i)
             {
@@ -1287,9 +1290,9 @@ namespace lux2
                 px[2] = s.bZ[i];
                 if (hasLight)
                 {
-                    px[0] += s.lRGB[i * BufferSet::kStride + 0] * invP * w;
-                    px[1] += s.lRGB[i * BufferSet::kStride + 1] * invP * w;
-                    px[2] += s.lRGB[i * BufferSet::kStride + 2] * invP * w;
+                    px[0] += s.lXYZ[i * BufferSet::kStride + 0] * invP * w;
+                    px[1] += s.lXYZ[i * BufferSet::kStride + 1] * invP * w;
+                    px[2] += s.lXYZ[i * BufferSet::kStride + 2] * invP * w;
                 }
                 px[3] = s.bAlpha[i];
                 px[4] = w;
@@ -1373,7 +1376,6 @@ namespace lux2
 
     bool FlexImageFilm::LoadResumeFilm(const std::string &filename)
     {
-        // Validate the header.
         std::ifstream is(filename.c_str(),
                          std::ios_base::in | std::ios_base::binary);
         if (!is.good())
@@ -1382,18 +1384,11 @@ namespace lux2
                 << "Cannot open resume film '" << filename << "'";
             return false;
         }
-        flmio::GzipReader gr(is);
-        flmio::Header h;
-        if (!flmio::ReadHeader(gr, h))
-            return false;
-        if (h.xRes != std::uint32_t(m_xCount) ||
-            h.yRes != std::uint32_t(m_yCount) ||
-            h.numGroups != std::uint32_t(m_groups.size()) ||
-            h.numConfigs != 1)
+        // MergeFilmFromStream validates the header/resolution.
+        if (MergeFilmFromStream(is) <= 0.0)
         {
             LOG(LUX_ERROR, LUX_SYSTEM)
-                << "Resume film '" << filename
-                << "' does not match this film's resolution/groups";
+                << "Failed to load resume film '" << filename << "'";
             return false;
         }
         return true;
@@ -1478,8 +1473,14 @@ namespace lux2
         const std::string fname = m_filename + ".flm";
         if (m_restartResumeFlm)
         {
-            // Discard any existing resume film.
-            std::remove(fname.c_str());
+            // Keep the previous resume film as .flm1.
+            if (std::rename(fname.c_str(), (fname + "1").c_str()) != 0 &&
+                errno != ENOENT)
+            {
+                LOG(LUX_WARNING, LUX_SYSTEM)
+                    << "Failed to rename existing resume film '" << fname
+                    << "' to '" << fname << "1'";
+            }
             return;
         }
         std::ifstream is(fname.c_str(),
@@ -1596,6 +1597,15 @@ namespace lux2
         case LUX_FILM_TORGB_Y_BLUE:
             m_csBlue[1] = float(value);
             break;
+        case LUX_FILM_TORGB_GAMMA:
+            // Guard against a zero/negative gamma in a resumed file.
+            if (value > 0.0)
+                m_gamma = float(value);
+            break;
+        case LUX_FILM_LDR_CLAMP_METHOD:
+            if (value >= 0.0 && value <= 3.0)
+                m_ldrClampMethod = int(value);
+            break;
         case LUX_FILM_CAMERA_RESPONSE_ENABLED:
             m_cameraResponseEnabled = value != 0.f;
             RebuildCameraResponse();
@@ -1621,7 +1631,7 @@ namespace lux2
                 e->SetParameterValue(param, value);
             break;
         default:
-            // TORGB_GAMMA and unimplemented ids are ignored.
+            // Unimplemented ids are ignored.
             break;
         }
     }
@@ -1680,6 +1690,10 @@ namespace lux2
             return m_csBlue[0];
         case LUX_FILM_TORGB_Y_BLUE:
             return m_csBlue[1];
+        case LUX_FILM_TORGB_GAMMA:
+            return m_gamma;
+        case LUX_FILM_LDR_CLAMP_METHOD:
+            return double(m_ldrClampMethod);
         case LUX_FILM_CAMERA_RESPONSE_ENABLED:
             return m_cameraResponseEnabled ? 1.0 : 0.0;
         case LUX_FILM_BLOOMRADIUS:
@@ -1757,6 +1771,10 @@ namespace lux2
             return m_dCsBlue[0];
         case LUX_FILM_TORGB_Y_BLUE:
             return m_dCsBlue[1];
+        case LUX_FILM_TORGB_GAMMA:
+            return m_dGamma;
+        case LUX_FILM_LDR_CLAMP_METHOD:
+            return double(m_dLdrClampMethod);
         case LUX_FILM_CAMERA_RESPONSE_ENABLED:
             return d_cameraResponseEnabled ? 1.0 : 0.0;
         case LUX_FILM_BLOOMRADIUS:
@@ -1959,6 +1977,23 @@ namespace lux2
         film->m_linearGamma = film->m_dLinearGamma =
             params.FindOneFloat("linear_gamma", 1.f);
         film->m_gamma = film->m_dGamma = params.FindOneFloat("gamma", 2.2f);
+
+        const std::string clampMethod =
+            params.FindOneString("ldr_clamp_method", "cut");
+        int cm = 2; // cut
+        if (clampMethod == "lum")
+            cm = 0;
+        else if (clampMethod == "hue")
+            cm = 1;
+        else if (clampMethod == "cut")
+            cm = 2;
+        else if (clampMethod == "darken")
+            cm = 3;
+        else
+            LOG(LUX_WARNING, LUX_BADTOKEN)
+                << "LDR clamping method '" << clampMethod
+                << "' unknown. Using \"cut\".";
+        film->m_ldrClampMethod = film->m_dLdrClampMethod = cm;
 
         GetColorspaceParam(params, "colorspace_red", film->m_csRed);
         GetColorspaceParam(params, "colorspace_green", film->m_csGreen);

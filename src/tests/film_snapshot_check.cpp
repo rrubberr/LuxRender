@@ -90,7 +90,7 @@ void CheckSummedChannelsAdd()
     std::memset(bufA.data(), 0, bytes);
     std::memset(bufB.data(), 0, bytes);
 
-    // Layout: [double total][per group: u64 iPasses, bX,bY,bZ,bAlpha,bW,lRGB
+    // Layout: [double total][per group: u64 iPasses, bX,bY,bZ,bAlpha,bW,lXYZ
     // (each npix*k floats), iRGB (npix*3 floats)].
     const size_t nPix = 8 * 8;
     auto writeTotal = [&](std::vector<std::byte> &buf, double t)
@@ -149,7 +149,7 @@ void CheckIndirectWeightedAverage()
     std::memcpy(bufB.data() + offPass, &pb, sizeof(uint64_t));
 
     // iRGB offset: after total, iPasses, and the six summed buffers
-    // (bX,bY,bZ,bAlpha,bW each nPix*1; lRGB nPix*4). Strides mirror BufferSet:
+    // (bX,bY,bZ,bAlpha,bW each nPix*1; lXYZ nPix*4). Strides mirror BufferSet:
     // kStride=4, kIndStride=3.
     const size_t kStride = 4;
     const size_t kIndStride = 3;

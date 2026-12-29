@@ -127,7 +127,7 @@ void TestBeautyRoundTrip()
 }
 
 // Light fold: with light splats present, the folded beauty must equal
-// bX + lRGB*invP*w so that a merge (which zeroes lRGB) reproduces the same
+// bX + lXYZ*invP*w so that a merge (which zeroes lXYZ) reproduces the same
 // composite. We verify the folded BufY equals the source's composite mean.
 void TestLightFold()
 {
