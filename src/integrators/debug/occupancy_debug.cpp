@@ -36,50 +36,53 @@
 
 namespace lux2
 {
-    namespace
-    {
-        // Per worker occupancy accumulators.
-        thread_local double g_occ_laneSum = 0.;
-        thread_local double g_occ_iters = 0.;
-        // Global cap on tile summaries to prevent log spam.
-        std::atomic<long> g_occ_tileDumps{0};
-        constexpr long OCC_MAX_DUMPS = 64;
-    } // namespace
+namespace
+{
+// Per worker occupancy accumulators.
+thread_local double g_occ_laneSum = 0.;
+thread_local double g_occ_iters = 0.;
+// Global cap on tile summaries to prevent log spam.
+std::atomic<long> g_occ_tileDumps{ 0 };
+constexpr long OCC_MAX_DUMPS = 64;
+} // namespace
 
-    void OccupancyBegin()
-    {
-        // The summary reflects this worker run's paths only.
-        g_occ_laneSum = 0.;
-        g_occ_iters = 0.;
-    }
+void
+OccupancyBegin()
+{
+    // The summary reflects this worker run's paths only.
+    g_occ_laneSum = 0.;
+    g_occ_iters = 0.;
+}
 
-    void OccupancyStep(int liveLanes)
-    {
-        g_occ_laneSum += double(liveLanes);
-        g_occ_iters += 1.;
-    }
+void
+OccupancyStep(int liveLanes)
+{
+    g_occ_laneSum += double(liveLanes);
+    g_occ_iters += 1.;
+}
 
-    // Mean live lanes per iteration for this worker run.
-    void OccupancyRunEnd(const char *tag, unsigned packetWidth)
-    {
-        if (g_occ_iters <= 0.)
-            return;
-        const long dumpIdx =
-            g_occ_tileDumps.fetch_add(1, std::memory_order_relaxed);
-        if (dumpIdx >= OCC_MAX_DUMPS)
-            return;
+// Mean live lanes per iteration for this worker run.
+void
+OccupancyRunEnd(const char *tag, unsigned packetWidth)
+{
+    if (g_occ_iters <= 0.)
+        return;
+    const long dumpIdx
+        = g_occ_tileDumps.fetch_add(1, std::memory_order_relaxed);
+    if (dumpIdx >= OCC_MAX_DUMPS)
+        return;
+    fprintf(stderr,
+            "[OCCUPANCY %s run] meanLanes=%.2f/%u "
+            "occupancy=%.1f%% iters=%.0f\n",
+            tag, g_occ_laneSum / g_occ_iters, packetWidth,
+            100. * (g_occ_laneSum / g_occ_iters) / double(packetWidth),
+            g_occ_iters);
+    if (dumpIdx == OCC_MAX_DUMPS - 1)
         fprintf(stderr,
-                "[OCCUPANCY %s run] meanLanes=%.2f/%u "
-                "occupancy=%.1f%% iters=%.0f\n",
-                tag, g_occ_laneSum / g_occ_iters, packetWidth,
-                100. * (g_occ_laneSum / g_occ_iters) / double(packetWidth),
-                g_occ_iters);
-        if (dumpIdx == OCC_MAX_DUMPS - 1)
-            fprintf(stderr,
-                    "[OCCUPANCY] summary cap (%ld) reached; "
-                    "suppressing further tile summaries\n",
-                    OCC_MAX_DUMPS);
-    }
+                "[OCCUPANCY] summary cap (%ld) reached; "
+                "suppressing further tile summaries\n",
+                OCC_MAX_DUMPS);
+}
 
 } // namespace lux2
 

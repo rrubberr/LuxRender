@@ -27,43 +27,43 @@
 namespace lux2
 {
 
-    // BM3D denoise over linear XYZ (Dabov et al. 2007). Must run on the
-    // unfiltered pixel means: the pixel reconstruction filter correlates the
-    // noise, so this effect uses its own pre filter stage.
-    class BM3DEffect final : public FilmEffect
+// BM3D denoise over linear XYZ (Dabov et al. 2007). Must run on the
+// unfiltered pixel means: the pixel reconstruction filter correlates the
+// noise, so this effect uses its own pre filter stage.
+class BM3DEffect final : public FilmEffect
+{
+  public:
+    BM3DEffect(bool enabled, float strength)
+        : m_enabled(enabled), m_strength(strength)
     {
-    public:
-        BM3DEffect(bool enabled, float strength)
-            : m_enabled(enabled), m_strength(strength)
-        {
-        }
+    }
 
-        FilmEffectStage Stage() const override
-        {
-            return FilmEffectStage::kPreFilterXYZ;
-        }
+    FilmEffectStage
+    Stage() const override
+    {
+        return FilmEffectStage::kPreFilterXYZ;
+    }
 
-        void ApplyXYZ(std::vector<XYZColor> &xyz,
-                      const FilmEffectContext &ctx) override;
+    void ApplyXYZ(std::vector<XYZColor> &xyz,
+                  const FilmEffectContext &ctx) override;
 
-        void SetParameterValue(luxComponentParameters param,
-                               double value) override;
-        bool TryGetParameterValue(luxComponentParameters param,
-                                  double &out) const override;
+    void SetParameterValue(luxComponentParameters param, double value) override;
+    bool TryGetParameterValue(luxComponentParameters param,
+                              double &out) const override;
 
-        static std::unique_ptr<FilmEffect> CreateFilmEffect(const ParamSet &ps);
+    static std::unique_ptr<FilmEffect> CreateFilmEffect(const ParamSet &ps);
 
-    private:
-        bool m_enabled;
-        // Multiplier on the estimated noise sigma.
-        float m_strength;
+  private:
+    bool m_enabled;
+    // Multiplier on the estimated noise sigma.
+    float m_strength;
 
-        // Last input and output, so that redisplays of an unchanged film
-        // (tonemap or response curve edits) do not denoise again.
-        std::vector<XYZColor> m_in, m_out;
-        int m_cacheW = 0, m_cacheH = 0;
-        float m_cacheStrength = 0.f;
-    };
+    // Last input and output, so that redisplays of an unchanged film
+    // (tonemap or response curve edits) do not denoise again.
+    std::vector<XYZColor> m_in, m_out;
+    int m_cacheW = 0, m_cacheH = 0;
+    float m_cacheStrength = 0.f;
+};
 
 } // namespace lux2
 

@@ -34,75 +34,108 @@
 namespace lux2
 {
 
-    struct PluginContext;
-    class Scene;
+struct PluginContext;
+class Scene;
 
-    // Eye only path tracer.
-    class PathIntegrator : public SurfaceIntegrator
+// Eye only path tracer.
+class PathIntegrator : public SurfaceIntegrator
+{
+  public:
+    // Transport estimator selection (debug):
+    enum class LightMode
     {
-    public:
-        // Transport estimator selection (debug):
-        enum class LightMode
-        {
-            MIS,
-            NEE,
-            BSDF
-        };
-
-        PathIntegrator(int maxDepth, float rrContinueProb,
-                       const std::string &rrStrategy,
-                       bool includeEnvironment, bool directLightSampling,
-                       const std::string &lightStrategy,
-                       LightMode lightMode = LightMode::MIS)
-            : m_maxDepth(maxDepth),
-              m_rrContinueProb(rrContinueProb),
-              m_rrStrategy(rrStrategy),
-              m_includeEnvironment(includeEnvironment),
-              m_directLightSampling(directLightSampling),
-              m_lightStrategy(lightStrategy),
-              m_lightMode(lightMode) {}
-
-        int PassCount() const override { return 1; }
-
-        bool SupportsMedia() const override { return true; }
-
-        void Start(const Scene &scene) override;
-
-        // One wavefront per worker run.
-        void RenderPixels(const Scene &scene, PixelBlockSource &src,
-                          Film &dest, Sampler &sampler,
-                          IntegratorWorkerState *ws,
-                          uint64_t sampleBasis, uint32_t spp) override;
-
-        // Accessors.
-        int MaxDepth() const { return m_maxDepth; }
-        float RRContinueProb() const { return m_rrContinueProb; }
-        const std::string &RRStrategy() const { return m_rrStrategy; }
-        bool IncludeEnvironment() const { return m_includeEnvironment; }
-        bool DirectLightSampling() const { return m_directLightSampling; }
-        const std::string &LightStrategy() const { return m_lightStrategy; }
-        LightMode GetLightMode() const { return m_lightMode; }
-
-        static std::shared_ptr<SurfaceIntegrator> CreateSurfaceIntegrator(
-            const PluginContext &ctx);
-
-    private:
-        int m_maxDepth;
-        float m_rrContinueProb;
-        std::string m_rrStrategy;
-        bool m_includeEnvironment;
-        bool m_directLightSampling;
-        std::string m_lightStrategy;
-        LightMode m_lightMode;
-
-        // Light sampling tables.
-        std::vector<LightsSamplingStrategy> m_ls;
-
-        // Scene derived context is read only during rendering.
-        TileCtx m_ctx;
-
-        const Scene *m_scene = nullptr;
+        MIS,
+        NEE,
+        BSDF
     };
+
+    PathIntegrator(int maxDepth, float rrContinueProb,
+                   const std::string &rrStrategy, bool includeEnvironment,
+                   bool directLightSampling, const std::string &lightStrategy,
+                   LightMode lightMode = LightMode::MIS)
+        : m_maxDepth(maxDepth), m_rrContinueProb(rrContinueProb),
+          m_rrStrategy(rrStrategy), m_includeEnvironment(includeEnvironment),
+          m_directLightSampling(directLightSampling),
+          m_lightStrategy(lightStrategy), m_lightMode(lightMode)
+    {
+    }
+
+    int
+    PassCount() const override
+    {
+        return 1;
+    }
+
+    bool
+    SupportsMedia() const override
+    {
+        return true;
+    }
+
+    void Start(const Scene &scene) override;
+
+    // One wavefront per worker run.
+    void RenderPixels(const Scene &scene, PixelBlockSource &src, Film &dest,
+                      Sampler &sampler, IntegratorWorkerState *ws,
+                      uint64_t sampleBasis, uint32_t spp) override;
+
+    // Accessors.
+    int
+    MaxDepth() const
+    {
+        return m_maxDepth;
+    }
+    float
+    RRContinueProb() const
+    {
+        return m_rrContinueProb;
+    }
+    const std::string &
+    RRStrategy() const
+    {
+        return m_rrStrategy;
+    }
+    bool
+    IncludeEnvironment() const
+    {
+        return m_includeEnvironment;
+    }
+    bool
+    DirectLightSampling() const
+    {
+        return m_directLightSampling;
+    }
+    const std::string &
+    LightStrategy() const
+    {
+        return m_lightStrategy;
+    }
+    LightMode
+    GetLightMode() const
+    {
+        return m_lightMode;
+    }
+
+    static std::shared_ptr<SurfaceIntegrator>
+    CreateSurfaceIntegrator(const PluginContext &ctx);
+
+  private:
+    int m_maxDepth;
+    float m_rrContinueProb;
+    std::string m_rrStrategy;
+    bool m_includeEnvironment;
+    bool m_directLightSampling;
+    std::string m_lightStrategy;
+    LightMode m_lightMode;
+
+    // Light sampling tables.
+    std::vector<LightsSamplingStrategy> m_ls;
+
+    // Scene derived context is read only during rendering.
+    TileCtx m_ctx;
+
+    const Scene *m_scene = nullptr;
+};
 
 } // namespace lux2
 

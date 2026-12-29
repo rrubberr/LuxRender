@@ -27,11 +27,12 @@
 namespace lux2
 {
 
-    std::shared_ptr<Material> NullMaterial::CreateMaterial(const PluginContext &)
-    {
-        return std::make_shared<NullMaterial>();
-    }
+std::shared_ptr<Material>
+NullMaterial::CreateMaterial(const PluginContext &)
+{
+    return std::make_shared<NullMaterial>();
+}
 
-    LUX2_REGISTER_MATERIAL(NullMaterial, "null");
+LUX2_REGISTER_MATERIAL(NullMaterial, "null");
 
 } // namespace lux2

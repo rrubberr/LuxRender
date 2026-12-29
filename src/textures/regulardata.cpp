@@ -29,32 +29,32 @@
 namespace lux2
 {
 
-    RegularDataTexture::RegularDataTexture(float start, float end,
-                                           const float *data, std::size_t n)
-        : m_spd(start, end, data, n)
-    {
-        m_lum = m_spd.Luminance();
-    }
+RegularDataTexture::RegularDataTexture(float start, float end,
+                                       const float *data, std::size_t n)
+    : m_spd(start, end, data, n)
+{
+    m_lum = m_spd.Luminance();
+}
 
-    std::shared_ptr<ColorTexture> RegularDataTexture::CreateColorTexture(
-        const PluginContext &ctx)
-    {
-        const ParamSet &p = ctx.Params();
-        const float start = p.FindOneFloat("start", 380.f);
-        const float end = p.FindOneFloat("end", 720.f);
-        std::uint32_t dataCount = 0;
-        const float *data = p.FindFloat("data", &dataCount);
-        if (dataCount < 2)
+std::shared_ptr<ColorTexture>
+RegularDataTexture::CreateColorTexture(const PluginContext &ctx)
+{
+    const ParamSet &p = ctx.Params();
+    const float start = p.FindOneFloat("start", 380.f);
+    const float end = p.FindOneFloat("end", 720.f);
+    std::uint32_t dataCount = 0;
+    const float *data = p.FindFloat("data", &dataCount);
+    if (dataCount < 2)
         {
             LOG(LUX_ERROR, LUX_MISSINGDATA)
                 << "Insufficient data in regulardata texture";
-            const float defaultData[] = {1.f, 1.f};
-            return std::make_shared<RegularDataTexture>(start, end,
-                                                        defaultData, 2);
+            const float defaultData[] = { 1.f, 1.f };
+            return std::make_shared<RegularDataTexture>(start, end, defaultData,
+                                                        2);
         }
-        return std::make_shared<RegularDataTexture>(start, end, data, dataCount);
-    }
+    return std::make_shared<RegularDataTexture>(start, end, data, dataCount);
+}
 
-    LUX2_REGISTER_COLOR_TEXTURE(RegularDataTexture, "regulardata");
+LUX2_REGISTER_COLOR_TEXTURE(RegularDataTexture, "regulardata");
 
 } // namespace lux2

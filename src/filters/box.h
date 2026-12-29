@@ -30,44 +30,55 @@
 namespace lux2
 {
 
-    struct PluginContext;
+struct PluginContext;
 
-    // Constant 1 within the footprint, 0 outside.
-    class BoxFilter : public Filter
+// Constant 1 within the footprint, 0 outside.
+class BoxFilter : public Filter
+{
+  public:
+    BoxFilter(float xw, float yw) : m_xWidth(xw), m_yWidth(yw) {}
+
+    float
+    GetXWidth() const override
     {
-    public:
-        BoxFilter(float xw, float yw)
-            : m_xWidth(xw), m_yWidth(yw) {}
+        return m_xWidth;
+    }
+    float
+    GetYWidth() const override
+    {
+        return m_yWidth;
+    }
 
-        float GetXWidth() const override { return m_xWidth; }
-        float GetYWidth() const override { return m_yWidth; }
+    // Separable 1D kernels.
+    float
+    EvaluateX(float dx) const override
+    {
+        return std::abs(dx) <= m_xWidth ? 1.f : 0.f;
+    }
+    float
+    EvaluateY(float dy) const override
+    {
+        return std::abs(dy) <= m_yWidth ? 1.f : 0.f;
+    }
 
-        // Separable 1D kernels.
-        float EvaluateX(float dx) const override
-        {
-            return std::abs(dx) <= m_xWidth ? 1.f : 0.f;
-        }
-        float EvaluateY(float dy) const override
-        {
-            return std::abs(dy) <= m_yWidth ? 1.f : 0.f;
-        }
+    FloatP
+    EvaluateXP(const FloatP &dx) const override
+    {
+        return enoki::select(enoki::abs(dx) <= m_xWidth, FloatP(1.f),
+                             FloatP(0.f));
+    }
+    FloatP
+    EvaluateYP(const FloatP &dy) const override
+    {
+        return enoki::select(enoki::abs(dy) <= m_yWidth, FloatP(1.f),
+                             FloatP(0.f));
+    }
 
-        FloatP EvaluateXP(const FloatP &dx) const override
-        {
-            return enoki::select(enoki::abs(dx) <= m_xWidth,
-                                 FloatP(1.f), FloatP(0.f));
-        }
-        FloatP EvaluateYP(const FloatP &dy) const override
-        {
-            return enoki::select(enoki::abs(dy) <= m_yWidth,
-                                 FloatP(1.f), FloatP(0.f));
-        }
+    static std::shared_ptr<Filter> CreateFilter(const PluginContext &ctx);
 
-        static std::shared_ptr<Filter> CreateFilter(const PluginContext &ctx);
-
-    private:
-        float m_xWidth, m_yWidth;
-    };
+  private:
+    float m_xWidth, m_yWidth;
+};
 
 } // namespace lux2
 

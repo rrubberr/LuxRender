@@ -34,102 +34,102 @@
 
 namespace lux2
 {
-    namespace combiner
-    {
-        // Resolve a named float texture defaulting to a constant fdef.
-        inline std::shared_ptr<Texture<FloatP>> resolveFloat(
-            const PluginContext &ctx, const char *name, float fdef)
+namespace combiner
+{
+// Resolve a named float texture defaulting to a constant fdef.
+inline std::shared_ptr<Texture<FloatP>>
+resolveFloat(const PluginContext &ctx, const char *name, float fdef)
+{
+    const ParamSet &p = ctx.Params();
+    const std::string ref = p.FindTexture(name);
+    if (!ref.empty() && ctx.floatTextures)
         {
-            const ParamSet &p = ctx.Params();
-            const std::string ref = p.FindTexture(name);
-            if (!ref.empty() && ctx.floatTextures)
-            {
-                auto it = ctx.floatTextures->find(ref);
-                if (it != ctx.floatTextures->end())
-                    return it->second;
-            }
-            return std::make_shared<ConstantTexture<FloatP>>(
-                FloatP(p.FindOneFloat(name, fdef)));
+            auto it = ctx.floatTextures->find(ref);
+            if (it != ctx.floatTextures->end())
+                return it->second;
         }
+    return std::make_shared<ConstantTexture<FloatP>>(
+        FloatP(p.FindOneFloat(name, fdef)));
+}
 
-        // Resolve a named color texture or a constant RGB.
-        inline std::shared_ptr<Texture<FloatP>> resolveColor(
-            const PluginContext &ctx, const char *name, const RGBColor &cdef)
+// Resolve a named color texture or a constant RGB.
+inline std::shared_ptr<Texture<FloatP>>
+resolveColor(const PluginContext &ctx, const char *name, const RGBColor &cdef)
+{
+    const ParamSet &p = ctx.Params();
+    const std::string ref = p.FindTexture(name);
+    if (!ref.empty())
         {
-            const ParamSet &p = ctx.Params();
-            const std::string ref = p.FindTexture(name);
-            if (!ref.empty())
-            {
-                if (ctx.colorTextures)
+            if (ctx.colorTextures)
                 {
                     auto it = ctx.colorTextures->find(ref);
                     if (it != ctx.colorTextures->end())
                         return it->second;
                 }
-                if (ctx.floatTextures)
+            if (ctx.floatTextures)
                 {
                     auto it = ctx.floatTextures->find(ref);
                     if (it != ctx.floatTextures->end())
                         return it->second;
                 }
-            }
-            const RGBColor rgb = p.FindOneRGBColor(name, cdef);
-            return std::make_shared<ConstantColorTexture>(
-                RGBColorP(FloatP(rgb.r()), FloatP(rgb.g()), FloatP(rgb.b())));
         }
+    const RGBColor rgb = p.FindOneRGBColor(name, cdef);
+    return std::make_shared<ConstantColorTexture>(
+        RGBColorP(FloatP(rgb.r()), FloatP(rgb.g()), FloatP(rgb.b())));
+}
 
-        // Resolve tex1..texN. Color slots accept a color or float texture;
-        // float slots accept only a float texture.
-        inline std::vector<std::shared_ptr<Texture<FloatP>>> resolveTextures(
-            const PluginContext &ctx, size_t n, bool color, float fdef,
-            const RGBColor &cdef)
+// Resolve tex1..texN. Color slots accept a color or float texture;
+// float slots accept only a float texture.
+inline std::vector<std::shared_ptr<Texture<FloatP>>>
+resolveTextures(const PluginContext &ctx, size_t n, bool color, float fdef,
+                const RGBColor &cdef)
+{
+    const ParamSet &p = ctx.Params();
+    std::vector<std::shared_ptr<Texture<FloatP>>> out;
+    out.reserve(n);
+    for (size_t i = 0; i < n; ++i)
         {
-            const ParamSet &p = ctx.Params();
-            std::vector<std::shared_ptr<Texture<FloatP>>> out;
-            out.reserve(n);
-            for (size_t i = 0; i < n; ++i)
-            {
-                std::ostringstream ss;
-                ss << "tex" << (i + 1);
-                const std::string name = ss.str();
-                const std::string ref = p.FindTexture(name);
-                if (!ref.empty())
+            std::ostringstream ss;
+            ss << "tex" << (i + 1);
+            const std::string name = ss.str();
+            const std::string ref = p.FindTexture(name);
+            if (!ref.empty())
                 {
                     if (color && ctx.colorTextures)
-                    {
-                        auto it = ctx.colorTextures->find(ref);
-                        if (it != ctx.colorTextures->end())
                         {
-                            out.push_back(it->second);
-                            continue;
+                            auto it = ctx.colorTextures->find(ref);
+                            if (it != ctx.colorTextures->end())
+                                {
+                                    out.push_back(it->second);
+                                    continue;
+                                }
                         }
-                    }
                     if (ctx.floatTextures)
-                    {
-                        auto it = ctx.floatTextures->find(ref);
-                        if (it != ctx.floatTextures->end())
                         {
-                            out.push_back(it->second);
-                            continue;
+                            auto it = ctx.floatTextures->find(ref);
+                            if (it != ctx.floatTextures->end())
+                                {
+                                    out.push_back(it->second);
+                                    continue;
+                                }
                         }
-                    }
                 }
-                if (color)
+            if (color)
                 {
                     const RGBColor rgb = p.FindOneRGBColor(name, cdef);
                     out.push_back(std::make_shared<ConstantColorTexture>(
                         RGBColorP(FloatP(rgb.r()), FloatP(rgb.g()),
                                   FloatP(rgb.b()))));
                 }
-                else
+            else
                 {
                     out.push_back(std::make_shared<ConstantTexture<FloatP>>(
                         FloatP(p.FindOneFloat(name, fdef))));
                 }
-            }
-            return out;
         }
-    } // namespace combiner
+    return out;
+}
+} // namespace combiner
 } // namespace lux2
 
 #endif // LUX2_TEXTURES_COMBINER_UTIL_H

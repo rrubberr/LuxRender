@@ -28,33 +28,33 @@
 
 namespace lux2
 {
-    FloatP WrinkledTexture::Evaluate(const DifferentialGeometryP &dg,
-                                     const SpectrumWavelengthsP & /*sw*/,
-                                     MaskP active) const
-    {
-        const Point3fP P = m_map.Map(dg, active);
-        return noise::Turbulence(P, m_omega, m_octaves);
-    }
+FloatP
+WrinkledTexture::Evaluate(const DifferentialGeometryP &dg,
+                          const SpectrumWavelengthsP & /*sw*/,
+                          MaskP active) const
+{
+    const Point3fP P = m_map.Map(dg, active);
+    return noise::Turbulence(P, m_omega, m_octaves);
+}
 
-    void WrinkledTexture::GetDuv(const DifferentialGeometryP &dg, FloatP *du,
-                                 FloatP *dv) const
-    {
-        GenericBumpDuv(
-            [&](const DifferentialGeometryP &d) {
-                return Evaluate(d, SpectrumWavelengthsP());
-            },
-            dg, du, dv);
-    }
+void
+WrinkledTexture::GetDuv(const DifferentialGeometryP &dg, FloatP *du,
+                        FloatP *dv) const
+{
+    GenericBumpDuv([&](const DifferentialGeometryP &d)
+                       { return Evaluate(d, SpectrumWavelengthsP()); }, dg, du,
+                   dv);
+}
 
-    std::shared_ptr<FloatTexture> WrinkledTexture::CreateFloatTexture(
-        const PluginContext &ctx)
-    {
-        const ParamSet &p = ctx.Params();
-        return std::make_shared<WrinkledTexture>(
-            p.FindOneInt("octaves", 8), p.FindOneFloat("roughness", .5f),
-            TextureMapping3D::FromParams(ctx.transform, p, ctx.geomXforms));
-    }
+std::shared_ptr<FloatTexture>
+WrinkledTexture::CreateFloatTexture(const PluginContext &ctx)
+{
+    const ParamSet &p = ctx.Params();
+    return std::make_shared<WrinkledTexture>(
+        p.FindOneInt("octaves", 8), p.FindOneFloat("roughness", .5f),
+        TextureMapping3D::FromParams(ctx.transform, p, ctx.geomXforms));
+}
 
-    LUX2_REGISTER_FLOAT_TEXTURE(WrinkledTexture, "wrinkled");
+LUX2_REGISTER_FLOAT_TEXTURE(WrinkledTexture, "wrinkled");
 
 } // namespace lux2

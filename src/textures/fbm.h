@@ -27,32 +27,32 @@
 
 namespace lux2
 {
-    class PluginContext;
+class PluginContext;
 
-    // Fractal Brownian motion texture.
-    class FBmTexture : public FloatTexture
+// Fractal Brownian motion texture.
+class FBmTexture : public FloatTexture
+{
+  public:
+    FBmTexture(int octaves, float omega, const TextureMapping3D &map)
+        : m_octaves(octaves), m_omega(omega), m_map(map)
     {
-    public:
-        FBmTexture(int octaves, float omega, const TextureMapping3D &map)
-            : m_octaves(octaves), m_omega(omega), m_map(map)
-        {
-        }
+    }
 
-        FloatP Evaluate(const DifferentialGeometryP &dg,
-                        const SpectrumWavelengthsP &sw,
-                        MaskP active = MaskP(true)) const override;
+    FloatP Evaluate(const DifferentialGeometryP &dg,
+                    const SpectrumWavelengthsP &sw,
+                    MaskP active = MaskP(true)) const override;
 
-        void GetDuv(const DifferentialGeometryP &dg, FloatP *du,
-                    FloatP *dv) const override;
+    void GetDuv(const DifferentialGeometryP &dg, FloatP *du,
+                FloatP *dv) const override;
 
-        static std::shared_ptr<FloatTexture> CreateFloatTexture(
-            const PluginContext &ctx);
+    static std::shared_ptr<FloatTexture>
+    CreateFloatTexture(const PluginContext &ctx);
 
-    private:
-        int m_octaves;
-        float m_omega;
-        TextureMapping3D m_map;
-    };
+  private:
+    int m_octaves;
+    float m_omega;
+    TextureMapping3D m_map;
+};
 
 } // namespace lux2
 

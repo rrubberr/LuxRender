@@ -35,136 +35,162 @@
 namespace lux2
 {
 
-    // How a light originates a subpath, used by the wavefront MIS recursion to
-    // pick the origin seed and weight branch.
-    enum class LightOriginKind : uint32_t
+// How a light originates a subpath, used by the wavefront MIS recursion to
+// pick the origin seed and weight branch.
+enum class LightOriginKind : uint32_t
+{
+    Area = 0,     // finite emitting surface, with area density
+    Delta = 1,    // positional Dirac, point, spot, no area density
+    Infinite = 2, // environment, directional density, no position
+};
+
+// Abstract light source.
+class Light
+{
+  public:
+    ENOKI_CALL_SUPPORT_FRIEND()
+
+    virtual ~Light() = default;
+
+    // Lobe types this light emits into for MIS weighting.
+    virtual uint32_t flags() const = 0;
+
+    // Infinite lights have no finite sample position.
+    virtual bool IsInfinite() const = 0;
+
+    // Positional delta emitter.
+    virtual bool
+    IsDeltaPosition() const
     {
-        Area = 0,     // finite emitting surface, with area density
-        Delta = 1,    // positional Dirac, point, spot, no area density
-        Infinite = 2, // environment, directional density, no position
-    };
+        return false;
+    }
 
-    // Abstract light source.
-    class Light
+    // Total emitting surface area (m^2).
+    virtual float
+    TotalArea() const
     {
-    public:
-        ENOKI_CALL_SUPPORT_FRIEND()
+        return 0.f;
+    }
 
-        virtual ~Light() = default;
+    // Total emitted luminous flux, for power/importance weighting.
+    virtual float
+    Power() const
+    {
+        return 1.f;
+    }
 
-        // Lobe types this light emits into for MIS weighting.
-        virtual uint32_t flags() const = 0;
+    // Importance hint from the lxs param.
+    float
+    Importance() const
+    {
+        return m_importance;
+    }
+    void
+    SetImportance(float v)
+    {
+        m_importance = v;
+    }
 
-        // Infinite lights have no finite sample position.
-        virtual bool IsInfinite() const = 0;
+    // Light group index.
+    virtual UInt group() const = 0;
 
-        // Positional delta emitter.
-        virtual bool IsDeltaPosition() const { return false; }
+    // Assign light's group index.
+    void
+    SetGroup(UInt g)
+    {
+        m_group = g;
+    }
 
-        // Total emitting surface area (m^2).
-        virtual float TotalArea() const { return 0.f; }
+    // Radiance emitted along `ray`.
+    virtual SWCSpectrumP Le(const RayP &ray, MaskP active = MaskP(true)) const
+        = 0;
 
-        // Total emitted luminous flux, for power/importance weighting.
-        virtual float Power() const { return 1.f; }
+    // wo is the direction from the hitpoint towards the ray origin (-ray.d).
+    // Area lights are one sided so must return 0 where shading normal faces
+    // away from wo; infinite lights ignore.
+    virtual SWCSpectrumP Le(const DifferentialGeometryP &dg,
+                            const SpectrumWavelengthsP &sw, const Vector3fP &wo,
+                            MaskP active = MaskP(true)) const = 0;
 
-        // Importance hint from the lxs param.
-        float Importance() const { return m_importance; }
-        void SetImportance(float v) { m_importance = v; }
+    // receiverHasNormal is per lane.
 
-        // Light group index.
-        virtual UInt group() const = 0;
+    // WARNING MASSIVE WARNING: `active` MUST be the final parameter!
+    // ENOKI_CALL_SUPPORT_METHOD treats the final argument as the lane activity
+    // mask!
 
-        // Assign light's group index.
-        void SetGroup(UInt g) { m_group = g; }
+    // NEE / photon-emission position sampler.
+    virtual MaskP Sample_Li(const SpectrumWavelengthsP &sw, const Point3fP &p,
+                            const Normal3fP &n, const FloatP &u0,
+                            const FloatP &u1, const FloatP &u2,
+                            Point3fP *lightP, Vector3fP *wi, Normal3fP *lightN,
+                            FloatP *pdf, SWCSpectrumP *Le,
+                            MaskP receiverHasNormal = MaskP(true),
+                            MaskP active = MaskP(true)) const = 0;
 
-        // Radiance emitted along `ray`.
-        virtual SWCSpectrumP Le(const RayP &ray, MaskP active = MaskP(true)) const = 0;
+    // PDF of sampling the point lightP on this light, seen
+    // from p with shading normal n. Used for MIS.
+    virtual FloatP Pdf_L(const Point3fP &p, const Normal3fP &n,
+                         const Point3fP &lightP, const Normal3fP &lightN,
+                         MaskP receiverHasNormal = MaskP(true),
+                         MaskP active = MaskP(true)) const = 0;
 
-        // wo is the direction from the hitpoint towards the ray origin (-ray.d).
-        // Area lights are one sided so must return 0 where shading normal faces
-        // away from wo; infinite lights ignore.
-        virtual SWCSpectrumP Le(const DifferentialGeometryP &dg,
-                                const SpectrumWavelengthsP &sw,
-                                const Vector3fP &wo,
-                                MaskP active = MaskP(true)) const = 0;
+    // Solid angle density of an escape/BSDF sampled direction wi toward
+    // this infinite light, seen from p with shading normal n.
 
-        // receiverHasNormal is per lane.
+    // WARNING: `active` MUST be the final parameter (lane activity mask).
+    virtual FloatP
+    Pdf_Escape(const Point3fP &p, const Normal3fP &n, const Vector3fP &wi,
+               MaskP recvHasN, MaskP active) const
+    {
+        (void)p;
+        (void)n;
+        (void)wi;
+        (void)recvHasN;
+        (void)active;
+        return FloatP(0.f);
+    }
 
-        // WARNING MASSIVE WARNING: `active` MUST be the final parameter!
-        // ENOKI_CALL_SUPPORT_METHOD treats the final argument as the lane activity mask!
+    // Solid angle density of a delta light's emission along the world
+    // direction wFromLight.
 
-        // NEE / photon-emission position sampler.
-        virtual MaskP Sample_Li(const SpectrumWavelengthsP &sw,
-                                const Point3fP &p, const Normal3fP &n,
-                                const FloatP &u0, const FloatP &u1,
-                                const FloatP &u2,
-                                Point3fP *lightP, Vector3fP *wi,
-                                Normal3fP *lightN,
-                                FloatP *pdf, SWCSpectrumP *Le,
-                                MaskP receiverHasNormal = MaskP(true),
-                                MaskP active = MaskP(true)) const = 0;
+    // WARNING: `active` MUST be the final parameter (lane activity mask).
+    virtual FloatP
+    Pdf_LeDir(const Vector3fP &wFromLight, MaskP active) const
+    {
+        (void)wFromLight;
+        (void)active;
+        return FloatP(0.f);
+    }
 
-        // PDF of sampling the point lightP on this light, seen
-        // from p with shading normal n. Used for MIS.
-        virtual FloatP Pdf_L(const Point3fP &p, const Normal3fP &n,
-                             const Point3fP &lightP, const Normal3fP &lightN,
-                             MaskP receiverHasNormal = MaskP(true),
-                             MaskP active = MaskP(true)) const = 0;
+    // A representative world-space emission point.
+    virtual bool
+    OriginPoint(Point3f * /*out*/) const
+    {
+        return false;
+    }
 
-        // Solid angle density of an escape/BSDF sampled direction wi toward
-        // this infinite light, seen from p with shading normal n.
+    // Sample an emission origin for light path construction.
+    virtual MaskP
+    Sample_Le(const SpectrumWavelengthsP &sw, const FloatP &u0,
+              const FloatP &u1, const FloatP &u2, BSDFPtr *bsdf,
+              DifferentialGeometryP *dg, FloatP *pdfArea, SWCSpectrumP *Le,
+              MaskP active = MaskP(true)) const
+    {
+        (void)sw;
+        (void)u0;
+        (void)u1;
+        (void)u2;
+        (void)bsdf;
+        (void)dg;
+        enoki::masked(*pdfArea, active) = FloatP(0.f);
+        return MaskP(false);
+    }
 
-        // WARNING: `active` MUST be the final parameter (lane activity mask).
-        virtual FloatP Pdf_Escape(const Point3fP &p, const Normal3fP &n,
-                                  const Vector3fP &wi, MaskP recvHasN,
-                                  MaskP active) const
-        {
-            (void)p;
-            (void)n;
-            (void)wi;
-            (void)recvHasN;
-            (void)active;
-            return FloatP(0.f);
-        }
-
-        // Solid angle density of a delta light's emission along the world
-        // direction wFromLight.
-
-        // WARNING: `active` MUST be the final parameter (lane activity mask).
-        virtual FloatP Pdf_LeDir(const Vector3fP &wFromLight,
-                                 MaskP active) const
-        {
-            (void)wFromLight;
-            (void)active;
-            return FloatP(0.f);
-        }
-
-        // A representative world-space emission point.
-        virtual bool OriginPoint(Point3f * /*out*/) const { return false; }
-
-        // Sample an emission origin for light path construction.
-        virtual MaskP Sample_Le(const SpectrumWavelengthsP &sw,
-                                const FloatP &u0, const FloatP &u1,
-                                const FloatP &u2,
-                                BSDFPtr *bsdf, DifferentialGeometryP *dg,
-                                FloatP *pdfArea, SWCSpectrumP *Le,
-                                MaskP active = MaskP(true)) const
-        {
-            (void)sw;
-            (void)u0;
-            (void)u1;
-            (void)u2;
-            (void)bsdf;
-            (void)dg;
-            enoki::masked(*pdfArea, active) = FloatP(0.f);
-            return MaskP(false);
-        }
-
-    protected:
-        // Group index backing the default group() override.
-        UInt m_group = 0;
-        float m_importance = 1.f; // RenderingHints default
-    };
+  protected:
+    // Group index backing the default group() override.
+    UInt m_group = 0;
+    float m_importance = 1.f; // RenderingHints default
+};
 
 } // namespace lux2
 

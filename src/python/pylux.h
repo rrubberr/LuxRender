@@ -28,10 +28,10 @@
 
 namespace pylux
 {
-    // Each exporter adds its portion of the module surface.
-    void export_Context(pybind11::module_ &m);
-    void export_Dynload(pybind11::module_ &m);
-    void export_FlexImageFilm(pybind11::module_ &m);
+// Each exporter adds its portion of the module surface.
+void export_Context(pybind11::module_ &m);
+void export_Dynload(pybind11::module_ &m);
+void export_FlexImageFilm(pybind11::module_ &m);
 } // namespace pylux
 
 #endif // LUX2_PYTHON_PYLUX_H

@@ -37,17 +37,18 @@ namespace
 {
 int g_failures = 0;
 
-void Check(bool cond, const char *what)
+void
+Check(bool cond, const char *what)
 {
     if (!cond)
-    {
-        std::cerr << "  FAIL: " << what << std::endl;
-        ++g_failures;
-    }
+        {
+            std::cerr << "  FAIL: " << what << std::endl;
+            ++g_failures;
+        }
     else
-    {
-        std::cout << "  ok:   " << what << std::endl;
-    }
+        {
+            std::cout << "  ok:   " << what << std::endl;
+        }
 }
 
 // A BSDF whose only behaviour is its flag set; the walk never samples it.
@@ -55,20 +56,31 @@ class StubBSDF : public BSDF
 {
   public:
     explicit StubBSDF(uint32_t f) : m_flags(f) {}
-    uint32_t flags() const override { return m_flags; }
-    void SampleF(const SpectrumWavelengthsP &, const Vector3fP &,
-                 const DifferentialGeometryP &, const FloatP &, const FloatP &,
-                 const FloatP &, BSDFSampleP *, TransportMode, uint32_t,
-                 MaskP) const override {}
-    FloatP Pdf(const SpectrumWavelengthsP &, const Vector3fP &,
-               const Vector3fP &, const DifferentialGeometryP &, uint32_t,
-               TransportMode, MaskP) const override
+    uint32_t
+    flags() const override
+    {
+        return m_flags;
+    }
+    void
+    SampleF(const SpectrumWavelengthsP &, const Vector3fP &,
+            const DifferentialGeometryP &, const FloatP &, const FloatP &,
+            const FloatP &, BSDFSampleP *, TransportMode, uint32_t,
+            MaskP) const override
+    {
+    }
+    FloatP
+    Pdf(const SpectrumWavelengthsP &, const Vector3fP &, const Vector3fP &,
+        const DifferentialGeometryP &, uint32_t, TransportMode,
+        MaskP) const override
     {
         return FloatP(0.f);
     }
-    void Eval(const SpectrumWavelengthsP &, const Vector3fP &,
-              const Vector3fP &, const DifferentialGeometryP &, TransportMode,
-              BSDFEvalP *, uint32_t, MaskP) const override {}
+    void
+    Eval(const SpectrumWavelengthsP &, const Vector3fP &, const Vector3fP &,
+         const DifferentialGeometryP &, TransportMode, BSDFEvalP *, uint32_t,
+         MaskP) const override
+    {
+    }
 
   private:
     uint32_t m_flags;
@@ -79,34 +91,53 @@ struct CountConsumer
 {
     Int32P passThroughs;
     CountConsumer() : passThroughs(Int32P(0)) {}
-    Int32P Bounce(const LaneCore &) const { return Int32P(0); }
-    Int32P DepthBase(const LaneCore &) const { return Int32P(0); }
-    void OnPassThrough(const LaneCore &, const HitP &h, const MaskP &m)
+    Int32P
+    Bounce(const LaneCore &) const
+    {
+        return Int32P(0);
+    }
+    Int32P
+    DepthBase(const LaneCore &) const
+    {
+        return Int32P(0);
+    }
+    void
+    OnPassThrough(const LaneCore &, const HitP &h, const MaskP &m)
     {
         passThroughs = passThroughs + select(m, Int32P(1), Int32P(0));
         (void)h;
     }
 };
 
-TriangleDesc Tri(Point3f v0, Point3f v1, Point3f v2, Normal3f n, uint32_t mat)
+TriangleDesc
+Tri(Point3f v0, Point3f v1, Point3f v2, Normal3f n, uint32_t mat)
 {
     TriangleDesc t;
-    t.v0 = v0; t.v1 = v1; t.v2 = v2;
-    t.n0 = n; t.n1 = n; t.n2 = n;
-    t.uv0 = UV(0, 0); t.uv1 = UV(1, 0); t.uv2 = UV(1, 1);
-    t.matID = mat; t.lightID = LUX_NO_LIGHT; t.groupMask = 0xFFFFFFFFu;
+    t.v0 = v0;
+    t.v1 = v1;
+    t.v2 = v2;
+    t.n0 = n;
+    t.n1 = n;
+    t.n2 = n;
+    t.uv0 = UV(0, 0);
+    t.uv1 = UV(1, 0);
+    t.uv2 = UV(1, 1);
+    t.matID = mat;
+    t.lightID = LUX_NO_LIGHT;
+    t.groupMask = 0xFFFFFFFFu;
     return t;
 }
 
 // Two triangles forming a quad at height z, facing +z.
-MeshDesc QuadAt(float z, uint32_t mat)
+MeshDesc
+QuadAt(float z, uint32_t mat)
 {
     MeshDesc m;
     Normal3f up(0.f, 0.f, 1.f);
-    m.tris.push_back(Tri(Point3f(-2, -2, z), Point3f(2, -2, z),
-                         Point3f(2, 2, z), up, mat));
-    m.tris.push_back(Tri(Point3f(-2, -2, z), Point3f(2, 2, z),
-                         Point3f(-2, 2, z), up, mat));
+    m.tris.push_back(
+        Tri(Point3f(-2, -2, z), Point3f(2, -2, z), Point3f(2, 2, z), up, mat));
+    m.tris.push_back(
+        Tri(Point3f(-2, -2, z), Point3f(2, 2, z), Point3f(-2, 2, z), up, mat));
     m.bound = BBox(Point3f(-2, -2, z), Point3f(2, 2, z));
     return m;
 }
@@ -114,18 +145,20 @@ MeshDesc QuadAt(float z, uint32_t mat)
 // A Null quad at height z carrying a medium half-space binding: front (+z,
 // the side the ray comes from) is `frontID`, back (-z, into the volume) is
 // `backID`. Used to check that Advance persists a boundary medium swap.
-MeshDesc NullQuadMed(float z, uint32_t mat, uint32_t frontID, uint32_t backID)
+MeshDesc
+NullQuadMed(float z, uint32_t mat, uint32_t frontID, uint32_t backID)
 {
     MeshDesc m = QuadAt(z, mat);
     for (auto &t : m.tris)
-    {
-        t.mediumFrontID = frontID;
-        t.mediumBackID = backID;
-    }
+        {
+            t.mediumFrontID = frontID;
+            t.mediumBackID = backID;
+        }
     return m;
 }
 
-LaneCore MakeLane(Point3f o, Vector3f d)
+LaneCore
+MakeLane(Point3f o, Vector3f d)
 {
     LaneCore c;
     c.o = Point3fP(FloatP(o.x()), FloatP(o.y()), FloatP(o.z()));
@@ -139,20 +172,21 @@ LaneCore MakeLane(Point3f o, Vector3f d)
     c.seed = UInt32P(1u);
     c.sampleIdx = UInt32P(0u);
     c.alive = MaskP(true);
-    c.cone = RayCone{FloatP(0.f), FloatP(0.f)};
+    c.cone = RayCone{ FloatP(0.f), FloatP(0.f) };
     return c;
 }
 
 // mat 0 = diffuse, mat 1 = Null.
-void Setup(TileCtx &ctx, EmbreeScene &es, BsdfPtrTable &table,
-           MediumPtrTable &mtab, const std::vector<MeshDesc> &meshes)
+void
+Setup(TileCtx &ctx, EmbreeScene &es, BsdfPtrTable &table, MediumPtrTable &mtab,
+      const std::vector<MeshDesc> &meshes)
 {
-    static StubBSDF diffuse(uint32_t(BSDFType::DiffuseReflection) |
-                            uint32_t(BSDFType::FrontSide));
-    static StubBSDF nullBsdf(uint32_t(BSDFType::Null) |
-                             uint32_t(BSDFType::FrontSide) |
-                             uint32_t(BSDFType::BackSide));
-    table.ptrs = {&diffuse, &nullBsdf};
+    static StubBSDF diffuse(uint32_t(BSDFType::DiffuseReflection)
+                            | uint32_t(BSDFType::FrontSide));
+    static StubBSDF nullBsdf(uint32_t(BSDFType::Null)
+                             | uint32_t(BSDFType::FrontSide)
+                             | uint32_t(BSDFType::BackSide));
+    table.ptrs = { &diffuse, &nullBsdf };
     mtab.ptrs = {};
     mtab.RebuildNonVacuum();
     es.BuildFromMeshes(meshes);
@@ -164,14 +198,15 @@ void Setup(TileCtx &ctx, EmbreeScene &es, BsdfPtrTable &table,
 
 // A ray through a Null quad onto a diffuse quad behind it: one pass-through,
 // surface on the diffuse plane, no escape/scatter/absorb.
-void CheckNullCollapse()
+void
+CheckNullCollapse()
 {
     std::cout << "[null collapse]" << std::endl;
     EmbreeScene es;
     BsdfPtrTable table;
     MediumPtrTable mtab;
     TileCtx ctx;
-    Setup(ctx, es, table, mtab, {QuadAt(0.f, 1), QuadAt(-1.f, 0)});
+    Setup(ctx, es, table, mtab, { QuadAt(0.f, 1), QuadAt(-1.f, 0) });
 
     CountConsumer cons;
     LaneCore lane = MakeLane(Point3f(0, 0, 1), Vector3f(0, 0, -1));
@@ -186,7 +221,8 @@ void CheckNullCollapse()
 }
 
 // Two stacked Null quads then a diffuse plane: two pass-throughs.
-void CheckDoubleNull()
+void
+CheckDoubleNull()
 {
     std::cout << "[double null]" << std::endl;
     EmbreeScene es;
@@ -194,7 +230,7 @@ void CheckDoubleNull()
     MediumPtrTable mtab;
     TileCtx ctx;
     Setup(ctx, es, table, mtab,
-          {QuadAt(0.f, 1), QuadAt(-0.5f, 1), QuadAt(-1.f, 0)});
+          { QuadAt(0.f, 1), QuadAt(-0.5f, 1), QuadAt(-1.f, 0) });
 
     CountConsumer cons;
     LaneCore lane = MakeLane(Point3f(0, 0, 1), Vector3f(0, 0, -1));
@@ -207,7 +243,8 @@ void CheckDoubleNull()
 // A Null boundary with a medium binding: crossing it must persist the exit
 // medium back onto the lane, even when the flight itself never scatters
 // (empty medium table). Regression for the lane.medium write-back.
-void CheckMediumWriteBack()
+void
+CheckMediumWriteBack()
 {
     std::cout << "[medium write-back]" << std::endl;
     EmbreeScene es;
@@ -216,7 +253,7 @@ void CheckMediumWriteBack()
     TileCtx ctx;
     // mat 1 = Null boundary (front clear, back medium id 3), mat 0 diffuse.
     Setup(ctx, es, table, mtab,
-          {NullQuadMed(0.f, 1, 0u, 3u), QuadAt(-1.f, 0)});
+          { NullQuadMed(0.f, 1, 0u, 3u), QuadAt(-1.f, 0) });
     ctx.hasMedia = true; // enable the boundary swap + write-back path
 
     CountConsumer cons;
@@ -229,14 +266,15 @@ void CheckMediumWriteBack()
 }
 
 // A ray that hits nothing: escape.
-void CheckEscape()
+void
+CheckEscape()
 {
     std::cout << "[escape]" << std::endl;
     EmbreeScene es;
     BsdfPtrTable table;
     MediumPtrTable mtab;
     TileCtx ctx;
-    Setup(ctx, es, table, mtab, {QuadAt(-1.f, 0)});
+    Setup(ctx, es, table, mtab, { QuadAt(-1.f, 0) });
 
     CountConsumer cons;
     // Aim away from the quad (upward).
@@ -249,14 +287,15 @@ void CheckEscape()
 }
 
 // A direct hit on a diffuse plane: surface, zero pass-throughs.
-void CheckOpaque()
+void
+CheckOpaque()
 {
     std::cout << "[opaque]" << std::endl;
     EmbreeScene es;
     BsdfPtrTable table;
     MediumPtrTable mtab;
     TileCtx ctx;
-    Setup(ctx, es, table, mtab, {QuadAt(-1.f, 0)});
+    Setup(ctx, es, table, mtab, { QuadAt(-1.f, 0) });
 
     CountConsumer cons;
     LaneCore lane = MakeLane(Point3f(0, 0, 1), Vector3f(0, 0, -1));
@@ -268,17 +307,18 @@ void CheckOpaque()
 
 } // namespace
 
-int main()
+int
+main()
 {
     CheckNullCollapse();
     CheckDoubleNull();
     CheckEscape();
     CheckOpaque();
     if (g_failures)
-    {
-        std::cerr << g_failures << " advance check(s) failed" << std::endl;
-        return 1;
-    }
+        {
+            std::cerr << g_failures << " advance check(s) failed" << std::endl;
+            return 1;
+        }
     std::cout << "advance checks passed" << std::endl;
     return 0;
 }

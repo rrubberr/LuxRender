@@ -26,25 +26,25 @@
 
 namespace lux2
 {
-    // Contrast scales the image so that the world adaptation luminance
-    // matches the display adaptation luminance.
-    class ContrastOp : public ToneMap
+// Contrast scales the image so that the world adaptation luminance
+// matches the display adaptation luminance.
+class ContrastOp : public ToneMap
+{
+  public:
+    explicit ContrastOp(float displayAdaptationY)
+        : m_displayAdaptationY(displayAdaptationY)
     {
-    public:
-        explicit ContrastOp(float displayAdaptationY)
-            : m_displayAdaptationY(displayAdaptationY)
-        {
-        }
-        virtual ~ContrastOp() {}
+    }
+    virtual ~ContrastOp() {}
 
-        virtual void Map(std::vector<XYZColor> &xyz,
-                         int xRes, int yRes, float maxDisplayY) const;
+    virtual void Map(std::vector<XYZColor> &xyz, int xRes, int yRes,
+                     float maxDisplayY) const;
 
-        static std::unique_ptr<ToneMap> CreateToneMap(const ParamSet &ps);
+    static std::unique_ptr<ToneMap> CreateToneMap(const ParamSet &ps);
 
-    private:
-        const float m_displayAdaptationY;
-    };
+  private:
+    const float m_displayAdaptationY;
+};
 } // namespace lux2
 
 #endif // LUX2_TONEMAPS_CONTRAST_H

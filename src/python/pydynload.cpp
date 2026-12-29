@@ -28,41 +28,52 @@
 
 namespace pylux
 {
-    namespace py = pybind11;
-    using lux2::DynamicLoader;
+namespace py = pybind11;
+using lux2::DynamicLoader;
 
-    // Collect the keys of a plugin registry into a Python list.
-    template <class CreateFn>
-    static py::list registered_names(const std::map<std::string, CreateFn> &m)
-    {
-        py::list names;
-        for (const auto &kv : m)
-            names.append(kv.first);
-        return names;
-    }
+// Collect the keys of a plugin registry into a Python list.
+template <class CreateFn>
+static py::list
+registered_names(const std::map<std::string, CreateFn> &m)
+{
+    py::list names;
+    for (const auto &kv : m)
+        names.append(kv.first);
+    return names;
+}
 
-#define PYLUX_REGISTERED(fn_name, accessor)                       \
-    m.def(#fn_name, []() { return registered_names(accessor); },  \
-          "List registered " #accessor " plugin names.");
+#define PYLUX_REGISTERED(fn_name, accessor)                                    \
+    m.def(                                                                     \
+        #fn_name, []() { return registered_names(accessor); },                 \
+        "List registered " #accessor " plugin names.");
 
-    void export_Dynload(py::module_ &m)
-    {
-        PYLUX_REGISTERED(getRegisteredShapes, DynamicLoader::registeredShapes())
-        PYLUX_REGISTERED(getRegisteredMaterials, DynamicLoader::registeredMaterials())
-        PYLUX_REGISTERED(getRegisteredMediums, DynamicLoader::registeredMediums())
-        PYLUX_REGISTERED(getRegisteredLights, DynamicLoader::registeredLights())
-        PYLUX_REGISTERED(getRegisteredFloatTextures, DynamicLoader::registeredFloatTextures())
-        PYLUX_REGISTERED(getRegisteredColorTextures, DynamicLoader::registeredColorTextures())
-        PYLUX_REGISTERED(getRegisteredFresnelTextures, DynamicLoader::registeredFresnelTextures())
-        PYLUX_REGISTERED(getRegisteredCameras, DynamicLoader::registeredCameras())
-        PYLUX_REGISTERED(getRegisteredSamplers, DynamicLoader::registeredSamplers())
-        PYLUX_REGISTERED(getRegisteredPixelSamplers, DynamicLoader::registeredPixelSamplers())
-        PYLUX_REGISTERED(getRegisteredFilters, DynamicLoader::registeredFilters())
-        PYLUX_REGISTERED(getRegisteredFilms, DynamicLoader::registeredFilms())
-        PYLUX_REGISTERED(getRegisteredSurfaceIntegrators, DynamicLoader::registeredSurfaceIntegrators())
-        PYLUX_REGISTERED(getRegisteredVolumeIntegrators, DynamicLoader::registeredVolumeIntegrators())
-        PYLUX_REGISTERED(getRegisteredRenderers, DynamicLoader::registeredRenderers())
-    }
+void
+export_Dynload(py::module_ &m)
+{
+    PYLUX_REGISTERED(getRegisteredShapes, DynamicLoader::registeredShapes())
+    PYLUX_REGISTERED(getRegisteredMaterials,
+                     DynamicLoader::registeredMaterials())
+    PYLUX_REGISTERED(getRegisteredMediums, DynamicLoader::registeredMediums())
+    PYLUX_REGISTERED(getRegisteredLights, DynamicLoader::registeredLights())
+    PYLUX_REGISTERED(getRegisteredFloatTextures,
+                     DynamicLoader::registeredFloatTextures())
+    PYLUX_REGISTERED(getRegisteredColorTextures,
+                     DynamicLoader::registeredColorTextures())
+    PYLUX_REGISTERED(getRegisteredFresnelTextures,
+                     DynamicLoader::registeredFresnelTextures())
+    PYLUX_REGISTERED(getRegisteredCameras, DynamicLoader::registeredCameras())
+    PYLUX_REGISTERED(getRegisteredSamplers, DynamicLoader::registeredSamplers())
+    PYLUX_REGISTERED(getRegisteredPixelSamplers,
+                     DynamicLoader::registeredPixelSamplers())
+    PYLUX_REGISTERED(getRegisteredFilters, DynamicLoader::registeredFilters())
+    PYLUX_REGISTERED(getRegisteredFilms, DynamicLoader::registeredFilms())
+    PYLUX_REGISTERED(getRegisteredSurfaceIntegrators,
+                     DynamicLoader::registeredSurfaceIntegrators())
+    PYLUX_REGISTERED(getRegisteredVolumeIntegrators,
+                     DynamicLoader::registeredVolumeIntegrators())
+    PYLUX_REGISTERED(getRegisteredRenderers,
+                     DynamicLoader::registeredRenderers())
+}
 
 #undef PYLUX_REGISTERED
 

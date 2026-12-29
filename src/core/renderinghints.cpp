@@ -31,255 +31,269 @@
 
 namespace lux2
 {
-    namespace
-    {
+namespace
+{
 
-        // Weight per light for the requested kind.
-        float LightWeight(const Light *l, int kind)
+// Weight per light for the requested kind.
+float
+LightWeight(const Light *l, int kind)
+{
+    const float imp = l->Importance();
+    switch (kind)
         {
-            const float imp = l->Importance();
-            switch (kind)
-            {
-            case 0:
-                return std::max(imp, 0.f); // importance
-            case 2:
-                return std::max(imp * l->Power(), 0.f); // powerimp
-            case 3:
+        case 0:
+            return std::max(imp, 0.f); // importance
+        case 2:
+            return std::max(imp * l->Power(), 0.f); // powerimp
+        case 3:
             { // logpowerimp
                 // Clamp at 0 so the CDF is a non-negative density.
                 const float w = imp * l->Power();
                 return std::max(std::log(w > 0.f ? w : 1e-20f), 0.f);
             }
-            }
-            return imp;
         }
+    return imp;
+}
 
-        // Inclusive cumulative of length n+1 cdf[0]==0, cdf[n]==1.
-        void BuildCdf(const std::vector<float> &w, std::vector<float> *cdf)
+// Inclusive cumulative of length n+1 cdf[0]==0, cdf[n]==1.
+void
+BuildCdf(const std::vector<float> &w, std::vector<float> *cdf)
+{
+    const size_t n = w.size();
+    cdf->assign(n + 1, 0.f);
+    double sum = 0.0;
+    for (size_t i = 0; i < n; ++i)
+        sum += double(w[i]);
+    double acc = 0.0;
+    for (size_t i = 0; i < n; ++i)
         {
-            const size_t n = w.size();
-            cdf->assign(n + 1, 0.f);
-            double sum = 0.0;
-            for (size_t i = 0; i < n; ++i)
-                sum += double(w[i]);
-            double acc = 0.0;
-            for (size_t i = 0; i < n; ++i)
-            {
-                acc += double(w[i]);
-                (*cdf)[i + 1] = float(acc / sum);
-            }
-            cdf->back() = 1.f;
+            acc += double(w[i]);
+            (*cdf)[i + 1] = float(acc / sum);
         }
+    cdf->back() = 1.f;
+}
 
-        // Strategies.
-        struct StrategySpec
-        {
-            int weightKind = -1;
-            bool isAll = false;
-        };
+// Strategies.
+struct StrategySpec
+{
+    int weightKind = -1;
+    bool isAll = false;
+};
 
-        StrategySpec ResolveStrategy(const std::string &name, size_t n)
+StrategySpec
+ResolveStrategy(const std::string &name, size_t n)
+{
+    if (name == "one")
+        return { -1, false };
+    if (name == "all")
+        return { -1, true };
+    if (name == "importance")
+        return { 0, false };
+    if (name == "powerimp")
+        return { 2, false };
+    if (name == "logpowerimp")
+        return { 3, false };
+    if (name == "allpowerimp")
+        return { 2, true };
+    if (name == "auto")
+        return { -1, n <= 5u };
+    if (name == "autopowerimp")
+        return { 2, n <= 5u };
+    // Warn once per unknown.
+    static std::unordered_set<std::string> warned;
+    if (warned.insert(name).second)
+        LOG(LUX_WARNING, LUX_BADTOKEN)
+            << "lightstrategy '" << name << "' unknown. Using \"one\".";
+    return { -1, false };
+}
+
+// Remap All where unsupported (allowAll == false).
+static bool
+NormalizeLightStrategyNameImpl(const std::string &in, std::string *out)
+{
+    if (in == "all" || in == "auto")
         {
-            if (name == "one")
-                return {-1, false};
-            if (name == "all")
-                return {-1, true};
-            if (name == "importance")
-                return {0, false};
-            if (name == "powerimp")
-                return {2, false};
-            if (name == "logpowerimp")
-                return {3, false};
-            if (name == "allpowerimp")
-                return {2, true};
-            if (name == "auto")
-                return {-1, n <= 5u};
-            if (name == "autopowerimp")
-                return {2, n <= 5u};
-            // Warn once per unknown.
-            static std::unordered_set<std::string> warned;
-            if (warned.insert(name).second)
-                LOG(LUX_WARNING, LUX_BADTOKEN)
-                    << "lightstrategy '" << name << "' unknown. Using \"one\".";
-            return {-1, false};
+            *out = "one";
+            return true;
         }
-
-        // Remap All where unsupported (allowAll == false).
-        static bool NormalizeLightStrategyNameImpl(const std::string &in,
-                                                   std::string *out)
+    if (in == "allpowerimp" || in == "autopowerimp")
         {
-            if (in == "all" || in == "auto")
-            {
-                *out = "one";
-                return true;
-            }
-            if (in == "allpowerimp" || in == "autopowerimp")
-            {
-                *out = "powerimp";
-                return true;
-            }
-            *out = in;
-            return false;
+            *out = "powerimp";
+            return true;
         }
+    *out = in;
+    return false;
+}
 
-        // A delta light has no surface.
-        bool IsDelta(const Light *l) { return l->IsDeltaPosition(); }
+// A delta light has no surface.
+bool
+IsDelta(const Light *l)
+{
+    return l->IsDeltaPosition();
+}
 
-    } // namespace
+} // namespace
 
-    // So integrators can link to it.
-    UInt32P SearchSortedCDF(const std::vector<float> &cdf, const FloatP &uIn,
-                            const MaskP &active)
-    {
-        // Clamp u into [0, 1) so u >= 1 cannot walk past the last bucket.
-        const FloatP u = enoki::min(uIn, FloatP(1.f - 1e-6f));
-        const UInt32P nb = UInt32P(uint32_t(cdf.size() - 1u));
-        // lo = first index with cdf[lo] > u (upper_bound). enoki::binary_search
-        // runs a fixed log2(n)+1 vectorized iterations; every lane shares the
-        // same cdf size, so this matches the old early-exit loop's iteration
-        // count. Gather indices stay within [0, cdf.size()); inactive lanes are
-        // masked out at the end.
-        const float *data = cdf.data();
-        const UInt32P lo = enoki::binary_search(
-            0u, uint32_t(cdf.size()), [&](const UInt32P &mid) -> MaskP
+// So integrators can link to it.
+UInt32P
+SearchSortedCDF(const std::vector<float> &cdf, const FloatP &uIn,
+                const MaskP &active)
+{
+    // Clamp u into [0, 1) so u >= 1 cannot walk past the last bucket.
+    const FloatP u = enoki::min(uIn, FloatP(1.f - 1e-6f));
+    const UInt32P nb = UInt32P(uint32_t(cdf.size() - 1u));
+    // lo = first index with cdf[lo] > u (upper_bound). enoki::binary_search
+    // runs a fixed log2(n)+1 vectorized iterations; every lane shares the
+    // same cdf size, so this matches the old early-exit loop's iteration
+    // count. Gather indices stay within [0, cdf.size()); inactive lanes are
+    // masked out at the end.
+    const float *data = cdf.data();
+    const UInt32P lo = enoki::binary_search(
+        0u, uint32_t(cdf.size()), [&](const UInt32P &mid) -> MaskP
             { return enoki::gather<FloatP>(data, mid) <= u; });
-        UInt32P idx = lo - UInt32P(1u); // first index with cdf[lo] > u, minus 1
-        idx = enoki::min(idx, nb - UInt32P(1u));
-        return enoki::select(active, idx, UInt32P(0u));
-    }
+    UInt32P idx = lo - UInt32P(1u); // first index with cdf[lo] > u, minus 1
+    idx = enoki::min(idx, nb - UInt32P(1u));
+    return enoki::select(active, idx, UInt32P(0u));
+}
 
-    bool NormalizeLightStrategyName(const std::string &in, std::string *out,
-                                    bool allowAll)
-    {
-        if (allowAll)
+bool
+NormalizeLightStrategyName(const std::string &in, std::string *out,
+                           bool allowAll)
+{
+    if (allowAll)
         {
             *out = in;
             return false;
         }
-        static std::once_flag once;
-        const bool changed = NormalizeLightStrategyNameImpl(in, out);
-        if (changed)
+    static std::once_flag once;
+    const bool changed = NormalizeLightStrategyNameImpl(in, out);
+    if (changed)
         {
-            std::call_once(once, []
-                           { LOG(LUX_WARNING, LUX_SYSTEM)
-                                 << "lightstrategy: \"all\" mode not yet supported here; "
-                                    "downgrading to \"one\"."; });
+            std::call_once(
+                once,
+                []
+                    {
+                        LOG(LUX_WARNING, LUX_SYSTEM)
+                            << "lightstrategy: \"all\" mode not yet supported here; "
+                               "downgrading to \"one\".";
+                    });
         }
-        return changed;
-    }
+    return changed;
+}
 
-    // Uniform/Cdf selection of one light for NEE.
-    LightPick SampleLight(const LightsSamplingStrategy &ls, const FloatP &uLight,
-                          const MaskP &active)
-    {
-        const uint32_t n = uint32_t(ls.pSel.size());
-        const UInt32P idx =
-            (ls.kind == LightsSamplingStrategy::StrategyKind::Cdf)
-                ? SearchSortedCDF(ls.cdf, uLight, active)
-                : enoki::min(
-                      UInt32P(uint32_t(n - 1u)),
-                      enoki::floor2int<UInt32P>(
-                          uLight * FloatP(float(n))));
-        LightPick pick;
-        pick.idx = idx;
-        pick.pSel = enoki::gather<FloatP>(ls.pSel.data(), idx, active);
-        return pick;
-    }
+// Uniform/Cdf selection of one light for NEE.
+LightPick
+SampleLight(const LightsSamplingStrategy &ls, const FloatP &uLight,
+            const MaskP &active)
+{
+    const uint32_t n = uint32_t(ls.pSel.size());
+    const UInt32P idx = (ls.kind == LightsSamplingStrategy::StrategyKind::Cdf)
+                            ? SearchSortedCDF(ls.cdf, uLight, active)
+                            : enoki::min(UInt32P(uint32_t(n - 1u)),
+                                         enoki::floor2int<UInt32P>(
+                                             uLight * FloatP(float(n))));
+    LightPick pick;
+    pick.idx = idx;
+    pick.pSel = enoki::gather<FloatP>(ls.pSel.data(), idx, active);
+    return pick;
+}
 
-    LightsSamplingStrategy CreateLightsSamplingStrategy(
-        const std::string &name,
-        const std::vector<const Light *> &group,
-        int groupId,
-        const Scene &scene,
-        LightRole role,
-        bool allowAll)
-    {
-        LightsSamplingStrategy ls;
-        const size_t n = group.size();
-        if (n == 0)
-            return ls;
+LightsSamplingStrategy
+CreateLightsSamplingStrategy(const std::string &name,
+                             const std::vector<const Light *> &group,
+                             int groupId, const Scene &scene, LightRole role,
+                             bool allowAll)
+{
+    LightsSamplingStrategy ls;
+    const size_t n = group.size();
+    if (n == 0)
+        return ls;
 
-        std::string normName;
-        NormalizeLightStrategyName(name, &normName, allowAll);
-        const StrategySpec spec = ResolveStrategy(normName, n);
-        const int weightKind = spec.weightKind;
-        const bool isAll = spec.isAll;
-        const bool lightPath = role == LightRole::LightPath;
+    std::string normName;
+    NormalizeLightStrategyName(name, &normName, allowAll);
+    const StrategySpec spec = ResolveStrategy(normName, n);
+    const int weightKind = spec.weightKind;
+    const bool isAll = spec.isAll;
+    const bool lightPath = role == LightRole::LightPath;
 
-        // `degenerate` is set only when the weights cannot form a CDF.
-        ls.pSel.assign(n, 1.f / float(n));
-        bool degenerate = false;
-        if (weightKind >= 0)
+    // `degenerate` is set only when the weights cannot form a CDF.
+    ls.pSel.assign(n, 1.f / float(n));
+    bool degenerate = false;
+    if (weightKind >= 0)
         {
             std::vector<float> w(n);
             double sum = 0.0;
             for (size_t i = 0; i < n; ++i)
-            {
-                w[i] = LightWeight(group[i], weightKind);
-                sum += double(w[i]);
-            }
+                {
+                    w[i] = LightWeight(group[i], weightKind);
+                    sum += double(w[i]);
+                }
             if (!(sum > 0.0) || !std::isfinite(sum))
-            {
-                degenerate = true;
-                LOG(LUX_WARNING, LUX_SYSTEM)
-                    << "lightstrategy weights are zero/non-finite; using uniform.";
-            }
+                {
+                    degenerate = true;
+                    LOG(LUX_WARNING, LUX_SYSTEM)
+                        << "lightstrategy weights are zero/non-finite; using uniform.";
+                }
             else
-            {
-                for (size_t i = 0; i < n; ++i)
-                    ls.pSel[i] = float(double(w[i]) / sum);
-            }
+                {
+                    for (size_t i = 0; i < n; ++i)
+                        ls.pSel[i] = float(double(w[i]) / sum);
+                }
         }
 
-        // CDF for single light weighted strategies.
-        if (weightKind >= 0 && !degenerate && !isAll)
+    // CDF for single light weighted strategies.
+    if (weightKind >= 0 && !degenerate && !isAll)
         {
             BuildCdf(ls.pSel, &ls.cdf);
             ls.kind = LightsSamplingStrategy::StrategyKind::Cdf;
         }
 
-        // Task list and pSel multiplicities.
-        if (isAll)
+    // Task list and pSel multiplicities.
+    if (isAll)
         {
             if (weightKind < 0 || degenerate)
-            {
-                for (uint32_t k = 0; k < n; ++k)
-                    ls.task.push_back(k); // all/auto each light once
-            }
-            else
-            {
-                // allpowerimp/autopowerimp N evenly spaced u through the CDF.
-                std::vector<float> cdf;
-                BuildCdf(ls.pSel, &cdf);
-                for (uint32_t s = 0; s < n; ++s)
                 {
-                    const float u = (float(s) + 0.5f) / float(n);
-                    size_t k = size_t(std::upper_bound(cdf.begin(), cdf.end(), u) - cdf.begin()) - 1u;
-                    ls.task.push_back(uint32_t(std::min(k, n - 1)));
+                    for (uint32_t k = 0; k < n; ++k)
+                        ls.task.push_back(k); // all/auto each light once
                 }
-            }
+            else
+                {
+                    // allpowerimp/autopowerimp N evenly spaced u through the
+                    // CDF.
+                    std::vector<float> cdf;
+                    BuildCdf(ls.pSel, &cdf);
+                    for (uint32_t s = 0; s < n; ++s)
+                        {
+                            const float u = (float(s) + 0.5f) / float(n);
+                            size_t k = size_t(std::upper_bound(cdf.begin(),
+                                                               cdf.end(), u)
+                                              - cdf.begin())
+                                       - 1u;
+                            ls.task.push_back(uint32_t(std::min(k, n - 1)));
+                        }
+                }
 
             std::vector<float> mult(n, 0.f);
             for (uint32_t k : ls.task)
                 mult[k] += 1.f;
             // Every delta light gets at least one slot on the direct side.
             if (!lightPath)
-            {
-                for (uint32_t k = 0; k < n; ++k)
                 {
-                    if (mult[k] == 0.f && IsDelta(group[k]))
-                    {
-                        mult[k] = 1.f;
-                        ls.task.push_back(k);
-                    }
+                    for (uint32_t k = 0; k < n; ++k)
+                        {
+                            if (mult[k] == 0.f && IsDelta(group[k]))
+                                {
+                                    mult[k] = 1.f;
+                                    ls.task.push_back(k);
+                                }
+                        }
                 }
-            }
             ls.pSel = std::move(mult); // pSel == n_k
             ls.kind = LightsSamplingStrategy::StrategyKind::All;
         }
 
-        // Zero pSel check.
-        for (uint32_t k = 0; k < n; ++k)
+    // Zero pSel check.
+    for (uint32_t k = 0; k < n; ++k)
         {
             if (ls.pSel[k] != 0.f)
                 continue;
@@ -296,14 +310,14 @@ namespace lux2
                           " lightmode=nee.");
         }
 
-        // By area light id, pointer map.
-        std::unordered_map<const Light *, uint32_t> kOf;
-        kOf.reserve(n);
-        for (uint32_t k = 0; k < n; ++k)
-            kOf[group[k]] = k;
-        const int nArea = scene.AreaLightCount();
-        ls.areaPSel.assign(nArea > 0 ? size_t(nArea) : 0u, 0.f);
-        for (int a = 0; a < nArea; ++a)
+    // By area light id, pointer map.
+    std::unordered_map<const Light *, uint32_t> kOf;
+    kOf.reserve(n);
+    for (uint32_t k = 0; k < n; ++k)
+        kOf[group[k]] = k;
+    const int nArea = scene.AreaLightCount();
+    ls.areaPSel.assign(nArea > 0 ? size_t(nArea) : 0u, 0.f);
+    for (int a = 0; a < nArea; ++a)
         {
             if (scene.AreaLightGroup(a) != groupId)
                 continue; // other group
@@ -315,7 +329,7 @@ namespace lux2
             if (it != kOf.end())
                 ls.areaPSel[a] = ls.pSel[it->second];
         }
-        return ls;
-    }
+    return ls;
+}
 
 } // namespace lux2

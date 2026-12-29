@@ -28,15 +28,16 @@
 namespace lux2
 {
 
-    std::shared_ptr<Filter> LanczosSincFilter::CreateFilter(const PluginContext &ctx)
-    {
-        const ParamSet &params = ctx.Params();
-        const float xw = params.FindOneFloat("xwidth", 4.f);
-        const float yw = params.FindOneFloat("ywidth", 4.f);
-        const float tau = params.FindOneFloat("tau", 3.f);
-        return std::make_shared<LanczosSincFilter>(xw, yw, tau);
-    }
+std::shared_ptr<Filter>
+LanczosSincFilter::CreateFilter(const PluginContext &ctx)
+{
+    const ParamSet &params = ctx.Params();
+    const float xw = params.FindOneFloat("xwidth", 4.f);
+    const float yw = params.FindOneFloat("ywidth", 4.f);
+    const float tau = params.FindOneFloat("tau", 3.f);
+    return std::make_shared<LanczosSincFilter>(xw, yw, tau);
+}
 
-    LUX2_REGISTER_FILTER(LanczosSincFilter, "sinc");
+LUX2_REGISTER_FILTER(LanczosSincFilter, "sinc");
 
 } // namespace lux2

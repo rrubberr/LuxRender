@@ -31,108 +31,120 @@
 
 namespace lux2
 {
-    class ParamSet;
-    class GeomXformTable;
+class ParamSet;
+class GeomXformTable;
 
-    // -----------------------------------------------------------------------
-    // 2D mapping
-    // -----------------------------------------------------------------------
+// -----------------------------------------------------------------------
+// 2D mapping
+// -----------------------------------------------------------------------
 
-    // Mapping kinds uv, spherical, cylindrical, planar.
-    enum class Map2DKind : std::uint8_t
+// Mapping kinds uv, spherical, cylindrical, planar.
+enum class Map2DKind : std::uint8_t
+{
+    UV,
+    Spherical,
+    Cylindrical,
+    Planar
+};
+
+// Value type 2D texture mapping.
+class TextureMapping2D
+{
+  public:
+    // Build from the mapping/uscale/vscale/udelta/vdelta/v1/
+    // v2 parameters.
+    static TextureMapping2D FromParams(const Transform &tex2world,
+                                       const ParamSet &tp);
+
+    // UV only s = su*u + du, t = sv*v + dv.
+    static TextureMapping2D
+    UV(float su = 1.f, float sv = 1.f, float du = 0.f, float dv = 0.f)
     {
-        UV,
-        Spherical,
-        Cylindrical,
-        Planar
-    };
+        TextureMapping2D m;
+        m.m_kind = Map2DKind::UV;
+        m.m_su = su;
+        m.m_sv = sv;
+        m.m_du = du;
+        m.m_dv = dv;
+        return m;
+    }
 
-    // Value type 2D texture mapping.
-    class TextureMapping2D
+    Map2DKind
+    Kind() const
     {
-    public:
-        // Build from the mapping/uscale/vscale/udelta/vdelta/v1/
-        // v2 parameters.
-        static TextureMapping2D FromParams(const Transform &tex2world,
-                                           const ParamSet &tp);
+        return m_kind;
+    }
 
-        // UV only s = su*u + du, t = sv*v + dv.
-        static TextureMapping2D UV(float su = 1.f, float sv = 1.f,
-                                   float du = 0.f, float dv = 0.f)
-        {
-            TextureMapping2D m;
-            m.m_kind = Map2DKind::UV;
-            m.m_su = su; m.m_sv = sv; m.m_du = du; m.m_dv = dv;
-            return m;
-        }
+    // Mapped coordinates at a shading packet.
+    void Map(const DifferentialGeometryP &dg, FloatP *s, FloatP *t) const;
 
-        Map2DKind Kind() const { return m_kind; }
+    // Mapped coordinates plus the 2x2 Jacobian d(s,t)/d(u,v) for bump
+    // mapping (legacy MapDuv).
+    void MapDuv(const DifferentialGeometryP &dg, FloatP *s, FloatP *t,
+                FloatP *dsdu, FloatP *dtdu, FloatP *dsdv, FloatP *dtdv) const;
 
-        // Mapped coordinates at a shading packet.
-        void Map(const DifferentialGeometryP &dg, FloatP *s, FloatP *t) const;
+  private:
+    TextureMapping2D() = default;
 
-        // Mapped coordinates plus the 2x2 Jacobian d(s,t)/d(u,v) for bump
-        // mapping (legacy MapDuv).
-        void MapDuv(const DifferentialGeometryP &dg, FloatP *s, FloatP *t,
-                    FloatP *dsdu, FloatP *dtdu, FloatP *dsdv,
-                    FloatP *dtdv) const;
+    Map2DKind m_kind = Map2DKind::UV;
+    // uv/spherical/cylindrical scale/delta.
+    float m_su = 1.f, m_sv = 1.f, m_du = 0.f, m_dv = 0.f;
+    // spherical/cylindrical WorldToTexture (legacy Inverse(tex2world)).
+    Transform m_worldToTexture;
+    // planar two projection vectors.
+    Vector3f m_vs = Vector3f(1.f, 0.f, 0.f);
+    Vector3f m_vt = Vector3f(0.f, 1.f, 0.f);
+};
 
-    private:
-        TextureMapping2D() = default;
+// -----------------------------------------------------------------------
+// 3D mapping
+// -----------------------------------------------------------------------
 
-        Map2DKind m_kind = Map2DKind::UV;
-        // uv/spherical/cylindrical scale/delta.
-        float m_su = 1.f, m_sv = 1.f, m_du = 0.f, m_dv = 0.f;
-        // spherical/cylindrical WorldToTexture (legacy Inverse(tex2world)).
-        Transform m_worldToTexture;
-        // planar two projection vectors.
-        Vector3f m_vs = Vector3f(1.f, 0.f, 0.f);
-        Vector3f m_vt = Vector3f(0.f, 1.f, 0.f);
-    };
+// Coordinate kinds from the "coordinates" parameter.
+enum class Map3DKind : std::uint8_t
+{
+    Global,
+    Local,
+    UV,
+    GlobalNormal,
+    LocalNormal
+};
 
-    // -----------------------------------------------------------------------
-    // 3D mapping
-    // -----------------------------------------------------------------------
+// Value type 3D texture mapping.
+class TextureMapping3D
+{
+  public:
+    // Build from the "coordinates" parameter plus the per-texture
+    // "scale"/"rotate"/"translate" options.
+    static TextureMapping3D FromParams(const Transform &tex2world,
+                                       const ParamSet &tp,
+                                       const GeomXformTable *table = nullptr);
 
-    // Coordinate kinds from the "coordinates" parameter.
-    enum class Map3DKind : std::uint8_t
+    static TextureMapping3D
+    Global(const Transform &texXform)
     {
-        Global,
-        Local,
-        UV,
-        GlobalNormal,
-        LocalNormal
-    };
+        TextureMapping3D m;
+        m.m_kind = Map3DKind::Global;
+        m.m_texXform = texXform;
+        return m;
+    }
 
-    // Value type 3D texture mapping.
-    class TextureMapping3D
+    Map3DKind
+    Kind() const
     {
-    public:
-        // Build from the "coordinates" parameter plus the per-texture
-        // "scale"/"rotate"/"translate" options.
-        static TextureMapping3D FromParams(const Transform &tex2world,
-                                           const ParamSet &tp,
-                                           const GeomXformTable *table = nullptr);
+        return m_kind;
+    }
 
-        static TextureMapping3D Global(const Transform &texXform)
-        {
-            TextureMapping3D m;
-            m.m_kind = Map3DKind::Global;
-            m.m_texXform = texXform;
-            return m;
-        }
+    // Mapped point at a shading packet. `active` is forwarded to the Local
+    // path for table lookup.
+    Point3fP Map(const DifferentialGeometryP &dg,
+                 MaskP active = MaskP(true)) const;
 
-        Map3DKind Kind() const { return m_kind; }
-
-        // Mapped point at a shading packet. `active` is forwarded to the Local
-        // path for table lookup.
-        Point3fP Map(const DifferentialGeometryP &dg,
-                     MaskP active = MaskP(true)) const;
-
-        // The world->texture transform used by Map().
-        const Transform *WorldToTextureOrNull() const
-        {
-            switch (m_kind)
+    // The world->texture transform used by Map().
+    const Transform *
+    WorldToTextureOrNull() const
+    {
+        switch (m_kind)
             {
             case Map3DKind::Global:
                 return &m_texXform;
@@ -141,18 +153,18 @@ namespace lux2
             default:
                 return nullptr;
             }
-        }
+    }
 
-        // TODO: There is deliberately NO 3D MapDuv.
+    // TODO: There is deliberately NO 3D MapDuv.
 
-    private:
-        TextureMapping3D() = default;
+  private:
+    TextureMapping3D() = default;
 
-        Map3DKind m_kind = Map3DKind::Global;
-        // tex2world
-        Transform m_texXform;
-        const GeomXformTable *m_table = nullptr;
-    };
+    Map3DKind m_kind = Map3DKind::Global;
+    // tex2world
+    Transform m_texXform;
+    const GeomXformTable *m_table = nullptr;
+};
 
 } // namespace lux2
 

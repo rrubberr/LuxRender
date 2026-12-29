@@ -31,42 +31,42 @@
 
 namespace lux2
 {
-    namespace
-    {
-        // Legacy FREQ_CACHE_* constants.
-        constexpr float FREQ_CACHE_START = 380.f;
-        constexpr float FREQ_CACHE_END = 720.f;
-        constexpr int FREQ_CACHE_SAMPLES = 2048;
-    } // namespace
+namespace
+{
+// Legacy FREQ_CACHE_* constants.
+constexpr float FREQ_CACHE_START = 380.f;
+constexpr float FREQ_CACHE_END = 720.f;
+constexpr int FREQ_CACHE_SAMPLES = 2048;
+} // namespace
 
-    FrequencyTexture::FrequencyTexture(float freq, float phase, float refl)
-    {
-        // Fill the cache with the legacy sine curve, then clamp to >= 0
-        // (which matters when refl < 0).
-        std::vector<float> samples(FREQ_CACHE_SAMPLES);
-        for (int i = 0; i < FREQ_CACHE_SAMPLES; ++i)
+FrequencyTexture::FrequencyTexture(float freq, float phase, float refl)
+{
+    // Fill the cache with the legacy sine curve, then clamp to >= 0
+    // (which matters when refl < 0).
+    std::vector<float> samples(FREQ_CACHE_SAMPLES);
+    for (int i = 0; i < FREQ_CACHE_SAMPLES; ++i)
         {
-            const float w = FREQ_CACHE_START +
-                            ((FREQ_CACHE_END - FREQ_CACHE_START) /
-                             float(FREQ_CACHE_SAMPLES - 1)) *
-                                float(i);
-            samples[i] =
-                std::max(0.f, (std::sin(w * freq + phase) + 1.0f) * 0.5f * refl);
+            const float w = FREQ_CACHE_START
+                            + ((FREQ_CACHE_END - FREQ_CACHE_START)
+                               / float(FREQ_CACHE_SAMPLES - 1))
+                                  * float(i);
+            samples[i] = std::max(0.f, (std::sin(w * freq + phase) + 1.0f)
+                                           * 0.5f * refl);
         }
-        m_spd = RegularSPDTable(FREQ_CACHE_START, FREQ_CACHE_END,
-                                samples.data(), samples.size());
-        m_lum = m_spd.Luminance();
-    }
+    m_spd = RegularSPDTable(FREQ_CACHE_START, FREQ_CACHE_END, samples.data(),
+                            samples.size());
+    m_lum = m_spd.Luminance();
+}
 
-    std::shared_ptr<ColorTexture> FrequencyTexture::CreateColorTexture(
-        const PluginContext &ctx)
-    {
-        const ParamSet &p = ctx.Params();
-        return std::make_shared<FrequencyTexture>(
-            p.FindOneFloat("freq", .03f), p.FindOneFloat("phase", .5f),
-            p.FindOneFloat("energy", 1.f));
-    }
+std::shared_ptr<ColorTexture>
+FrequencyTexture::CreateColorTexture(const PluginContext &ctx)
+{
+    const ParamSet &p = ctx.Params();
+    return std::make_shared<FrequencyTexture>(p.FindOneFloat("freq", .03f),
+                                              p.FindOneFloat("phase", .5f),
+                                              p.FindOneFloat("energy", 1.f));
+}
 
-    LUX2_REGISTER_COLOR_TEXTURE(FrequencyTexture, "frequency");
+LUX2_REGISTER_COLOR_TEXTURE(FrequencyTexture, "frequency");
 
 } // namespace lux2

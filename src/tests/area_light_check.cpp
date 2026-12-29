@@ -27,30 +27,43 @@
 
 using namespace lux2;
 
-namespace {
+namespace
+{
 
 int g_failures = 0;
 
-void Check(bool cond, const char *what) {
-    if (!cond) {
-        std::cerr << "  FAIL: " << what << std::endl;
-        ++g_failures;
-    } else {
-        std::cout << "  ok:   " << what << std::endl;
-    }
+void
+Check(bool cond, const char *what)
+{
+    if (!cond)
+        {
+            std::cerr << "  FAIL: " << what << std::endl;
+            ++g_failures;
+        }
+    else
+        {
+            std::cout << "  ok:   " << what << std::endl;
+        }
 }
 
-TriangleDesc QuadTri(const Point3f &a, const Point3f &b, const Point3f &c) {
+TriangleDesc
+QuadTri(const Point3f &a, const Point3f &b, const Point3f &c)
+{
     TriangleDesc t;
-    t.v0 = a; t.v1 = b; t.v2 = c;
+    t.v0 = a;
+    t.v1 = b;
+    t.v2 = c;
     t.n0 = Normal3f(0.f, 0.f, 1.f);
     t.n1 = Normal3f(0.f, 0.f, 1.f);
     t.n2 = Normal3f(0.f, 0.f, 1.f);
-    t.matID = 0; t.lightID = 0;
+    t.matID = 0;
+    t.lightID = 0;
     return t;
 }
 
-std::shared_ptr<AreaLight> MakeLight(float gain = 1.f) {
+std::shared_ptr<AreaLight>
+MakeLight(float gain = 1.f)
+{
     const RGBColorP white(FloatP(1.f), FloatP(1.f), FloatP(1.f));
     // Non-illuminant constant -> IntegratedLuminance() is nullopt, so
     // power/efficacy normalization is skipped and gain stays as authored.
@@ -61,7 +74,9 @@ std::shared_ptr<AreaLight> MakeLight(float gain = 1.f) {
 
 } // namespace
 
-int main() {
+int
+main()
+{
     std::cout << "lux2 area_light_check (Stage 5)" << std::endl;
 
     // Unit quad in the z=0 plane, split into two triangles, total area 1.
@@ -74,14 +89,15 @@ int main() {
         Check(light->flags() == uint32_t(BSDFType::DiffuseReflection),
               "flags() == DiffuseReflection");
         Check(!light->IsInfinite(), "IsInfinite() == false");
-        Check(light->TotalArea() == 0.f, "TotalArea() == 0 before BindGeometry");
+        Check(light->TotalArea() == 0.f,
+              "TotalArea() == 0 before BindGeometry");
     }
 
     // ---- 2. BindGeometry area + CDF -------------------------------------
     {
         auto light = MakeLight();
-        std::vector<TriangleDesc> tris = { QuadTri(p00, p10, p11),
-                                           QuadTri(p00, p11, p01) };
+        std::vector<TriangleDesc> tris
+            = { QuadTri(p00, p10, p11), QuadTri(p00, p11, p01) };
         light->BindGeometry(tris);
         Check(std::abs(light->TotalArea() - 1.f) < 1e-5f,
               "TotalArea() == 1 for unit quad");
@@ -90,8 +106,8 @@ int main() {
     // ---- 3/4. Sample_Li lands on plane, pdf>0, Pdf_L consistency ---------
     {
         auto light = MakeLight();
-        std::vector<TriangleDesc> tris = { QuadTri(p00, p10, p11),
-                                           QuadTri(p00, p11, p01) };
+        std::vector<TriangleDesc> tris
+            = { QuadTri(p00, p10, p11), QuadTri(p00, p11, p01) };
         light->BindGeometry(tris);
 
         // Shading point above the quad center; its normal faces down toward
@@ -103,17 +119,21 @@ int main() {
         sw.Sample(FloatP(0.5f));
         FloatP u0(FloatP(0.25f)), u1(FloatP(0.5f)), u2(FloatP(0.5f));
 
-        Point3fP lightP; Vector3fP wi; Normal3fP lightN; FloatP pdf; SWCSpectrumP Le;
-        MaskP valid = light->Sample_Li(sw, p, n, u0, u1, u2,
-                                      &lightP, &wi, &lightN, &pdf, &Le);
+        Point3fP lightP;
+        Vector3fP wi;
+        Normal3fP lightN;
+        FloatP pdf;
+        SWCSpectrumP Le;
+        MaskP valid = light->Sample_Li(sw, p, n, u0, u1, u2, &lightP, &wi,
+                                       &lightN, &pdf, &Le);
 
         Check(bool(enoki::all(valid)), "Sample_Li valid for facing point");
         // lightP.z should be ~0 (on the emitter plane).
         Check(std::abs(float(lightP.z()[0])) < 1e-4f,
               "Sample_Li lands on z==0 plane");
         // lightP within the unit square.
-        Check(lightP.x()[0] >= -1e-4f && lightP.x()[0] <= 1.f + 1e-4f &&
-              lightP.y()[0] >= -1e-4f && lightP.y()[0] <= 1.f + 1e-4f,
+        Check(lightP.x()[0] >= -1e-4f && lightP.x()[0] <= 1.f + 1e-4f
+                  && lightP.y()[0] >= -1e-4f && lightP.y()[0] <= 1.f + 1e-4f,
               "Sample_Li lands inside the quad");
         Check(pdf[0] > 0.f, "Sample_Li pdf > 0");
 
@@ -127,8 +147,8 @@ int main() {
     // ---- 5. backfacing shading point -> pdf 0 ---------------------------
     {
         auto light = MakeLight();
-        std::vector<TriangleDesc> tris = { QuadTri(p00, p10, p11),
-                                           QuadTri(p00, p11, p01) };
+        std::vector<TriangleDesc> tris
+            = { QuadTri(p00, p10, p11), QuadTri(p00, p11, p01) };
         light->BindGeometry(tris);
 
         // Point below the plane, normal pointing away (down): the quad is
@@ -138,9 +158,13 @@ int main() {
 
         SpectrumWavelengthsP sw;
         sw.Sample(FloatP(0.5f));
-        Point3fP lightP; Vector3fP wi; Normal3fP lightN; FloatP pdf; SWCSpectrumP Le;
+        Point3fP lightP;
+        Vector3fP wi;
+        Normal3fP lightN;
+        FloatP pdf;
+        SWCSpectrumP Le;
         light->Sample_Li(sw, p, n, FloatP(0.25f), FloatP(0.5f), FloatP(0.5f),
-                        &lightP, &wi, &lightN, &pdf, &Le);
+                         &lightP, &wi, &lightN, &pdf, &Le);
         Check(pdf[0] == 0.f, "Sample_Li pdf == 0 for backfacing point");
     }
 
@@ -161,20 +185,27 @@ int main() {
         sw.Sample(FloatP(0.5f));
 
         bool hitLow = false, hitHigh = false;
-        for (int i = 0; i < 64; ++i) {
-            FloatP u0(FloatP((i + 0.5f) / 64.f));
-            Point3fP lightP; Vector3fP wi; Normal3fP lightN; FloatP pdf; SWCSpectrumP Le;
-            light->Sample_Li(sw, p, n, u0, FloatP(0.5f), FloatP(0.5f),
-                            &lightP, &wi, &lightN, &pdf, &Le);
-            // Triangle 0 (a,b,c) has centroid (2/3,1/3); triangle 1 (a,c,d)
-            // has centroid (1/3,2/3). Distinguish by x vs y.
-            if (lightP.x()[0] > lightP.y()[0]) hitLow = true;
-            else hitHigh = true;
-        }
+        for (int i = 0; i < 64; ++i)
+            {
+                FloatP u0(FloatP((i + 0.5f) / 64.f));
+                Point3fP lightP;
+                Vector3fP wi;
+                Normal3fP lightN;
+                FloatP pdf;
+                SWCSpectrumP Le;
+                light->Sample_Li(sw, p, n, u0, FloatP(0.5f), FloatP(0.5f),
+                                 &lightP, &wi, &lightN, &pdf, &Le);
+                // Triangle 0 (a,b,c) has centroid (2/3,1/3); triangle 1 (a,c,d)
+                // has centroid (1/3,2/3). Distinguish by x vs y.
+                if (lightP.x()[0] > lightP.y()[0])
+                    hitLow = true;
+                else
+                    hitHigh = true;
+            }
         Check(hitLow && hitHigh, "Both triangles reachable across u0");
     }
 
-    std::cout << (g_failures == 0 ? "ALL PASS" : "FAILURES")
-              << " (" << g_failures << ")" << std::endl;
+    std::cout << (g_failures == 0 ? "ALL PASS" : "FAILURES") << " ("
+              << g_failures << ")" << std::endl;
     return g_failures == 0 ? 0 : 1;
 }

@@ -27,27 +27,27 @@
 
 namespace lux2
 {
-    class PluginContext;
+class PluginContext;
 
-    // Windy texture is |FBm(0.1*P, .5, 3)| * FBm(P, .5, 6) over a 3D mapping.
-    class WindyTexture : public FloatTexture
-    {
-    public:
-        explicit WindyTexture(const TextureMapping3D &map) : m_map(map) {}
+// Windy texture is |FBm(0.1*P, .5, 3)| * FBm(P, .5, 6) over a 3D mapping.
+class WindyTexture : public FloatTexture
+{
+  public:
+    explicit WindyTexture(const TextureMapping3D &map) : m_map(map) {}
 
-        FloatP Evaluate(const DifferentialGeometryP &dg,
-                        const SpectrumWavelengthsP &sw,
-                        MaskP active = MaskP(true)) const override;
+    FloatP Evaluate(const DifferentialGeometryP &dg,
+                    const SpectrumWavelengthsP &sw,
+                    MaskP active = MaskP(true)) const override;
 
-        void GetDuv(const DifferentialGeometryP &dg, FloatP *du,
-                    FloatP *dv) const override;
+    void GetDuv(const DifferentialGeometryP &dg, FloatP *du,
+                FloatP *dv) const override;
 
-        static std::shared_ptr<FloatTexture> CreateFloatTexture(
-            const PluginContext &ctx);
+    static std::shared_ptr<FloatTexture>
+    CreateFloatTexture(const PluginContext &ctx);
 
-    private:
-        TextureMapping3D m_map;
-    };
+  private:
+    TextureMapping3D m_map;
+};
 
 } // namespace lux2
 

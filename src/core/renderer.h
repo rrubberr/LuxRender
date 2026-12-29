@@ -27,23 +27,36 @@
 namespace lux2
 {
 
-    class Scene;
+class Scene;
 
-    // Abstract renderer.
-    class Renderer
+// Abstract renderer.
+class Renderer
+{
+  public:
+    virtual ~Renderer() = default;
+
+    // Render the scene with the given surface integrator.
+    virtual void Render(const Scene &scene, SurfaceIntegrator &integrator) = 0;
+
+    // Cooperative render control.
+    virtual void
+    Pause()
     {
-    public:
-        virtual ~Renderer() = default;
-
-        // Render the scene with the given surface integrator.
-        virtual void Render(const Scene &scene, SurfaceIntegrator &integrator) = 0;
-
-        // Cooperative render control.
-        virtual void Pause() {}
-        virtual void Resume() {}
-        virtual void Terminate() {}
-        virtual bool IsRendering() const { return false; }
-    };
+    }
+    virtual void
+    Resume()
+    {
+    }
+    virtual void
+    Terminate()
+    {
+    }
+    virtual bool
+    IsRendering() const
+    {
+        return false;
+    }
+};
 
 } // namespace lux2
 

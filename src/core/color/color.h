@@ -30,134 +30,134 @@
 namespace lux2
 {
 
-    // ---------------------------------------------------------------------------
-    // Wavelength sampling range and SPD table
-    // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Wavelength sampling range and SPD table
+// ---------------------------------------------------------------------------
 
-    constexpr Float WAVELENGTH_START = 380.f;
-    constexpr Float WAVELENGTH_END = 720.f;
+constexpr Float WAVELENGTH_START = 380.f;
+constexpr Float WAVELENGTH_END = 720.f;
 
-    // Both the reflectant (E) and illuminant (D65) tables share this range.
-    constexpr int SMITS_BINS = 32;
-    constexpr Float SMITS_DELTA = (WAVELENGTH_END - WAVELENGTH_START) /
-                                  Float(SMITS_BINS - 1);
-    constexpr Float INV_SMITS_DELTA = 1.f / SMITS_DELTA;
+// Both the reflectant (E) and illuminant (D65) tables share this range.
+constexpr int SMITS_BINS = 32;
+constexpr Float SMITS_DELTA
+    = (WAVELENGTH_END - WAVELENGTH_START) / Float(SMITS_BINS - 1);
+constexpr Float INV_SMITS_DELTA = 1.f / SMITS_DELTA;
 
-    // CIE matching function table.
-    constexpr int CIE_START = 360;
-    constexpr int CIE_END = 830;
-    constexpr int CIE_BINS = CIE_END - CIE_START + 1; // 471, delta == 1nm
+// CIE matching function table.
+constexpr int CIE_START = 360;
+constexpr int CIE_END = 830;
+constexpr int CIE_BINS = CIE_END - CIE_START + 1; // 471, delta == 1nm
 
-    // ---------------------------------------------------------------------------
-    // SpectrumWavelengthsP
-    // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// SpectrumWavelengthsP
+// ---------------------------------------------------------------------------
 
-    // Sensor shaped wavelength importance sampling pdf.
-    FloatP WavelengthPdf(const FloatP &wl);
+// Sensor shaped wavelength importance sampling pdf.
+FloatP WavelengthPdf(const FloatP &wl);
 
-    // Wavelength importance sampling envelope.
-    namespace detail
+// Wavelength importance sampling envelope.
+namespace detail
+{
+inline constexpr Float WL_K = 0.0072f;
+inline constexpr Float WL_MU = 538.f;
+inline const Float WL_TA = std::tanh(WL_K * (WAVELENGTH_START - WL_MU));
+inline const Float WL_TB = std::tanh(WL_K * (WAVELENGTH_END - WL_MU));
+} // namespace detail
+
+// A set of wavelengths. Monochromatic SWA w/ one wavelength per lane.
+template <typename Value> struct SpectrumWavelengths
+{
+    using FloatP = Value;
+    using Int32P = enoki::int32_array_t<Value>;
+
+    FloatP w;   // nm, one per lane.
+    FloatP pdf; // Sampling pdf p(w); see WavelengthPdf.
+
+    Int32P binRGB; // Smits basis bin for w.
+    FloatP offsetRGB;
+    Int32P binXYZ; // CIE bin for w.
+    FloatP offsetXYZ;
+
+    ENOKI_STRUCT(SpectrumWavelengths, w, pdf, binRGB, offsetRGB, binXYZ,
+                 offsetXYZ)
+
+    // Importance sample a wavelength from a uniform [0,1) sample.
+    void
+    Sample(const FloatP &u1)
     {
-        inline constexpr Float WL_K = 0.0072f;
-        inline constexpr Float WL_MU = 538.f;
-        inline const Float WL_TA = std::tanh(WL_K * (WAVELENGTH_START - WL_MU));
-        inline const Float WL_TB = std::tanh(WL_K * (WAVELENGTH_END - WL_MU));
-    } // namespace detail
+        // Inverse CDF of the normalized cosh^-2 envelope over [START, END).
+        const FloatP t = detail::WL_TA + u1 * (detail::WL_TB - detail::WL_TA);
+        FromWavelength(detail::WL_MU + enoki::atanh(t) / detail::WL_K);
+    }
 
-    // A set of wavelengths. Monochromatic SWA w/ one wavelength per lane.
-    template <typename Value>
-    struct SpectrumWavelengths
+    // Populate the wavelength, pdf and precomputed bins from an explicit wl.
+    void
+    FromWavelength(const FloatP &wl)
     {
-        using FloatP  = Value;
-        using Int32P  = enoki::int32_array_t<Value>;
+        w = wl;
+        // The pdf is a pure function of w.
+        pdf = WavelengthPdf(wl);
 
-        FloatP w; // nm, one per lane.
-        FloatP pdf; // Sampling pdf p(w); see WavelengthPdf.
+        // Smits RGB basis bins.
+        const FloatP xRGB
+            = (wl - FloatP(WAVELENGTH_START)) * FloatP(INV_SMITS_DELTA);
+        binRGB = enoki::floor2int<Int32P>(xRGB);
+        offsetRGB = xRGB - FloatP(binRGB);
 
-        Int32P binRGB; // Smits basis bin for w.
-        FloatP offsetRGB;
-        Int32P binXYZ; // CIE bin for w.
-        FloatP offsetXYZ;
+        // CIE bins.
+        const FloatP xCIE = wl - FloatP(CIE_START);
+        binXYZ = enoki::floor2int<Int32P>(xCIE);
+        offsetXYZ = xCIE - FloatP(binXYZ);
+    }
+};
 
-        ENOKI_STRUCT(SpectrumWavelengths, w, pdf, binRGB, offsetRGB, binXYZ,
-                     offsetXYZ)
+using SpectrumWavelengthsP = SpectrumWavelengths<FloatP>;
 
-        // Importance sample a wavelength from a uniform [0,1) sample.
-        void Sample(const FloatP &u1)
-        {
-            // Inverse CDF of the normalized cosh^-2 envelope over [START, END).
-            const FloatP t = detail::WL_TA + u1 * (detail::WL_TB - detail::WL_TA);
-            FromWavelength(detail::WL_MU + enoki::atanh(t) / detail::WL_K);
-        }
+// ---------------------------------------------------------------------------
+// Regular SPD sampling
+// ---------------------------------------------------------------------------
 
-        // Populate the wavelength, pdf and precomputed bins from an explicit wl.
-        void FromWavelength(const FloatP &wl)
-        {
-            w = wl;
-            // The pdf is a pure function of w.
-            pdf = WavelengthPdf(wl);
+// Gather a regularly-sampled table at a single precomputed bin/offset.
+FloatP SampleRegular1(const float *table, const Int32P &bin,
+                      const FloatP &offset);
 
-            // Smits RGB basis bins.
-            const FloatP xRGB = (wl - FloatP(WAVELENGTH_START)) *
-                                FloatP(INV_SMITS_DELTA);
-            binRGB = enoki::floor2int<Int32P>(xRGB);
-            offsetRGB = xRGB - FloatP(binRGB);
+// ---------------------------------------------------------------------------
+// Smits RGB -> SWCSpectrum reconstruction
+// ---------------------------------------------------------------------------
 
-            // CIE bins.
-            const FloatP xCIE = wl - FloatP(CIE_START);
-            binXYZ = enoki::floor2int<Int32P>(xCIE);
-            offsetXYZ = xCIE - FloatP(binXYZ);
-        }
-    };
+// Reconstruct a spectrum from an RGB color at the wavelength in sw.
+SWCSpectrumP RGBToSmitsSPD(const RGBColorP &rgb, const SpectrumWavelengthsP &sw,
+                           bool illuminant);
 
-    using SpectrumWavelengthsP = SpectrumWavelengths<FloatP>;
+// Precompute a constant color's Smits reconstruction.
+void BuildSmitsTable(const RGBColorP &rgb, bool illuminant,
+                     float out[SMITS_BINS]);
 
-    // ---------------------------------------------------------------------------
-    // Regular SPD sampling
-    // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// CIE luminance / tristimulus
+// ---------------------------------------------------------------------------
 
-    // Gather a regularly-sampled table at a single precomputed bin/offset.
-    FloatP SampleRegular1(const float *table, const Int32P &bin,
-                          const FloatP &offset);
+// Photometric luminance of a spectrum.
+FloatP SWCY(const SWCSpectrumP &s, const SpectrumWavelengthsP &sw);
 
-    // ---------------------------------------------------------------------------
-    // Smits RGB -> SWCSpectrum reconstruction
-    // ---------------------------------------------------------------------------
+// CIE XYZ tristimulus of a spectrum at the wavelengths in sw.
+XYZColorP SWCToXYZ(const SWCSpectrumP &s, const SpectrumWavelengthsP &sw);
 
-    // Reconstruct a spectrum from an RGB color at the wavelength in sw.
-    SWCSpectrumP RGBToSmitsSPD(const RGBColorP &rgb,
-                               const SpectrumWavelengthsP &sw,
-                               bool illuminant);
+// CIE luminance Y of an illuminant basis Smits RGB color.
+float RGBIlluminanceY(const RGBColor &rgb);
 
-    // Precompute a constant color's Smits reconstruction.
-    void BuildSmitsTable(const RGBColorP &rgb, bool illuminant,
-                         float out[SMITS_BINS]);
+// ---------------------------------------------------------------------------
+// Blackbody
+// ---------------------------------------------------------------------------
 
-    // ---------------------------------------------------------------------------
-    // CIE luminance / tristimulus
-    // ---------------------------------------------------------------------------
+// Blackbody SPD cache grid.
+constexpr int BLACKBODY_SAMPLES = 256;
 
-    // Photometric luminance of a spectrum.
-    FloatP SWCY(const SWCSpectrumP &s, const SpectrumWavelengthsP &sw);
+// Fill a clamped Planck curve over [WAVELENGTH_START, WAVELENGTH_END].
+void BuildBlackbodySPD(float tempK, float out[BLACKBODY_SAMPLES]);
 
-    // CIE XYZ tristimulus of a spectrum at the wavelengths in sw.
-    XYZColorP SWCToXYZ(const SWCSpectrumP &s, const SpectrumWavelengthsP &sw);
-
-    // CIE luminance Y of an illuminant basis Smits RGB color.
-    float RGBIlluminanceY(const RGBColor &rgb);
-
-    // ---------------------------------------------------------------------------
-    // Blackbody
-    // ---------------------------------------------------------------------------
-
-    // Blackbody SPD cache grid.
-    constexpr int BLACKBODY_SAMPLES = 256;
-
-    // Fill a clamped Planck curve over [WAVELENGTH_START, WAVELENGTH_END].
-    void BuildBlackbodySPD(float tempK, float out[BLACKBODY_SAMPLES]);
-
-    // CIE XYZ of a blackbody at the given temperature (Kelvin).
-    XYZColor BlackbodyToXYZ(float tempK);
+// CIE XYZ of a blackbody at the given temperature (Kelvin).
+XYZColor BlackbodyToXYZ(float tempK);
 
 } // namespace lux2
 

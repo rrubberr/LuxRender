@@ -26,23 +26,23 @@
 
 namespace lux2
 {
-    std::shared_ptr<FloatTexture> AddTexture::CreateFloatTexture(
-        const PluginContext &ctx)
-    {
-        return std::make_shared<AddTexture>(
-            combiner::resolveFloat(ctx, "tex1", 1.f),
-            combiner::resolveFloat(ctx, "tex2", 1.f));
-    }
+std::shared_ptr<FloatTexture>
+AddTexture::CreateFloatTexture(const PluginContext &ctx)
+{
+    return std::make_shared<AddTexture>(
+        combiner::resolveFloat(ctx, "tex1", 1.f),
+        combiner::resolveFloat(ctx, "tex2", 1.f));
+}
 
-    std::shared_ptr<ColorTexture> AddTexture::CreateColorTexture(
-        const PluginContext &ctx)
-    {
-        return std::make_shared<AddTexture>(
-            combiner::resolveColor(ctx, "tex1", RGBColor(1.f)),
-            combiner::resolveColor(ctx, "tex2", RGBColor(1.f)));
-    }
+std::shared_ptr<ColorTexture>
+AddTexture::CreateColorTexture(const PluginContext &ctx)
+{
+    return std::make_shared<AddTexture>(
+        combiner::resolveColor(ctx, "tex1", RGBColor(1.f)),
+        combiner::resolveColor(ctx, "tex2", RGBColor(1.f)));
+}
 
-    LUX2_REGISTER_FLOAT_TEXTURE(AddTexture, "add");
-    LUX2_REGISTER_COLOR_TEXTURE(AddTexture, "add");
+LUX2_REGISTER_FLOAT_TEXTURE(AddTexture, "add");
+LUX2_REGISTER_COLOR_TEXTURE(AddTexture, "add");
 
 } // namespace lux2

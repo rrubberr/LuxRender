@@ -28,7 +28,7 @@
 
 namespace pylux
 {
-    void export_Context(pybind11::module_ &m);
+void export_Context(pybind11::module_ &m);
 } // namespace pylux
 
 #endif // LUX2_PYTHON_PYCONTEXT_H

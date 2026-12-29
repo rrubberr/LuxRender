@@ -30,74 +30,81 @@
 
 namespace lux2
 {
-    // The ambient composite at medium id 0 is the union of all region volumes.
-    class RegionSetMedium : public TrackedMedium
+// The ambient composite at medium id 0 is the union of all region volumes.
+class RegionSetMedium : public TrackedMedium
+{
+  public:
+    void AddChild(const std::shared_ptr<HomogeneousMedium> &child);
+
+    bool
+    IsVacuum() const override
     {
-    public:
-        void AddChild(const std::shared_ptr<HomogeneousMedium> &child);
+        return m_children.empty();
+    }
 
-        bool IsVacuum() const override { return m_children.empty(); }
+    uint32_t flags() const override;
 
-        uint32_t flags() const override;
+    BBox
+    Bounds() const override
+    {
+        return m_worldUnion;
+    }
 
-        BBox Bounds() const override { return m_worldUnion; }
+    void IntersectAABB(const RayP &ray, FloatP *t0, FloatP *t1, MaskP *hit,
+                       MaskP active) const override;
 
-        void IntersectAABB(const RayP &ray, FloatP *t0, FloatP *t1,
-                           MaskP *hit, MaskP active) const override;
-
-        // Summed coefficients over children whose box contains p.
-        SWCSpectrumP SigmaA(const SpectrumWavelengthsP &sw, const Point3fP &p,
-                            MaskP active) const override;
-        SWCSpectrumP SigmaS(const SpectrumWavelengthsP &sw, const Point3fP &p,
-                            MaskP active) const override;
-        SWCSpectrumP Lve(const SpectrumWavelengthsP &sw, const Point3fP &p,
-                         MaskP active) const override;
-
-        void Coeffs(const SpectrumWavelengthsP &sw, const Point3fP &p,
-                    MaskP active, MediumCoeffs *out) const override;
-
-        // sigma_s-weighted child draw. Weights identical to PhasePdf.
-        FloatP PhaseK(const SpectrumWavelengthsP &sw, const Point3fP &p,
-                      const FloatP &u, MaskP active) const override;
-
-        // Marginal mixture density q = sum (sigma_s,i / sum sigma_s) * p_i.
-        FloatP PhasePdf(const SpectrumWavelengthsP &sw, const Point3fP &p,
-                        const Vector3fP &wo, const Vector3fP &wi,
+    // Summed coefficients over children whose box contains p.
+    SWCSpectrumP SigmaA(const SpectrumWavelengthsP &sw, const Point3fP &p,
                         MaskP active) const override;
+    SWCSpectrumP SigmaS(const SpectrumWavelengthsP &sw, const Point3fP &p,
+                        MaskP active) const override;
+    SWCSpectrumP Lve(const SpectrumWavelengthsP &sw, const Point3fP &p,
+                     MaskP active) const override;
 
-        // Union slab interval over children where sigBar = sum of per-child
-        // sw-independent sigma_t bounds over children with a non-empty
-        // interval.
-        void MajorantBegin(const RayP &ray, const FloatP &t0, const FloatP &t1,
-                           MajorantState &ms, MaskP active) const override;
+    void Coeffs(const SpectrumWavelengthsP &sw, const Point3fP &p, MaskP active,
+                MediumCoeffs *out) const override;
 
-        // The union interval is one segment.
-        MaskP MajorantNext(MajorantState &ms, MaskP active) const override;
+    // sigma_s-weighted child draw. Weights identical to PhasePdf.
+    FloatP PhaseK(const SpectrumWavelengthsP &sw, const Point3fP &p,
+                  const FloatP &u, MaskP active) const override;
 
-    private:
-        struct Child
-        {
-            std::shared_ptr<HomogeneousMedium> med;
-            float sigmaTMaxRGB; // sw independent sigma_t upper bound
-            float slabEps;      // slack so the slab test never rejects
-            float k;            // constant Schlick k
-        };
+    // Marginal mixture density q = sum (sigma_s,i / sum sigma_s) * p_i.
+    FloatP PhasePdf(const SpectrumWavelengthsP &sw, const Point3fP &p,
+                    const Vector3fP &wo, const Vector3fP &wi,
+                    MaskP active) const override;
 
-        // One pass accumulating the requested coefficients at p.
-        void AccumulateChildren(const SpectrumWavelengthsP &sw,
-                                const Point3fP &p, MaskP active,
-                                SWCSpectrumP *sa, SWCSpectrumP *ss,
-                                SWCSpectrumP *Le) const;
+    // Union slab interval over children where sigBar = sum of per-child
+    // sw-independent sigma_t bounds over children with a non-empty
+    // interval.
+    void MajorantBegin(const RayP &ray, const FloatP &t0, const FloatP &t1,
+                       MajorantState &ms, MaskP active) const override;
 
-        // Per-child sigma_s weight at p and their sum.
-        void ChildSigmaSWeights(const SpectrumWavelengthsP &sw,
-                                const Point3fP &p, MaskP active,
-                                std::vector<FloatP> *w, FloatP *sumW) const;
+    // The union interval is one segment.
+    MaskP MajorantNext(MajorantState &ms, MaskP active) const override;
 
-        std::vector<Child> m_children;
-        BBox m_worldUnion;
-        bool m_emissive = false;
+  private:
+    struct Child
+    {
+        std::shared_ptr<HomogeneousMedium> med;
+        float sigmaTMaxRGB; // sw independent sigma_t upper bound
+        float slabEps;      // slack so the slab test never rejects
+        float k;            // constant Schlick k
     };
+
+    // One pass accumulating the requested coefficients at p.
+    void AccumulateChildren(const SpectrumWavelengthsP &sw, const Point3fP &p,
+                            MaskP active, SWCSpectrumP *sa, SWCSpectrumP *ss,
+                            SWCSpectrumP *Le) const;
+
+    // Per-child sigma_s weight at p and their sum.
+    void ChildSigmaSWeights(const SpectrumWavelengthsP &sw, const Point3fP &p,
+                            MaskP active, std::vector<FloatP> *w,
+                            FloatP *sumW) const;
+
+    std::vector<Child> m_children;
+    BBox m_worldUnion;
+    bool m_emissive = false;
+};
 
 } // namespace lux2
 

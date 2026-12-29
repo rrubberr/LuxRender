@@ -32,70 +32,79 @@
 namespace lux2
 {
 
-    class PluginContext;
+class PluginContext;
 
-    // Null passes rays straight through. Modelled as a delta transmission
-    // SpecularTransmission so the integrator keeps the path alive.
-    class NullMaterial : public Material, public BSDF
+// Null passes rays straight through. Modelled as a delta transmission
+// SpecularTransmission so the integrator keeps the path alive.
+class NullMaterial : public Material, public BSDF
+{
+  public:
+    uint32_t
+    flags() const override
     {
-    public:
-        uint32_t flags() const override
-        {
-            return uint32_t(BSDFType::Null) | uint32_t(BSDFType::FrontSide) |
-                   uint32_t(BSDFType::BackSide);
-        }
+        return uint32_t(BSDFType::Null) | uint32_t(BSDFType::FrontSide)
+               | uint32_t(BSDFType::BackSide);
+    }
 
-        const BSDF *GetBSDF(const DifferentialGeometryP &) const override { return this; }
+    const BSDF *
+    GetBSDF(const DifferentialGeometryP &) const override
+    {
+        return this;
+    }
 
-        void SampleF(const SpectrumWavelengthsP &, const Vector3fP &wo,
-                     const DifferentialGeometryP &dg, const FloatP &, const FloatP &,
-                     const FloatP &, BSDFSampleP *s, TransportMode,
-                     uint32_t typeMask, MaskP active) const override
-        {
-            // Straight through.
-            enoki::masked(s->wi, active) = -wo;
-            enoki::masked(s->f, active) = FloatP(1.f);
-            enoki::masked(s->eta, active) = FloatP(1.f);
-            enoki::masked(s->sampledType, active) =
-                UInt32P(uint32_t(BSDFType::Null) | uint32_t(BSDFType::SpecularTransmission));
-            enoki::masked(s->specular, active) = MaskP(true);
+    void
+    SampleF(const SpectrumWavelengthsP &, const Vector3fP &wo,
+            const DifferentialGeometryP &dg, const FloatP &, const FloatP &,
+            const FloatP &, BSDFSampleP *s, TransportMode, uint32_t typeMask,
+            MaskP active) const override
+    {
+        // Straight through.
+        enoki::masked(s->wi, active) = -wo;
+        enoki::masked(s->f, active) = FloatP(1.f);
+        enoki::masked(s->eta, active) = FloatP(1.f);
+        enoki::masked(s->sampledType, active)
+            = UInt32P(uint32_t(BSDFType::Null)
+                      | uint32_t(BSDFType::SpecularTransmission));
+        enoki::masked(s->specular, active) = MaskP(true);
 
-            // Legacy SingleBSDF kills the lane when |Dot(wo, ng)| is grazing
-            // so a near-tangent hit terminates. A typeMask without Null
-            // rejects the lane as well.
-            const FloatP cosWo = dot(wo, dg.ng);
-            enoki::masked(s->pdf, active) =
-                select((abs(cosWo) < EPS_ONE) ||
-                           ((typeMask & uint32_t(BSDFType::Null)) == 0u),
-                       FloatP(0.f), FloatP(1.f));
-        }
+        // Legacy SingleBSDF kills the lane when |Dot(wo, ng)| is grazing
+        // so a near-tangent hit terminates. A typeMask without Null
+        // rejects the lane as well.
+        const FloatP cosWo = dot(wo, dg.ng);
+        enoki::masked(s->pdf, active)
+            = select((abs(cosWo) < EPS_ONE)
+                         || ((typeMask & uint32_t(BSDFType::Null)) == 0u),
+                     FloatP(0.f), FloatP(1.f));
+    }
 
-        FloatP Pdf(const SpectrumWavelengthsP &, const Vector3fP &wo, const Vector3fP &wi,
-                   const DifferentialGeometryP &, uint32_t, TransportMode,
-                   MaskP) const override
-        {
-            // Legacy NullTransmission::Pdf is 1 for the straight through pair.
-            return select(dot(wo, wi) <= FloatP(-1.f) + EPS_ONE, FloatP(1.f),
-                          FloatP(0.f));
-        }
+    FloatP
+    Pdf(const SpectrumWavelengthsP &, const Vector3fP &wo, const Vector3fP &wi,
+        const DifferentialGeometryP &, uint32_t, TransportMode,
+        MaskP) const override
+    {
+        // Legacy NullTransmission::Pdf is 1 for the straight through pair.
+        return select(dot(wo, wi) <= FloatP(-1.f) + EPS_ONE, FloatP(1.f),
+                      FloatP(0.f));
+    }
 
-        void Eval(const SpectrumWavelengthsP &, const Vector3fP &wo, const Vector3fP &wi,
-                  const DifferentialGeometryP &, TransportMode, BSDFEvalP *out,
-                  uint32_t, MaskP active) const override
-        {
-            // Legacy NullTransmission::F is 1 only for the straight through pair
-            // but zero in NEE.
-            const MaskP straight = dot(wo, wi) <= FloatP(-1.f) + EPS_ONE;
-            enoki::masked(out->f, active) =
-                select(straight, SWCSpectrumP(1.f), SWCSpectrumP(0.f));
-            enoki::masked(out->pdf, active) =
-                select(straight, FloatP(1.f), FloatP(0.f));
-            enoki::masked(out->pdfRev, active) =
-                select(straight, FloatP(1.f), FloatP(0.f));
-        }
+    void
+    Eval(const SpectrumWavelengthsP &, const Vector3fP &wo, const Vector3fP &wi,
+         const DifferentialGeometryP &, TransportMode, BSDFEvalP *out, uint32_t,
+         MaskP active) const override
+    {
+        // Legacy NullTransmission::F is 1 only for the straight through pair
+        // but zero in NEE.
+        const MaskP straight = dot(wo, wi) <= FloatP(-1.f) + EPS_ONE;
+        enoki::masked(out->f, active)
+            = select(straight, SWCSpectrumP(1.f), SWCSpectrumP(0.f));
+        enoki::masked(out->pdf, active)
+            = select(straight, FloatP(1.f), FloatP(0.f));
+        enoki::masked(out->pdfRev, active)
+            = select(straight, FloatP(1.f), FloatP(0.f));
+    }
 
-        static std::shared_ptr<Material> CreateMaterial(const PluginContext &ctx);
-    };
+    static std::shared_ptr<Material> CreateMaterial(const PluginContext &ctx);
+};
 
 } // namespace lux2
 

@@ -33,44 +33,43 @@
 namespace lux2
 {
 
-    FloatP GlassMaterial::FresnelAt(const SpectrumWavelengthsP &sw,
-                                    const DifferentialGeometryP &dg,
-                                    const FloatP &cosi, MaskP active) const
-    {
-        // Reproduces Legacy FresnelCauchy two sided behavior where F = 1 under
-        // TIR via the shared cauchyFresnel helper.
-        return cauchyFresnel(cauchyIor(m_index->Evaluate(dg, sw, active),
-                                       m_cauchyb->Evaluate(dg, sw, active),
-                                       sw.w),
-                             cosi);
-    }
+FloatP
+GlassMaterial::FresnelAt(const SpectrumWavelengthsP &sw,
+                         const DifferentialGeometryP &dg, const FloatP &cosi,
+                         MaskP active) const
+{
+    // Reproduces Legacy FresnelCauchy two sided behavior where F = 1 under
+    // TIR via the shared cauchyFresnel helper.
+    return cauchyFresnel(cauchyIor(m_index->Evaluate(dg, sw, active),
+                                   m_cauchyb->Evaluate(dg, sw, active), sw.w),
+                         cosi);
+}
 
-    void GlassMaterial::SampleF(const SpectrumWavelengthsP &sw,
-                                const Vector3fP &wo,
-                                const DifferentialGeometryP &dg,
-                                const FloatP &, const FloatP &,
-                                const FloatP &ucomp, BSDFSampleP *sample,
-                                TransportMode mode, uint32_t typeMask,
-                                MaskP active) const
-    {
-        if (none(active))
-            return;
+void
+GlassMaterial::SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
+                       const DifferentialGeometryP &dg, const FloatP &,
+                       const FloatP &, const FloatP &ucomp, BSDFSampleP *sample,
+                       TransportMode mode, uint32_t typeMask,
+                       MaskP active) const
+{
+    if (none(active))
+        return;
 
-        // Legacy evaluates (sn, tn, dgShading.nn) with signed cosines
-        // so worldspace dot products against the unflipped shading
-        // normal are equivalent.
-        const FloatP cosi = dot(wo, dg.n);
-        const MaskP entering = cosi > FloatP(0.f);
+    // Legacy evaluates (sn, tn, dgShading.nn) with signed cosines
+    // so worldspace dot products against the unflipped shading
+    // normal are equivalent.
+    const FloatP cosi = dot(wo, dg.n);
+    const MaskP entering = cosi > FloatP(0.f);
 
-        const FloatP R = min(m_Kr->Evaluate(dg, sw, active), FloatP(1.f));
-        const FloatP T = min(m_Kt->Evaluate(dg, sw, active), FloatP(1.f));
+    const FloatP R = min(m_Kr->Evaluate(dg, sw, active), FloatP(1.f));
+    const FloatP T = min(m_Kt->Evaluate(dg, sw, active), FloatP(1.f));
 
-        const FloatP F = FresnelAt(sw, dg, cosi, active);
+    const FloatP F = FresnelAt(sw, dg, cosi, active);
 
-        // Legacy MultiBSDF component weights are pure Fresnel without Kr/Kt.
-        // A component exists where K is not black.
-        FloatP wR, wT;
-        if (m_architectural)
+    // Legacy MultiBSDF component weights are pure Fresnel without Kr/Kt.
+    // A component exists where K is not black.
+    FloatP wR, wT;
+    if (m_architectural)
         {
             // ArchitecturalReflection::Weight takes F on the front side only.
             wR = select(cosi > FloatP(0.f), F, FloatP(0.f));
@@ -80,65 +79,65 @@ namespace lux2
             const FloatP Fp = F * fmadd(one - F, one - F, one);
             wT = select(cosi < FloatP(0.f), FloatP(1.f), one - Fp);
         }
-        else
+    else
         {
             wR = F;
             wT = FloatP(1.f) - F;
         }
-        wR = select(R > FloatP(0.f), wR, FloatP(0.f));
-        wT = select(T > FloatP(0.f), wT, FloatP(0.f));
+    wR = select(R > FloatP(0.f), wR, FloatP(0.f));
+    wT = select(T > FloatP(0.f), wT, FloatP(0.f));
 
-        // typeMask lobe restriction drops excluded components from the
-        // mixture before selection.
-        if ((typeMask & uint32_t(BSDFType::SpecularReflection)) == 0u)
-            wR = FloatP(0.f);
-        if ((typeMask & uint32_t(BSDFType::SpecularTransmission)) == 0u)
-            wT = FloatP(0.f);
+    // typeMask lobe restriction drops excluded components from the
+    // mixture before selection.
+    if ((typeMask & uint32_t(BSDFType::SpecularReflection)) == 0u)
+        wR = FloatP(0.f);
+    if ((typeMask & uint32_t(BSDFType::SpecularTransmission)) == 0u)
+        wT = FloatP(0.f);
 
-        const FloatP total = wR + wT;
-        const MaskP selOk = total > FloatP(0.f);
+    const FloatP total = wR + wT;
+    const MaskP selOk = total > FloatP(0.f);
 
-        // Legacy selection u3 *= totalWeight, scan components in order,
-        // reflection added by Glass::GetBSDF. Legacy falls back to the
-        // last positive weight component when rounding leaves u3 >= 0.
-        const MaskP pickR =
-            selOk && (((ucomp * total) < wR) || !(wT > FloatP(0.f)));
-        const FloatP w = select(pickR, wR, wT) / max(total, EPS_DENOM);
+    // Legacy selection u3 *= totalWeight, scan components in order,
+    // reflection added by Glass::GetBSDF. Legacy falls back to the
+    // last positive weight component when rounding leaves u3 >= 0.
+    const MaskP pickR
+        = selOk && (((ucomp * total) < wR) || !(wT > FloatP(0.f)));
+    const FloatP w = select(pickR, wR, wT) / max(total, EPS_DENOM);
 
-        const FloatP sini2 = max(FloatP(1.f) - cosi * cosi, FloatP(0.f));
-        const FloatP ior = cauchyIor(m_index->Evaluate(dg, sw, active),
-                                     m_cauchyb->Evaluate(dg, sw, active), sw.w);
+    const FloatP sini2 = max(FloatP(1.f) - cosi * cosi, FloatP(0.f));
+    const FloatP ior = cauchyIor(m_index->Evaluate(dg, sw, active),
+                                 m_cauchyb->Evaluate(dg, sw, active), sw.w);
 
-        // Reflection wi = 2(n . wo)n - wo matching local (-x, -y, z).
-        const Vector3fP n(dg.n.x(), dg.n.y(), dg.n.z());
-        const Vector3fP wiR = n * (FloatP(2.f) * cosi) - wo;
+    // Reflection wi = 2(n . wo)n - wo matching local (-x, -y, z).
+    const Vector3fP n(dg.n.x(), dg.n.y(), dg.n.z());
+    const Vector3fP wiR = n * (FloatP(2.f) * cosi) - wo;
 
-        FloatP fR = F * R;
-        const FloatP film = m_film->Evaluate(dg, sw, active);
-        const FloatP filmindex = m_filmindex->Evaluate(dg, sw, active);
-        const MaskP hasFilm = film > FloatP(0.f);
-        if (any(hasFilm))
+    FloatP fR = F * R;
+    const FloatP film = m_film->Evaluate(dg, sw, active);
+    const FloatP filmindex = m_filmindex->Evaluate(dg, sw, active);
+    const MaskP hasFilm = film > FloatP(0.f);
+    if (any(hasFilm))
         {
             const FloatP ph = filmPhase(film, filmindex, sini2, sw.w);
             fR = select(hasFilm, F * R * ph, F * R);
         }
 
-        // Transmission Snell with eta = 1/ior entering or architectural,
-        // ior exiting wi = -eta*wo_t + cos(t)*n.
-        const FloatP eta =
-            select(entering || MaskP(m_architectural), FloatP(1.f) / ior, ior);
-        const FloatP sint2 = eta * eta * sini2;
-        // Legacy fails the sample under TIR; with F = 1 exactly on TIR lanes
-        // wT is 0 so they are never selected.
-        const MaskP tir = sint2 >= FloatP(1.f);
-        const FloatP cost = sqrt(max(FloatP(1.f) - sint2, FloatP(0.f)));
-        const FloatP cosT = select(entering, -cost, cost);
-        Vector3fP wiT = fmadd(n, fmadd(eta, cosi, cosT), wo * (-eta));
-        if (m_architectural)
-            wiT = -wo; // straight through without refraction
+    // Transmission Snell with eta = 1/ior entering or architectural,
+    // ior exiting wi = -eta*wo_t + cos(t)*n.
+    const FloatP eta
+        = select(entering || MaskP(m_architectural), FloatP(1.f) / ior, ior);
+    const FloatP sint2 = eta * eta * sini2;
+    // Legacy fails the sample under TIR; with F = 1 exactly on TIR lanes
+    // wT is 0 so they are never selected.
+    const MaskP tir = sint2 >= FloatP(1.f);
+    const FloatP cost = sqrt(max(FloatP(1.f) - sint2, FloatP(0.f)));
+    const FloatP cosT = select(entering, -cost, cost);
+    Vector3fP wiT = fmadd(n, fmadd(eta, cosi, cosT), wo * (-eta));
+    if (m_architectural)
+        wiT = -wo; // straight through without refraction
 
-        FloatP fT;
-        if (m_architectural)
+    FloatP fT;
+    if (m_architectural)
         {
             // Legacy architectural glass where reverse=true (Radiance) applies
             // the entry Fresnel on the exit side and reverse=false
@@ -150,7 +149,7 @@ namespace lux2
                                   : select(entering, F, FloatP(0.f));
             fT = T * (one - Fe * fmadd(one - Fe, one - Fe, one));
         }
-        else if (mode == TransportMode::Radiance)
+    else if (mode == TransportMode::Radiance)
         {
             // Legacy reverse=true where (1 - F(cost)) * eta^2 * T. Fresnel is
             // evaluated at the signed transmitted cosine and eta^2 is the
@@ -158,65 +157,65 @@ namespace lux2
             const FloatP Ft = FresnelAt(sw, dg, cosT, active);
             fT = (FloatP(1.f) - Ft) * (eta * eta) * T;
         }
-        else
+    else
         {
             // Legacy reverse=false: (1 - F(cosi)) * |cosi / cost| * T,
             // the cosine ratio is the light path Jacobian.
             fT = (FloatP(1.f) - F) * abs(cosi / max(cost, EPS_ONE)) * T;
         }
 
-        const Vector3fP wi = select(pickR, wiR, wiT);
-        // Legacy MultiBSDF specular branch pdf *= w and f /= w. The 1/w
-        // gain cancels the Fresnel weight (f_R = F*R/F = R when both lobes
-        // exist) which keeps prevPdf = w correct for FULL_MIS.
-        FloatP f = select(pickR, fR, fT) / max(w, EPS_DENOM);
-        FloatP pdf = w;
+    const Vector3fP wi = select(pickR, wiR, wiT);
+    // Legacy MultiBSDF specular branch pdf *= w and f /= w. The 1/w
+    // gain cancels the Fresnel weight (f_R = F*R/F = R when both lobes
+    // exist) which keeps prevPdf = w correct for FULL_MIS.
+    FloatP f = select(pickR, fR, fT) / max(w, EPS_DENOM);
+    FloatP pdf = w;
 
-        // Legacy side test against the geometric normal with a grazing
-        // epsilon where st > 0 rejects BTDFs, st < 0 rejects BRDFs,
-        // st == 0 rejects everything. TIR only kills the transmission
-        // lobe.
-        const FloatP st = sideTest(wo, wi, dg);
-        const MaskP lobeOk = select(pickR, st > FloatP(0.f),
-                                    (st < FloatP(0.f)) && !tir);
+    // Legacy side test against the geometric normal with a grazing
+    // epsilon where st > 0 rejects BTDFs, st < 0 rejects BRDFs,
+    // st == 0 rejects everything. TIR only kills the transmission
+    // lobe.
+    const FloatP st = sideTest(wo, wi, dg);
+    const MaskP lobeOk
+        = select(pickR, st > FloatP(0.f), (st < FloatP(0.f)) && !tir);
 
-        const MaskP ok = active && selOk && lobeOk && (w > FloatP(0.f));
-        // Legacy applies the ng Jacobian only when reverse=false
-        // (Importance); the eye path (Radiance) skips it.
-        f = select(ok, f * modeJacobian(mode, st), SWCSpectrumP(0.f));
-        // Relative mode applies to the reflection lane only; transmission can
-        // legitimately exceed 1 by the eta^2 radiance Jacobian.
-        f = applyEnergyCap(f, m_energyCap, st > FloatP(0.f));
-        pdf = select(ok, pdf, FloatP(0.f));
+    const MaskP ok = active && selOk && lobeOk && (w > FloatP(0.f));
+    // Legacy applies the ng Jacobian only when reverse=false
+    // (Importance); the eye path (Radiance) skips it.
+    f = select(ok, f * modeJacobian(mode, st), SWCSpectrumP(0.f));
+    // Relative mode applies to the reflection lane only; transmission can
+    // legitimately exceed 1 by the eta^2 radiance Jacobian.
+    f = applyEnergyCap(f, m_energyCap, st > FloatP(0.f));
+    pdf = select(ok, pdf, FloatP(0.f));
 
-        enoki::masked(sample->wi, active) = wi;
-        enoki::masked(sample->f, active) = f;
-        enoki::masked(sample->pdf, active) = pdf;
-        enoki::masked(sample->eta, active) =
-            select(entering, FloatP(1.f) / ior, ior);
-        enoki::masked(sample->sampledType, active) =
-            select(pickR, UInt32P(uint32_t(BSDFType::SpecularReflection)),
-                   UInt32P(uint32_t(BSDFType::SpecularTransmission)));
-        enoki::masked(sample->specular, active) = MaskP(true);
-    }
+    enoki::masked(sample->wi, active) = wi;
+    enoki::masked(sample->f, active) = f;
+    enoki::masked(sample->pdf, active) = pdf;
+    enoki::masked(sample->eta, active)
+        = select(entering, FloatP(1.f) / ior, ior);
+    enoki::masked(sample->sampledType, active)
+        = select(pickR, UInt32P(uint32_t(BSDFType::SpecularReflection)),
+                 UInt32P(uint32_t(BSDFType::SpecularTransmission)));
+    enoki::masked(sample->specular, active) = MaskP(true);
+}
 
-    void GlassMaterial::Eval(const SpectrumWavelengthsP &sw,
-                             const Vector3fP &wi, const Vector3fP &wo,
-                             const DifferentialGeometryP &dg, TransportMode mode,
-                             BSDFEvalP *out,
-                             uint32_t typeMask, MaskP active) const
-    {
-        if (none(active))
-            return;
-        // Glass lobes are specular/delta; nothing diffuse to restrict.
-        (void)typeMask;
+void
+GlassMaterial::Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
+                    const Vector3fP &wo, const DifferentialGeometryP &dg,
+                    TransportMode mode, BSDFEvalP *out, uint32_t typeMask,
+                    MaskP active) const
+{
+    if (none(active))
+        return;
+    // Glass lobes are specular/delta; nothing diffuse to restrict.
+    (void)typeMask;
 
-        // lux NEE evaluates MultiBSDF::F(reverse=true) so non-architectural
-        // specular lobe F()s are empty and contribute zero NEE. Radiance
-        // (reverse=true) applies no ng Jacobian; Importance (reverse=false)
-        // multiplies by |sideTest|.
-        FloatP f(0.f);
-        if (m_architectural)
+    // lux NEE evaluates MultiBSDF::F(reverse=true) so non-architectural
+    // specular lobe F()s are empty and contribute zero NEE. Radiance
+    // (reverse=true) applies no ng Jacobian; Importance (reverse=false)
+    // multiplies by |sideTest|.
+    FloatP f(0.f);
+    if (m_architectural)
         {
             // SimpleSpecularTransmission::F is straight through only,
             // side test transmission lobe requires wi on the opposite
@@ -224,58 +223,56 @@ namespace lux2
             const FloatP cosi = dot(wo, dg.n);
             const MaskP entering = cosi > FloatP(0.f);
             const FloatP sini2 = max(FloatP(1.f) - cosi * cosi, FloatP(0.f));
-            const FloatP ior = cauchyIor(m_index->Evaluate(dg, sw, active),
-                                         m_cauchyb->Evaluate(dg, sw, active),
-                                         sw.w);
+            const FloatP ior
+                = cauchyIor(m_index->Evaluate(dg, sw, active),
+                            m_cauchyb->Evaluate(dg, sw, active), sw.w);
             const FloatP eta = FloatP(1.f) / ior;
             const MaskP tir = (eta * eta * sini2) >= FloatP(1.f);
 
             const FloatP F = FresnelAt(sw, dg, cosi, active);
             const FloatP Fe = select(entering, F, FloatP(0.f));
             const FloatP one(1.f);
-            const SWCSpectrumP T =
-                min(m_Kt->Evaluate(dg, sw, active), FloatP(1.f));
+            const SWCSpectrumP T
+                = min(m_Kt->Evaluate(dg, sw, active), FloatP(1.f));
 
             const FloatP st = sideTest(wo, wi, dg);
             // Legacy SimpleSpecularTransmission::F straight test uses
             // MachineEpsilon::E(1.f).
-            const MaskP straight =
-                dot(wo, wi) <= (FloatP(-1.f) + EPS_ONE);
+            const MaskP straight = dot(wo, wi) <= (FloatP(-1.f) + EPS_ONE);
             const MaskP ok = active && straight && !tir && (st < FloatP(0.f));
-            f = select(ok,
-                       T * (one - Fe * fmadd(one - Fe, one - Fe, one)),
+            f = select(ok, T * (one - Fe * fmadd(one - Fe, one - Fe, one)),
                        SWCSpectrumP(0.f));
             // Legacy SingleBSDF::F applies |sideTest| only when reverse=false.
             f = f * modeJacobian(mode, st);
         }
-        // Relative mode is SampleF-only; Eval keeps absolute-only.
-        f = applyEnergyCap(f, m_energyCap, MaskP(true), false);
+    // Relative mode is SampleF-only; Eval keeps absolute-only.
+    f = applyEnergyCap(f, m_energyCap, MaskP(true), false);
 
-        enoki::masked(out->f, active) = f;
-        enoki::masked(out->pdf, active) = FloatP(0.f);
-        enoki::masked(out->pdfRev, active) = FloatP(0.f);
-    }
+    enoki::masked(out->f, active) = f;
+    enoki::masked(out->pdf, active) = FloatP(0.f);
+    enoki::masked(out->pdfRev, active) = FloatP(0.f);
+}
 
-    std::shared_ptr<Material> GlassMaterial::CreateMaterial(
-        const PluginContext &ctx)
-    {
-        auto Kr = getColorTex(ctx, "Kr", RGBColor(1.f));
-        auto Kt = getColorTex(ctx, "Kt", RGBColor(1.f));
-        auto index = getFloatTex(ctx, "index", 1.5f);
-        auto cauchyb = getFloatTex(ctx, "cauchyb", 0.f);
-        auto film = getFloatTex(ctx, "film", 0.f);
-        auto filmindex = getFloatTex(ctx, "filmindex", 1.5f);
-        const bool archi = ctx.Params().FindOneBool("architectural", false);
-        auto bumpMap = getBumpTex(ctx);
-        // Biased per bounce throughput cap (0 = off). Optional firefly guard.
-        const float energyCap = ctx.Params().FindOneFloat("energycap", 0.f);
+std::shared_ptr<Material>
+GlassMaterial::CreateMaterial(const PluginContext &ctx)
+{
+    auto Kr = getColorTex(ctx, "Kr", RGBColor(1.f));
+    auto Kt = getColorTex(ctx, "Kt", RGBColor(1.f));
+    auto index = getFloatTex(ctx, "index", 1.5f);
+    auto cauchyb = getFloatTex(ctx, "cauchyb", 0.f);
+    auto film = getFloatTex(ctx, "film", 0.f);
+    auto filmindex = getFloatTex(ctx, "filmindex", 1.5f);
+    const bool archi = ctx.Params().FindOneBool("architectural", false);
+    auto bumpMap = getBumpTex(ctx);
+    // Biased per bounce throughput cap (0 = off). Optional firefly guard.
+    const float energyCap = ctx.Params().FindOneFloat("energycap", 0.f);
 
-        return std::make_shared<GlassMaterial>(
-            std::move(Kr), std::move(Kt), std::move(index),
-            std::move(cauchyb), std::move(film), std::move(filmindex), archi,
-            std::move(bumpMap), energyCap);
-    }
+    return std::make_shared<GlassMaterial>(
+        std::move(Kr), std::move(Kt), std::move(index), std::move(cauchyb),
+        std::move(film), std::move(filmindex), archi, std::move(bumpMap),
+        energyCap);
+}
 
-    LUX2_REGISTER_MATERIAL(GlassMaterial, "glass");
+LUX2_REGISTER_MATERIAL(GlassMaterial, "glass");
 
 } // namespace lux2

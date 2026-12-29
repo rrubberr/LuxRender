@@ -30,35 +30,41 @@
 namespace lux2
 {
 
-    class PluginContext;
+class PluginContext;
 
-    // A blackbody Planck emitter at a fixed temperature.
-    class BlackBodyTexture : public ColorTexture
+// A blackbody Planck emitter at a fixed temperature.
+class BlackBodyTexture : public ColorTexture
+{
+  public:
+    explicit BlackBodyTexture(float tempK);
+
+    SWCSpectrumP
+    Evaluate(const DifferentialGeometryP &, const SpectrumWavelengthsP &sw,
+             MaskP = MaskP(true)) const override
     {
-    public:
-        explicit BlackBodyTexture(float tempK);
+        return m_spd.SampleP(sw.w);
+    }
 
-        SWCSpectrumP Evaluate(const DifferentialGeometryP &,
-                              const SpectrumWavelengthsP &sw,
-                              MaskP = MaskP(true)) const override
-        {
-            return m_spd.SampleP(sw.w);
-        }
+    bool
+    IsConstant() const override
+    {
+        return true;
+    }
 
-        bool IsConstant() const override { return true; }
+    // Legacy Y() == BlackbodySPD::Y().
+    std::optional<float>
+    IntegratedLuminance() const override
+    {
+        return m_lum;
+    }
 
-        // Legacy Y() == BlackbodySPD::Y().
-        std::optional<float> IntegratedLuminance() const override
-        {
-            return m_lum;
-        }
+    static std::shared_ptr<ColorTexture>
+    CreateColorTexture(const PluginContext &ctx);
 
-        static std::shared_ptr<ColorTexture> CreateColorTexture(const PluginContext &ctx);
-
-    private:
-        RegularSPDTable m_spd;
-        float m_lum;
-    };
+  private:
+    RegularSPDTable m_spd;
+    float m_lum;
+};
 
 } // namespace lux2
 

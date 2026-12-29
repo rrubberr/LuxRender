@@ -30,60 +30,62 @@
 namespace lux2
 {
 
-    bool NumaAvailable()
-    {
-        return numa_available() >= 0;
-    }
+bool
+NumaAvailable()
+{
+    return numa_available() >= 0;
+}
 
-    int NumaNodeCount()
-    {
-        if (numa_available() < 0)
-            return 0;
-        return numa_max_node() + 1;
-    }
+int
+NumaNodeCount()
+{
+    if (numa_available() < 0)
+        return 0;
+    return numa_max_node() + 1;
+}
 
-    void BindToNode(int node)
-    {
-        if (numa_available() < 0)
-            throw std::runtime_error("NUMA is not available");
+void
+BindToNode(int node)
+{
+    if (numa_available() < 0)
+        throw std::runtime_error("NUMA is not available");
 
-        cpu_set_t allowed, target;
-        CPU_ZERO(&allowed);
-        CPU_ZERO(&target);
-        if (sched_getaffinity(0, sizeof(allowed), &allowed) != 0)
-            throw std::runtime_error("sched_getaffinity failed");
+    cpu_set_t allowed, target;
+    CPU_ZERO(&allowed);
+    CPU_ZERO(&target);
+    if (sched_getaffinity(0, sizeof(allowed), &allowed) != 0)
+        throw std::runtime_error("sched_getaffinity failed");
 
-        // Intersect the node's CPUs with the inherited mask so that an
-        // external taskset/cgroup restriction is respected.
-        bitmask *cpus = numa_allocate_cpumask();
-        if (numa_node_to_cpus(node, cpus) != 0)
+    // Intersect the node's CPUs with the inherited mask so that an
+    // external taskset/cgroup restriction is respected.
+    bitmask *cpus = numa_allocate_cpumask();
+    if (numa_node_to_cpus(node, cpus) != 0)
         {
             numa_free_cpumask(cpus);
-            throw std::runtime_error("numa_node_to_cpus failed for node " +
-                                     std::to_string(node));
+            throw std::runtime_error("numa_node_to_cpus failed for node "
+                                     + std::to_string(node));
         }
-        for (int c = 0; c < CPU_SETSIZE; ++c)
-            if (CPU_ISSET(c, &allowed) && numa_bitmask_isbitset(cpus, c))
-                CPU_SET(c, &target);
-        numa_free_cpumask(cpus);
+    for (int c = 0; c < CPU_SETSIZE; ++c)
+        if (CPU_ISSET(c, &allowed) && numa_bitmask_isbitset(cpus, c))
+            CPU_SET(c, &target);
+    numa_free_cpumask(cpus);
 
-        if (CPU_COUNT(&target) == 0)
-            throw std::runtime_error("no allowed CPUs on node " +
-                                     std::to_string(node));
-        if (sched_setaffinity(0, sizeof(target), &target) != 0)
-            throw std::runtime_error("sched_setaffinity failed");
+    if (CPU_COUNT(&target) == 0)
+        throw std::runtime_error("no allowed CPUs on node "
+                                 + std::to_string(node));
+    if (sched_setaffinity(0, sizeof(target), &target) != 0)
+        throw std::runtime_error("sched_setaffinity failed");
 
-        // Allocations that cannot be satisfied locally fail.
-        bitmask *mem = numa_allocate_nodemask();
-        numa_bitmask_setbit(mem, node);
-        numa_set_bind_policy(1);
-        numa_set_membind(mem);
-        numa_free_nodemask(mem);
+    // Allocations that cannot be satisfied locally fail.
+    bitmask *mem = numa_allocate_nodemask();
+    numa_bitmask_setbit(mem, node);
+    numa_set_bind_policy(1);
+    numa_set_membind(mem);
+    numa_free_nodemask(mem);
 
-        LOG(LUX_INFO, LUX_NOERROR)
-            << "lux2: bound to NUMA node " << node << " ("
-            << CPU_COUNT(&target) << " cpus)";
-    }
+    LOG(LUX_INFO, LUX_NOERROR) << "lux2: bound to NUMA node " << node << " ("
+                               << CPU_COUNT(&target) << " cpus)";
+}
 
 } // namespace lux2
 
@@ -92,15 +94,24 @@ namespace lux2
 namespace lux2
 {
 
-    bool NumaAvailable() { return false; }
-    int NumaNodeCount() { return 0; }
+bool
+NumaAvailable()
+{
+    return false;
+}
+int
+NumaNodeCount()
+{
+    return 0;
+}
 
-    void BindToNode(int node)
-    {
-        throw std::runtime_error(
-            "lux2 built without NUMA support; cannot bind to node " +
-            std::to_string(node));
-    }
+void
+BindToNode(int node)
+{
+    throw std::runtime_error(
+        "lux2 built without NUMA support; cannot bind to node "
+        + std::to_string(node));
+}
 
 } // namespace lux2
 

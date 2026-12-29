@@ -25,25 +25,28 @@
 using namespace lux2;
 using namespace lux2::flmio;
 
-namespace {
+namespace
+{
 
 int g_failures = 0;
 
-void Check(bool cond, const char *what)
+void
+Check(bool cond, const char *what)
 {
     if (!cond)
-    {
-        std::cerr << "  FAIL: " << what << std::endl;
-        ++g_failures;
-    }
+        {
+            std::cerr << "  FAIL: " << what << std::endl;
+            ++g_failures;
+        }
     else
-    {
-        std::cout << "  ok:   " << what << std::endl;
-    }
+        {
+            std::cout << "  ok:   " << what << std::endl;
+        }
 }
 
 // The scalar helpers write raw little-endian bytes on the LE host.
-void TestScalarIO()
+void
+TestScalarIO()
 {
     std::cout << "[scalar IO]" << std::endl;
     std::ostringstream os(std::ios::binary | std::ios::out);
@@ -59,7 +62,8 @@ void TestScalarIO()
 }
 
 // A large, compressible payload must survive the gzip framing intact.
-void TestGzipRoundTrip()
+void
+TestGzipRoundTrip()
 {
     std::cout << "[gzip round-trip]" << std::endl;
     std::ostringstream os(std::ios::binary | std::ios::out);
@@ -68,18 +72,18 @@ void TestGzipRoundTrip()
         Check(gw.ok(), "writer initialized");
         // A run of repeated floats compresses well; also mix in a pattern.
         for (int i = 0; i < 100000; ++i)
-        {
-            const float f = static_cast<float>(i % 7);
-            gw.write(&f, sizeof f);
-        }
+            {
+                const float f = static_cast<float>(i % 7);
+                gw.write(&f, sizeof f);
+            }
     } // dtor finalizes the gzip stream
 
     const std::string compressed = os.str();
     Check(compressed.size() < 400000, "gzip actually compresses");
     // gzip magic: 0x1f 0x8b.
-    Check(compressed.size() >= 2 &&
-              static_cast<unsigned char>(compressed[0]) == 0x1f &&
-              static_cast<unsigned char>(compressed[1]) == 0x8b,
+    Check(compressed.size() >= 2
+              && static_cast<unsigned char>(compressed[0]) == 0x1f
+              && static_cast<unsigned char>(compressed[1]) == 0x8b,
           "output is a gzip container");
 
     std::istringstream is(compressed, std::ios::binary | std::ios::in);
@@ -87,21 +91,21 @@ void TestGzipRoundTrip()
     Check(gr.ok(), "reader initialized");
     bool allMatch = true;
     for (int i = 0; i < 100000; ++i)
-    {
-        float f = -1.f;
-        if (!gr.read(&f, sizeof f) ||
-            f != static_cast<float>(i % 7))
         {
-            allMatch = false;
-            break;
+            float f = -1.f;
+            if (!gr.read(&f, sizeof f) || f != static_cast<float>(i % 7))
+                {
+                    allMatch = false;
+                    break;
+                }
         }
-    }
     Check(allMatch, "decompressed payload matches");
     Check(gr.ok(), "reader stays ok after full read");
 }
 
 // Header + parameters (float, double, string) must round-trip exactly.
-void TestHeaderRoundTrip()
+void
+TestHeaderRoundTrip()
 {
     std::cout << "[header round-trip]" << std::endl;
     Header h;
@@ -109,11 +113,11 @@ void TestHeaderRoundTrip()
     h.yRes = 480;
     h.numGroups = 2;
     h.numConfigs = 1;
-    h.bufferTypes = {kBufPerPixel};
-    h.params.push_back({kParamFloat, 12, 0, 3.5f, ""});
-    h.params.push_back({kParamDouble, 13, 0, 3.14159265358979, ""});
-    h.params.push_back({kParamString, 14, 1, 0.0, "camera_response.dat"});
-    h.params.push_back({kParamString, 15, 0, 0.0, ""}); // empty string
+    h.bufferTypes = { kBufPerPixel };
+    h.params.push_back({ kParamFloat, 12, 0, 3.5f, "" });
+    h.params.push_back({ kParamDouble, 13, 0, 3.14159265358979, "" });
+    h.params.push_back({ kParamString, 14, 1, 0.0, "camera_response.dat" });
+    h.params.push_back({ kParamString, 15, 0, 0.0, "" }); // empty string
 
     std::ostringstream os(std::ios::binary | std::ios::out);
     {
@@ -131,22 +135,23 @@ void TestHeaderRoundTrip()
           "buffer type preserved");
     Check(r.params.size() == 4, "param count preserved");
     if (r.params.size() == 4)
-    {
-        Check(std::fabs(r.params[0].fval - 3.5f) < 1e-6f &&
-                  r.params[0].id == 12,
-              "float param round-trips");
-        Check(std::fabs(r.params[1].fval - 3.14159265358979) < 1e-12 &&
-                  r.params[1].type == kParamDouble,
-              "double param round-trips");
-        Check(r.params[2].sval == "camera_response.dat" &&
-                  r.params[2].index == 1,
-              "string param round-trips");
-        Check(r.params[3].sval.empty(), "empty string round-trips");
-    }
+        {
+            Check(std::fabs(r.params[0].fval - 3.5f) < 1e-6f
+                      && r.params[0].id == 12,
+                  "float param round-trips");
+            Check(std::fabs(r.params[1].fval - 3.14159265358979) < 1e-12
+                      && r.params[1].type == kParamDouble,
+                  "double param round-trips");
+            Check(r.params[2].sval == "camera_response.dat"
+                      && r.params[2].index == 1,
+                  "string param round-trips");
+            Check(r.params[3].sval.empty(), "empty string round-trips");
+        }
 }
 
 // A stream that does not start with the FLM magic must be rejected.
-void TestBadMagic()
+void
+TestBadMagic()
 {
     std::cout << "[bad magic rejection]" << std::endl;
     // Build a valid gzip stream whose first int is wrong.
@@ -164,7 +169,8 @@ void TestBadMagic()
 
 } // namespace
 
-int main()
+int
+main()
 {
     TestScalarIO();
     TestGzipRoundTrip();
@@ -172,10 +178,10 @@ int main()
     TestBadMagic();
 
     if (g_failures == 0)
-    {
-        std::cout << "ALL FLM IO CHECKS PASSED" << std::endl;
-        return 0;
-    }
+        {
+            std::cout << "ALL FLM IO CHECKS PASSED" << std::endl;
+            return 0;
+        }
     std::cerr << g_failures << " FLM IO CHECK(S) FAILED" << std::endl;
     return 1;
 }

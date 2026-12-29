@@ -29,25 +29,25 @@
 namespace lux2
 {
 
-    BlackBodyTexture::BlackBodyTexture(float tempK)
-    {
-        // Fill the Planck curve, normalize to peak, clamp (legacy
-        // BlackbodySPD::init).
-        float samples[BLACKBODY_SAMPLES];
-        BuildBlackbodySPD(tempK, samples);
+BlackBodyTexture::BlackBodyTexture(float tempK)
+{
+    // Fill the Planck curve, normalize to peak, clamp (legacy
+    // BlackbodySPD::init).
+    float samples[BLACKBODY_SAMPLES];
+    BuildBlackbodySPD(tempK, samples);
 
-        m_spd = RegularSPDTable(WAVELENGTH_START, WAVELENGTH_END, samples,
-                                BLACKBODY_SAMPLES);
-        m_lum = m_spd.Luminance();
-    }
+    m_spd = RegularSPDTable(WAVELENGTH_START, WAVELENGTH_END, samples,
+                            BLACKBODY_SAMPLES);
+    m_lum = m_spd.Luminance();
+}
 
-    std::shared_ptr<ColorTexture> BlackBodyTexture::CreateColorTexture(
-        const PluginContext &ctx)
-    {
-        return std::make_shared<BlackBodyTexture>(
-            ctx.Params().FindOneFloat("temperature", 6500.f));
-    }
+std::shared_ptr<ColorTexture>
+BlackBodyTexture::CreateColorTexture(const PluginContext &ctx)
+{
+    return std::make_shared<BlackBodyTexture>(
+        ctx.Params().FindOneFloat("temperature", 6500.f));
+}
 
-    LUX2_REGISTER_COLOR_TEXTURE(BlackBodyTexture, "blackbody");
+LUX2_REGISTER_COLOR_TEXTURE(BlackBodyTexture, "blackbody");
 
 } // namespace lux2

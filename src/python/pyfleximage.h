@@ -26,7 +26,7 @@
 
 namespace pylux
 {
-    void export_FlexImageFilm(pybind11::module_ &m);
+void export_FlexImageFilm(pybind11::module_ &m);
 } // namespace pylux
 
 #endif // LUX2_PYTHON_PYFLEXIMAGE_H

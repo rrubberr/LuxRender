@@ -29,42 +29,43 @@
 
 namespace lux2
 {
-    class PluginContext;
+class PluginContext;
 
-    // Exponential decay along a mapped 3D direction
-    // clamp(exp(-decay * (P - origin) . updir), 0, 1).
-    class ExponentialTexture : public FloatTexture
+// Exponential decay along a mapped 3D direction
+// clamp(exp(-decay * (P - origin) . updir), 0, 1).
+class ExponentialTexture : public FloatTexture
+{
+  public:
+    ExponentialTexture(const Point3f &origin, const Vector3f &upDir,
+                       float decay, const TextureMapping3D &map)
+        : m_origin(origin), m_upDir(upDir), m_decay(decay), m_map(map)
     {
-    public:
-        ExponentialTexture(const Point3f &origin, const Vector3f &upDir,
-                           float decay, const TextureMapping3D &map)
-            : m_origin(origin), m_upDir(upDir), m_decay(decay), m_map(map)
-        {
-        }
+    }
 
-        FloatP Evaluate(const DifferentialGeometryP &dg,
-                        const SpectrumWavelengthsP &sw,
-                        MaskP active = MaskP(true)) const override;
+    FloatP Evaluate(const DifferentialGeometryP &dg,
+                    const SpectrumWavelengthsP &sw,
+                    MaskP active = MaskP(true)) const override;
 
-        // Legacy generic finite difference derivative.
-        void GetDuv(const DifferentialGeometryP &dg, FloatP *du,
-                    FloatP *dv) const override;
+    // Legacy generic finite difference derivative.
+    void GetDuv(const DifferentialGeometryP &dg, FloatP *du,
+                FloatP *dv) const override;
 
-        // Legacy Y() == .5f.
-        std::optional<float> IntegratedLuminance() const override
-        {
-            return .5f;
-        }
+    // Legacy Y() == .5f.
+    std::optional<float>
+    IntegratedLuminance() const override
+    {
+        return .5f;
+    }
 
-        static std::shared_ptr<FloatTexture> CreateFloatTexture(
-            const PluginContext &ctx);
+    static std::shared_ptr<FloatTexture>
+    CreateFloatTexture(const PluginContext &ctx);
 
-    private:
-        Point3f m_origin;
-        Vector3f m_upDir;
-        float m_decay;
-        TextureMapping3D m_map;
-    };
+  private:
+    Point3f m_origin;
+    Vector3f m_upDir;
+    float m_decay;
+    TextureMapping3D m_map;
+};
 
 } // namespace lux2
 

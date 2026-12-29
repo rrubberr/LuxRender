@@ -33,72 +33,76 @@
 namespace lux2
 {
 
-    class PluginContext;
+class PluginContext;
 
-    // Mirror is a single specular reflection delta lobe.
+// Mirror is a single specular reflection delta lobe.
 
-    class MirrorMaterial : public Material, public BSDF
+class MirrorMaterial : public Material, public BSDF
+{
+  public:
+    MirrorMaterial(std::shared_ptr<ColorTexture> Kr,
+                   std::shared_ptr<FloatTexture> film,
+                   std::shared_ptr<FloatTexture> filmindex,
+                   std::shared_ptr<FloatTexture> bumpMap = nullptr,
+                   float energyCap = 0.f)
+        : m_Kr(std::move(Kr)), m_film(std::move(film)),
+          m_filmindex(std::move(filmindex)), m_bumpMap(std::move(bumpMap)),
+          m_energyCap(energyCap)
     {
-    public:
-        MirrorMaterial(std::shared_ptr<ColorTexture> Kr,
-                       std::shared_ptr<FloatTexture> film,
-                       std::shared_ptr<FloatTexture> filmindex,
-                       std::shared_ptr<FloatTexture> bumpMap = nullptr, float energyCap = 0.f)
-            : m_Kr(std::move(Kr)), m_film(std::move(film)),
-              m_filmindex(std::move(filmindex)), m_bumpMap(std::move(bumpMap)),
-              m_energyCap(energyCap)
-        {
-        }
+    }
 
-        uint32_t flags() const override
-        {
-            return uint32_t(BSDFType::SpecularReflection) |
-                   uint32_t(BSDFType::FrontSide) |
-                   uint32_t(BSDFType::BackSide);
-        }
+    uint32_t
+    flags() const override
+    {
+        return uint32_t(BSDFType::SpecularReflection)
+               | uint32_t(BSDFType::FrontSide) | uint32_t(BSDFType::BackSide);
+    }
 
-        const BSDF *GetBSDF(const DifferentialGeometryP &) const override
-        {
-            return this;
-        }
+    const BSDF *
+    GetBSDF(const DifferentialGeometryP &) const override
+    {
+        return this;
+    }
 
-        void SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
-                     const DifferentialGeometryP &dg, const FloatP &u0,
-                     const FloatP &u1, const FloatP &u2, BSDFSampleP *sample,
-                     TransportMode mode, uint32_t typeMask,
-                     MaskP active) const override;
+    void SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
+                 const DifferentialGeometryP &dg, const FloatP &u0,
+                 const FloatP &u1, const FloatP &u2, BSDFSampleP *sample,
+                 TransportMode mode, uint32_t typeMask,
+                 MaskP active) const override;
 
-        // The single lobe is a delta so there is no finite solid angle density.
-        FloatP Pdf(const SpectrumWavelengthsP &, const Vector3fP &, const Vector3fP &,
-                   const DifferentialGeometryP &, uint32_t, TransportMode,
-                   MaskP) const override
-        {
-            return FloatP(0.f);
-        }
+    // The single lobe is a delta so there is no finite solid angle density.
+    FloatP
+    Pdf(const SpectrumWavelengthsP &, const Vector3fP &, const Vector3fP &,
+        const DifferentialGeometryP &, uint32_t, TransportMode,
+        MaskP) const override
+    {
+        return FloatP(0.f);
+    }
 
-        // Legacy SpecularReflection::F() is empty: mirror NEE is exactly zero.
-        void Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
-                  const Vector3fP &wo, const DifferentialGeometryP &dg,
-                  TransportMode mode, BSDFEvalP *out,
-                  uint32_t typeMask, MaskP active) const override;
+    // Legacy SpecularReflection::F() is empty: mirror NEE is exactly zero.
+    void Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
+              const Vector3fP &wo, const DifferentialGeometryP &dg,
+              TransportMode mode, BSDFEvalP *out, uint32_t typeMask,
+              MaskP active) const override;
 
-        void ApplyBump(DifferentialGeometryP *dg, MaskP active) const override
-        {
-            applyBump(m_bumpMap.get(), dg, active);
-        }
+    void
+    ApplyBump(DifferentialGeometryP *dg, MaskP active) const override
+    {
+        applyBump(m_bumpMap.get(), dg, active);
+    }
 
-        static std::shared_ptr<Material> CreateMaterial(const PluginContext &ctx);
+    static std::shared_ptr<Material> CreateMaterial(const PluginContext &ctx);
 
-    private:
-        std::shared_ptr<ColorTexture> m_Kr;
-        // Thin film thickness in nanometers and its index of refraction.
-        std::shared_ptr<FloatTexture> m_film;
-        std::shared_ptr<FloatTexture> m_filmindex;
-        // Optional bump/normal map (null = off).
-        std::shared_ptr<FloatTexture> m_bumpMap;
-        // Biased cap on throughput f (0 = off).
-        float m_energyCap;
-    };
+  private:
+    std::shared_ptr<ColorTexture> m_Kr;
+    // Thin film thickness in nanometers and its index of refraction.
+    std::shared_ptr<FloatTexture> m_film;
+    std::shared_ptr<FloatTexture> m_filmindex;
+    // Optional bump/normal map (null = off).
+    std::shared_ptr<FloatTexture> m_bumpMap;
+    // Biased cap on throughput f (0 = off).
+    float m_energyCap;
+};
 
 } // namespace lux2
 

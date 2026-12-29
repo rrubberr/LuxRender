@@ -29,20 +29,20 @@
 
 namespace lux2
 {
-    // Nesting cap for mix -> child -> (mix ->) ... resolution.
-    constexpr int MAX_MIX_DEPTH = 8;
+// Nesting cap for mix -> child -> (mix ->) ... resolution.
+constexpr int MAX_MIX_DEPTH = 8;
 
-    // Salt for the child pick.
-    constexpr uint64_t MIXPICK_SALT_BASE = 0x4D49585049434Bull;
+// Salt for the child pick.
+constexpr uint64_t MIXPICK_SALT_BASE = 0x4D49585049434Bull;
 
-    // Walk matID through resolving materials until a nonresolvable one.
-    inline UInt32P ResolveMatID(const BsdfPtrTable &table, UInt32P matID,
-                                const DifferentialGeometryP &dg,
-                                const SpectrumWavelengthsP &sw, RNGP &rng,
-                                MaskP active)
-    {
-        MaskP pending = active;
-        for (int lvl = 0; lvl < MAX_MIX_DEPTH && any(pending); ++lvl)
+// Walk matID through resolving materials until a nonresolvable one.
+inline UInt32P
+ResolveMatID(const BsdfPtrTable &table, UInt32P matID,
+             const DifferentialGeometryP &dg, const SpectrumWavelengthsP &sw,
+             RNGP &rng, MaskP active)
+{
+    MaskP pending = active;
+    for (int lvl = 0; lvl < MAX_MIX_DEPTH && any(pending); ++lvl)
         {
             const BSDFPtr b = table.Gather(matID, pending);
             pending = pending && b->MayResolve(pending);
@@ -51,8 +51,8 @@ namespace lux2
             const FloatP u = rng.NextFloat(pending);
             matID = select(pending, b->PickChildID(dg, sw, u, pending), matID);
         }
-        return matID;
-    }
+    return matID;
+}
 
 } // namespace lux2
 

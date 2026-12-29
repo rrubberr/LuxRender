@@ -28,22 +28,22 @@
 namespace lux2
 {
 
-    EqualEnergyTexture::EqualEnergyTexture(float energy)
-        : m_energy(energy), m_value(FloatP(energy))
-    {
-        // Legacy Y() == EqualSPD(e).Y() is a flat 2 sample table over [380,720].
-        const float flat[2] = {energy, energy};
-        RegularSPDTable spd(WAVELENGTH_START, WAVELENGTH_END, flat, 2);
-        m_lum = spd.Luminance();
-    }
+EqualEnergyTexture::EqualEnergyTexture(float energy)
+    : m_energy(energy), m_value(FloatP(energy))
+{
+    // Legacy Y() == EqualSPD(e).Y() is a flat 2 sample table over [380,720].
+    const float flat[2] = { energy, energy };
+    RegularSPDTable spd(WAVELENGTH_START, WAVELENGTH_END, flat, 2);
+    m_lum = spd.Luminance();
+}
 
-    std::shared_ptr<ColorTexture> EqualEnergyTexture::CreateColorTexture(
-        const PluginContext &ctx)
-    {
-        return std::make_shared<EqualEnergyTexture>(
-            ctx.Params().FindOneFloat("energy", 1.f));
-    }
+std::shared_ptr<ColorTexture>
+EqualEnergyTexture::CreateColorTexture(const PluginContext &ctx)
+{
+    return std::make_shared<EqualEnergyTexture>(
+        ctx.Params().FindOneFloat("energy", 1.f));
+}
 
-    LUX2_REGISTER_COLOR_TEXTURE(EqualEnergyTexture, "equalenergy");
+LUX2_REGISTER_COLOR_TEXTURE(EqualEnergyTexture, "equalenergy");
 
 } // namespace lux2

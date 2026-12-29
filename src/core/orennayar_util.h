@@ -28,47 +28,47 @@
 namespace lux2
 {
 
-    // Lambertian/Oren-Nayar diffuse.
-    struct OrenNayarCoeffs
-    {
-        FloatP A, B;
-    };
+// Lambertian/Oren-Nayar diffuse.
+struct OrenNayarCoeffs
+{
+    FloatP A, B;
+};
 
-    // Sigma in degrees clamped to [0,90].
-    inline OrenNayarCoeffs orenNayarCoeffs(const FloatP &sigmaDeg)
-    {
-        const FloatP sig = clamp(sigmaDeg, FloatP(0.f), FloatP(90.f));
-        const FloatP s = sig * (PI / FloatP(180.f));
-        const FloatP sigma2 = s * s;
-        return {FloatP(1.f) - sigma2 / (FloatP(2.f) * (sigma2 + FloatP(0.33f))),
-                FloatP(0.45f) * sigma2 / (sigma2 + FloatP(0.09f))};
-    }
+// Sigma in degrees clamped to [0,90].
+inline OrenNayarCoeffs
+orenNayarCoeffs(const FloatP &sigmaDeg)
+{
+    const FloatP sig = clamp(sigmaDeg, FloatP(0.f), FloatP(90.f));
+    const FloatP s = sig * (PI / FloatP(180.f));
+    const FloatP sigma2 = s * s;
+    return { FloatP(1.f) - sigma2 / (FloatP(2.f) * (sigma2 + FloatP(0.33f))),
+             FloatP(0.45f) * sigma2 / (sigma2 + FloatP(0.09f)) };
+}
 
-    // The Oren-Nayar A + B * maxcos * sinA * sinB / max(|cosA|, |cosB|).
-    inline FloatP orenNayarTerm(const OrenNayarCoeffs &c, const Vector3fP &a,
-                                const Vector3fP &b, const Normal3fP &n)
-    {
-        const FloatP cosA = dot(a, n);
-        const FloatP cosB = dot(b, n);
-        const FloatP sinA = safe_sqrt(FloatP(1.f) - cosA * cosA);
-        const FloatP sinB = safe_sqrt(FloatP(1.f) - cosB * cosB);
+// The Oren-Nayar A + B * maxcos * sinA * sinB / max(|cosA|, |cosB|).
+inline FloatP
+orenNayarTerm(const OrenNayarCoeffs &c, const Vector3fP &a, const Vector3fP &b,
+              const Normal3fP &n)
+{
+    const FloatP cosA = dot(a, n);
+    const FloatP cosB = dot(b, n);
+    const FloatP sinA = safe_sqrt(FloatP(1.f) - cosA * cosA);
+    const FloatP sinB = safe_sqrt(FloatP(1.f) - cosB * cosB);
 
-        const Vector3fP nn(n.x(), n.y(), n.z());
-        const Vector3fP aT = a - nn * cosA;
-        const Vector3fP bT = b - nn * cosB;
-        const FloatP dcos =
-            dot(aT, bT) /
-            max(sqrt(max(dot(aT, aT), FloatP(0.f))) *
-                    sqrt(max(dot(bT, bT), FloatP(0.f))),
-                EPS_DENOM);
-        const MaskP phOk = (sinA > FloatP(1e-4f)) && (sinB > FloatP(1e-4f));
-        const FloatP maxcos = select(phOk, max(dcos, FloatP(0.f)),
-                                     FloatP(0.f));
+    const Vector3fP nn(n.x(), n.y(), n.z());
+    const Vector3fP aT = a - nn * cosA;
+    const Vector3fP bT = b - nn * cosB;
+    const FloatP dcos = dot(aT, bT)
+                        / max(sqrt(max(dot(aT, aT), FloatP(0.f)))
+                                  * sqrt(max(dot(bT, bT), FloatP(0.f))),
+                              EPS_DENOM);
+    const MaskP phOk = (sinA > FloatP(1e-4f)) && (sinB > FloatP(1e-4f));
+    const FloatP maxcos = select(phOk, max(dcos, FloatP(0.f)), FloatP(0.f));
 
-        return c.A +
-               c.B * maxcos * sinA * sinB /
-                   max(max(abs(cosA), abs(cosB)), EPS_DENOM);
-    }
+    return c.A
+           + c.B * maxcos * sinA * sinB
+                 / max(max(abs(cosA), abs(cosB)), EPS_DENOM);
+}
 
 } // namespace lux2
 

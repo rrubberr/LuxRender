@@ -31,34 +31,33 @@
 namespace lux2
 {
 
-    SWCSpectrumP UVTexture::Evaluate(const DifferentialGeometryP &dg,
-                                     const SpectrumWavelengthsP &sw,
-                                     MaskP) const
-    {
-        FloatP s, t;
-        m_map.Map(dg, &s, &t);
-        // r = fract(s), g = fract(t), b = 0.
-        const RGBColorP rgb(s - enoki::floor(s), t - enoki::floor(t),
-                            FloatP(0.f));
-        return RGBToSmitsSPD(rgb, sw, false);
-    }
+SWCSpectrumP
+UVTexture::Evaluate(const DifferentialGeometryP &dg,
+                    const SpectrumWavelengthsP &sw, MaskP) const
+{
+    FloatP s, t;
+    m_map.Map(dg, &s, &t);
+    // r = fract(s), g = fract(t), b = 0.
+    const RGBColorP rgb(s - enoki::floor(s), t - enoki::floor(t), FloatP(0.f));
+    return RGBToSmitsSPD(rgb, sw, false);
+}
 
-    void UVTexture::GetDuv(const DifferentialGeometryP &dg, FloatP *du,
-                           FloatP *dv) const
-    {
-        FloatP s, t, dsdu, dtdu, dsdv, dtdv;
-        m_map.MapDuv(dg, &s, &t, &dsdu, &dtdu, &dsdv, &dtdv);
-        *du = dsdu + dtdu;
-        *dv = dsdv + dtdv;
-    }
+void
+UVTexture::GetDuv(const DifferentialGeometryP &dg, FloatP *du, FloatP *dv) const
+{
+    FloatP s, t, dsdu, dtdu, dsdv, dtdv;
+    m_map.MapDuv(dg, &s, &t, &dsdu, &dtdu, &dsdv, &dtdv);
+    *du = dsdu + dtdu;
+    *dv = dsdv + dtdv;
+}
 
-    std::shared_ptr<ColorTexture> UVTexture::CreateColorTexture(
-        const PluginContext &ctx)
-    {
-        return std::make_shared<UVTexture>(
-            TextureMapping2D::FromParams(ctx.transform, ctx.Params()));
-    }
+std::shared_ptr<ColorTexture>
+UVTexture::CreateColorTexture(const PluginContext &ctx)
+{
+    return std::make_shared<UVTexture>(
+        TextureMapping2D::FromParams(ctx.transform, ctx.Params()));
+}
 
-    LUX2_REGISTER_COLOR_TEXTURE(UVTexture, "uv");
+LUX2_REGISTER_COLOR_TEXTURE(UVTexture, "uv");
 
 } // namespace lux2

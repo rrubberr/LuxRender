@@ -30,31 +30,30 @@
 namespace lux2
 {
 
-    // Number of lanes in a packet is the SIMD width of the target.
-    constexpr size_t PACKET_WIDTH = enoki::array_default_size;
+// Number of lanes in a packet is the SIMD width of the target.
+constexpr size_t PACKET_WIDTH = enoki::array_default_size;
 
-    // Scalar element types.
-    using Float = float;
-    using Int = std::int32_t;
-    using UInt = std::uint32_t;
+// Scalar element types.
+using Float = float;
+using Int = std::int32_t;
+using UInt = std::uint32_t;
 
-    // Packet types.
-    using FloatP = enoki::Packet<Float, PACKET_WIDTH>;
-    using Int32P = enoki::Packet<Int, PACKET_WIDTH>;
-    using UInt32P = enoki::Packet<UInt, PACKET_WIDTH>;
-    using MaskP = enoki::mask_t<FloatP>;
+// Packet types.
+using FloatP = enoki::Packet<Float, PACKET_WIDTH>;
+using Int32P = enoki::Packet<Int, PACKET_WIDTH>;
+using UInt32P = enoki::Packet<UInt, PACKET_WIDTH>;
+using MaskP = enoki::mask_t<FloatP>;
 
-    // 64-bit lanes are used for PCG32 RNG state.
-    using UInt64 = std::uint64_t;
-    using UInt64P = enoki::Packet<UInt64, PACKET_WIDTH>;
+// 64-bit lanes are used for PCG32 RNG state.
+using UInt64 = std::uint64_t;
+using UInt64P = enoki::Packet<UInt64, PACKET_WIDTH>;
 
-    // An SoA array of const T* with the given lane value type.
-    template <typename Value, typename T>
-    using PtrArrayT = enoki::replace_scalar_t<Value, const T *>;
+// An SoA array of const T* with the given lane value type.
+template <typename Value, typename T>
+using PtrArrayT = enoki::replace_scalar_t<Value, const T *>;
 
-    // The common FloatP width case.
-    template <typename T>
-    using PtrArray = PtrArrayT<FloatP, T>;
+// The common FloatP width case.
+template <typename T> using PtrArray = PtrArrayT<FloatP, T>;
 
 } // namespace lux2
 

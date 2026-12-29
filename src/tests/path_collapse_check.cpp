@@ -46,17 +46,18 @@ namespace
 {
 int g_failures = 0;
 
-void Check(bool cond, const char *what)
+void
+Check(bool cond, const char *what)
 {
     if (!cond)
-    {
-        std::cerr << "  FAIL: " << what << std::endl;
-        ++g_failures;
-    }
+        {
+            std::cerr << "  FAIL: " << what << std::endl;
+            ++g_failures;
+        }
     else
-    {
-        std::cout << "  ok:   " << what << std::endl;
-    }
+        {
+            std::cout << "  ok:   " << what << std::endl;
+        }
 }
 
 // A film that folds each lane's spectral radiance into a luminance sum, like
@@ -65,11 +66,20 @@ class LuminanceProbe : public Film
 {
   public:
     LuminanceProbe(int xres, int yres) : m_xres(xres), m_yres(yres) {}
-    int XRes() const override { return m_xres; }
-    int YRes() const override { return m_yres; }
-    void Splat(const FloatP &, const FloatP &, const SWCSpectrumP &L,
-               const SpectrumWavelengthsP &sw, const FloatP &alpha,
-               const FloatP &weight, const FloatP &) override
+    int
+    XRes() const override
+    {
+        return m_xres;
+    }
+    int
+    YRes() const override
+    {
+        return m_yres;
+    }
+    void
+    Splat(const FloatP &, const FloatP &, const SWCSpectrumP &L,
+          const SpectrumWavelengthsP &sw, const FloatP &alpha,
+          const FloatP &weight, const FloatP &) override
     {
         const FloatP lum = SWCY(L, sw) * weight;
         const MaskP active = alpha > FloatP(0.f);
@@ -81,23 +91,39 @@ class LuminanceProbe : public Film
                                enoki::select(active, UInt32P(1u), UInt32P(0u)));
         for (size_t i = 0; i < PACKET_WIDTH; ++i)
             if (actArr[i] != 0u && enoki::isfinite(lumArr[i]))
-            {
-                m_sum += double(lumArr[i]);
-                m_count += 1.0;
-            }
+                {
+                    m_sum += double(lumArr[i]);
+                    m_count += 1.0;
+                }
     }
-    void Merge(Film *other) override
+    void
+    Merge(Film *other) override
     {
         if (auto *o = dynamic_cast<LuminanceProbe *>(other))
-        {
-            m_sum += o->m_sum;
-            m_count += o->m_count;
-        }
+            {
+                m_sum += o->m_sum;
+                m_count += o->m_count;
+            }
     }
-    bool WriteImage(ImageType) override { return true; }
-    void AddSampleCount(double) override {}
-    double SampleCount() const { return m_count; }
-    double Mean() const { return m_count > 0.0 ? m_sum / m_count : 0.0; }
+    bool
+    WriteImage(ImageType) override
+    {
+        return true;
+    }
+    void
+    AddSampleCount(double) override
+    {
+    }
+    double
+    SampleCount() const
+    {
+        return m_count;
+    }
+    double
+    Mean() const
+    {
+        return m_count > 0.0 ? m_sum / m_count : 0.0;
+    }
 
   private:
     int m_xres, m_yres;
@@ -110,8 +136,9 @@ class LuminanceProbe : public Film
 // that the collapse changes. `xr x yr` resolution; `spp` samples per pixel.
 // addOccluder=false builds the room+emitter with no front object: the ground
 // truth a null occluder must match (a null surface is optically nothing).
-std::unique_ptr<Scene> MakeScene(const std::string &frontMat, int xr, int yr,
-                                 int spp, bool addOccluder = true)
+std::unique_ptr<Scene>
+MakeScene(const std::string &frontMat, int xr, int yr, int spp,
+          bool addOccluder = true)
 {
     SceneDescription d;
     d.filmParams.AddInt("xresolution", &xr, 1);
@@ -119,15 +146,15 @@ std::unique_ptr<Scene> MakeScene(const std::string &frontMat, int xr, int yr,
     d.samplerParams.AddInt("pixelsamples", &spp, 1);
     // One light group so the area light lands in GroupLights(0). Without it
     // groupCount is 0 and no light reaches the per-group NEE/env tables.
-    d.lightGroups = std::vector<std::string>{"default"};
+    d.lightGroups = std::vector<std::string>{ "default" };
 
     // Camera inside a large hollow room sphere (radius 10 at origin), looking
     // at the -z wall. The camera at z=4 is well inside, so every ray hits the
     // room's inner surface -- no enclosing-sphere degeneracy.
     d.cameraName = "perspective";
-    d.cameraTransform =
-        Transform::look_at(Point3f(0.f, 0.f, 4.f), Point3f(0.f, 0.f, -1.f),
-                           Vector3f(0.f, 1.f, 0.f));
+    d.cameraTransform
+        = Transform::look_at(Point3f(0.f, 0.f, 4.f), Point3f(0.f, 0.f, -1.f),
+                             Vector3f(0.f, 1.f, 0.f));
 
     // Room: a large matte sphere (always diffuse) so there is a visible,
     // shaded backdrop behind the occluder. reverseOrientation faces the inner
@@ -175,26 +202,27 @@ std::unique_ptr<Scene> MakeScene(const std::string &frontMat, int xr, int yr,
     // whose per-seed difference the z-test measures. Skipped when addOccluder
     // is false, giving the no-object ground truth.
     if (addOccluder)
-    {
-        ShapeDesc sd;
-        sd.name = "sphere";
-        sd.toWorld = Transform::translate(Vector3f(0.f, 0.f, 0.f));
-        float r = 1.f;
-        sd.params.AddFloat("radius", &r, 1);
-        sd.material.isNamed = true;
-        d.namedMaterials["occl"] = [&] {
-            ParamSet m;
-            m.AddString("type", &frontMat, 1);
-            if (frontMat == "matte")
-            {
-                const RGBColor kd(0.5f, 0.5f, 0.5f);
-                m.AddRGBColor("Kd", &kd, 1);
-            }
-            return m;
-        }();
-        sd.material.namedRef = "occl";
-        d.shapes.push_back(sd);
-    }
+        {
+            ShapeDesc sd;
+            sd.name = "sphere";
+            sd.toWorld = Transform::translate(Vector3f(0.f, 0.f, 0.f));
+            float r = 1.f;
+            sd.params.AddFloat("radius", &r, 1);
+            sd.material.isNamed = true;
+            d.namedMaterials["occl"] = [&]
+                {
+                    ParamSet m;
+                    m.AddString("type", &frontMat, 1);
+                    if (frontMat == "matte")
+                        {
+                            const RGBColor kd(0.5f, 0.5f, 0.5f);
+                            m.AddRGBColor("Kd", &kd, 1);
+                        }
+                    return m;
+                }();
+            sd.material.namedRef = "occl";
+            d.shapes.push_back(sd);
+        }
 
     auto scene = std::make_unique<Scene>();
     scene->Commit(d);
@@ -204,7 +232,8 @@ std::unique_ptr<Scene> MakeScene(const std::string &frontMat, int xr, int yr,
 // Render one seed into a fresh probe. sampleBasis selects the per-pixel RNG
 // stream, so distinct bases give independent Monte-Carlo estimates. Drives the
 // pixel-block interface single-threaded over the whole frame.
-double RunSeed(SurfaceIntegrator &integ, Scene &scene, uint64_t basis)
+double
+RunSeed(SurfaceIntegrator &integ, Scene &scene, uint64_t basis)
 {
     integ.Start(scene);
     Tile t;
@@ -224,7 +253,8 @@ double RunSeed(SurfaceIntegrator &integ, Scene &scene, uint64_t basis)
     return probe.Mean();
 }
 
-std::shared_ptr<SurfaceIntegrator> Make(const char *name, int maxdepth)
+std::shared_ptr<SurfaceIntegrator>
+Make(const char *name, int maxdepth)
 {
     auto &reg = DynamicLoader::registeredSurfaceIntegrators();
     auto it = reg.find(name);
@@ -240,51 +270,53 @@ std::shared_ptr<SurfaceIntegrator> Make(const char *name, int maxdepth)
 // Paired z-test over `nSeeds` independent bases: integrator `aName` on scene
 // `sceneA` minus integrator `bName` on scene `sceneB`. Same basis per pair, so
 // shared randomness cancels. Returns |z| and prints the summary.
-double Sweep(const std::string &label, const std::string &aName, Scene &sceneA,
-             const std::string &bName, Scene &sceneB, int nSeeds)
+double
+Sweep(const std::string &label, const std::string &aName, Scene &sceneA,
+      const std::string &bName, Scene &sceneB, int nSeeds)
 {
     const int maxdepth = 8;
     auto a = Make(aName.c_str(), maxdepth);
     auto b = Make(bName.c_str(), maxdepth);
     if (!a || !b)
-    {
-        std::cerr << "  integrator not registered\n";
-        g_failures++;
-        return 1e9;
-    }
+        {
+            std::cerr << "  integrator not registered\n";
+            g_failures++;
+            return 1e9;
+        }
 
     std::vector<double> d(nSeeds);
     double sumA = 0.0, sumB = 0.0;
     for (int s = 0; s < nSeeds; ++s)
-    {
-        const uint64_t basis = uint64_t(s) * 2654435761ull + 12345u;
-        const double ma = RunSeed(*a, sceneA, basis);
-        const double mb = RunSeed(*b, sceneB, basis);
-        d[s] = ma - mb;
-        sumA += ma;
-        sumB += mb;
-    }
+        {
+            const uint64_t basis = uint64_t(s) * 2654435761ull + 12345u;
+            const double ma = RunSeed(*a, sceneA, basis);
+            const double mb = RunSeed(*b, sceneB, basis);
+            d[s] = ma - mb;
+            sumA += ma;
+            sumB += mb;
+        }
     const double meanD = sumA / nSeeds - sumB / nSeeds;
     double var = 0.0;
     for (int s = 0; s < nSeeds; ++s)
-    {
-        const double e = d[s] - meanD;
-        var += e * e;
-    }
+        {
+            const double e = d[s] - meanD;
+            var += e * e;
+        }
     const double sd = std::sqrt(var / std::max(1, nSeeds - 1));
     const double se = sd / std::sqrt(double(nSeeds));
-    const double z =
-        se > 1e-12 ? meanD / se : (std::fabs(meanD) < 1e-9 ? 0.0 : 1e9);
+    const double z
+        = se > 1e-12 ? meanD / se : (std::fabs(meanD) < 1e-9 ? 0.0 : 1e9);
 
-    std::cout << "  [" << label << "] A=" << sumA / nSeeds << " B="
-              << sumB / nSeeds << " diff=" << meanD << " sd=" << sd
+    std::cout << "  [" << label << "] A=" << sumA / nSeeds
+              << " B=" << sumB / nSeeds << " diff=" << meanD << " sd=" << sd
               << " |z|=" << std::fabs(z) << "\n";
     return std::fabs(z);
 }
 
 } // namespace
 
-int main()
+int
+main()
 {
     std::cout << "lux2 path_collapse_check (Phase 3 step 6)" << std::endl;
 
@@ -293,21 +325,23 @@ int main()
 
     auto nullScene = MakeScene("null", xr, yr, spp);
     // Ground truth: the same room with no object. A null surface is optically
-    // nothing, so path on nullScene must equal path on emptyScene byte-for-byte.
+    // nothing, so path on nullScene must equal path on emptyScene
+    // byte-for-byte.
     auto emptyScene = MakeScene("matte", xr, yr, spp, /*addOccluder=*/false);
 
     // Collapse is correct: a null occluder changes nothing. If maxt is not
     // restored on a Null continuation, null-crossing lanes escape and this
     // diverges (the bug this guard exists to catch). |z| must stay tiny.
     Check(Sweep("null path-vs-empty path", "path", *nullScene, "path",
-                *emptyScene, nSeeds) < 3.5,
+                *emptyScene, nSeeds)
+              < 3.5,
           "path(null) == path(no object): collapse is unbiased (|z| < 3.5)");
 
     if (g_failures)
-    {
-        std::cerr << g_failures << " collapse check(s) failed" << std::endl;
-        return 1;
-    }
+        {
+            std::cerr << g_failures << " collapse check(s) failed" << std::endl;
+            return 1;
+        }
     std::cout << "collapse checks passed" << std::endl;
     return 0;
 }

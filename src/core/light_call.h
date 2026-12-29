@@ -29,8 +29,8 @@
 
 namespace lux2
 {
-    // Light pointer array.
-    using LightPtr = PtrArray<Light>;
+// Light pointer array.
+using LightPtr = PtrArray<Light>;
 } // namespace lux2
 
 // IsInfinite() returns a scalar bool and is not dispatched.

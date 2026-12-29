@@ -30,36 +30,42 @@
 namespace lux2
 {
 
-    class PluginContext;
+class PluginContext;
 
-    // A flat spectral power distribution.
-    class EqualEnergyTexture : public ColorTexture
+// A flat spectral power distribution.
+class EqualEnergyTexture : public ColorTexture
+{
+  public:
+    explicit EqualEnergyTexture(float energy);
+
+    SWCSpectrumP
+    Evaluate(const DifferentialGeometryP &, const SpectrumWavelengthsP &,
+             MaskP = MaskP(true)) const override
     {
-    public:
-        explicit EqualEnergyTexture(float energy);
+        return m_value;
+    }
 
-        SWCSpectrumP Evaluate(const DifferentialGeometryP &,
-                              const SpectrumWavelengthsP &,
-                              MaskP = MaskP(true)) const override
-        {
-            return m_value;
-        }
+    bool
+    IsConstant() const override
+    {
+        return true;
+    }
 
-        bool IsConstant() const override { return true; }
+    // Legacy Y() == EqualSPD(e).Y().
+    std::optional<float>
+    IntegratedLuminance() const override
+    {
+        return m_lum;
+    }
 
-        // Legacy Y() == EqualSPD(e).Y().
-        std::optional<float> IntegratedLuminance() const override
-        {
-            return m_lum;
-        }
+    static std::shared_ptr<ColorTexture>
+    CreateColorTexture(const PluginContext &ctx);
 
-        static std::shared_ptr<ColorTexture> CreateColorTexture(const PluginContext &ctx);
-
-    private:
-        float m_energy;
-        FloatP m_value;
-        float m_lum;
-    };
+  private:
+    float m_energy;
+    FloatP m_value;
+    float m_lum;
+};
 
 } // namespace lux2
 

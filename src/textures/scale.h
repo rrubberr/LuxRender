@@ -29,52 +29,63 @@
 namespace lux2
 {
 
-    class PluginContext;
+class PluginContext;
 
-    // tex1 * tex2 "scale" texture.
-    class ScaleTexture : public Texture<FloatP>
+// tex1 * tex2 "scale" texture.
+class ScaleTexture : public Texture<FloatP>
+{
+  public:
+    ScaleTexture(std::shared_ptr<Texture<FloatP>> t1,
+                 std::shared_ptr<Texture<FloatP>> t2)
+        : m_t1(std::move(t1)), m_t2(std::move(t2))
     {
-    public:
-        ScaleTexture(std::shared_ptr<Texture<FloatP>> t1,
-                     std::shared_ptr<Texture<FloatP>> t2)
-            : m_t1(std::move(t1)), m_t2(std::move(t2))
-        {
-        }
+    }
 
-        FloatP Evaluate(const DifferentialGeometryP &dg,
-                        const SpectrumWavelengthsP &sw,
-                        MaskP active = MaskP(true)) const override
-        {
-            return m_t1->Evaluate(dg, sw, active) *
-                   m_t2->Evaluate(dg, sw, active);
-        }
+    FloatP
+    Evaluate(const DifferentialGeometryP &dg, const SpectrumWavelengthsP &sw,
+             MaskP active = MaskP(true)) const override
+    {
+        return m_t1->Evaluate(dg, sw, active) * m_t2->Evaluate(dg, sw, active);
+    }
 
-        // Texture accessors.
-        const std::shared_ptr<Texture<FloatP>> &A() const { return m_t1; }
-        const std::shared_ptr<Texture<FloatP>> &B() const { return m_t2; }
+    // Texture accessors.
+    const std::shared_ptr<Texture<FloatP>> &
+    A() const
+    {
+        return m_t1;
+    }
+    const std::shared_ptr<Texture<FloatP>> &
+    B() const
+    {
+        return m_t2;
+    }
 
-        // Constant only when both factors are constant.
-        bool IsConstant() const override
-        {
-            return m_t1->IsConstant() && m_t2->IsConstant();
-        }
+    // Constant only when both factors are constant.
+    bool
+    IsConstant() const override
+    {
+        return m_t1->IsConstant() && m_t2->IsConstant();
+    }
 
-        // Interval product of the two factors.
-        std::optional<ValueRange> Range() const override
-        {
-            const auto a = m_t1->Range(), b = m_t2->Range();
-            if (!a || !b)
-                return std::nullopt;
-            return RangeProduct(*a, *b);
-        }
+    // Interval product of the two factors.
+    std::optional<ValueRange>
+    Range() const override
+    {
+        const auto a = m_t1->Range(), b = m_t2->Range();
+        if (!a || !b)
+            return std::nullopt;
+        return RangeProduct(*a, *b);
+    }
 
-        static std::shared_ptr<FloatTexture> CreateFloatTexture(const PluginContext &ctx);
-        static std::shared_ptr<ColorTexture> CreateColorTexture(const PluginContext &ctx);
+    static std::shared_ptr<FloatTexture>
+    CreateFloatTexture(const PluginContext &ctx);
+    static std::shared_ptr<ColorTexture>
+    CreateColorTexture(const PluginContext &ctx);
 
-    private:
-        std::shared_ptr<Texture<FloatP>> m_t1;
-        std::shared_ptr<Texture<FloatP>> m_t2;
-    };
+  private:
+    std::shared_ptr<Texture<FloatP>> m_t1;
+    std::shared_ptr<Texture<FloatP>> m_t2;
+};
 
 } // namespace lux2
 

@@ -23,29 +23,31 @@
 
 namespace pylux
 {
-    namespace py = pybind11;
+namespace py = pybind11;
 
-    // Tonemap kernel ids.
-    enum TonemapKernel
-    {
-        TMK_REINHARD = 0,
-        TMK_LINEAR = 1,
-        TMK_CONTRAST = 2,
-        TMK_MAXWHITE = 3,
-        TMK_AUTOLINEAR = 4,
-        TMK_FALSECOLORS = 5
-    };
+// Tonemap kernel ids.
+enum TonemapKernel
+{
+    TMK_REINHARD = 0,
+    TMK_LINEAR = 1,
+    TMK_CONTRAST = 2,
+    TMK_MAXWHITE = 3,
+    TMK_AUTOLINEAR = 4,
+    TMK_FALSECOLORS = 5
+};
 
-    void export_FlexImageFilm(py::module_ &m)
-    {
-        py::enum_<TonemapKernel>(m, "TonemapKernels", "Available tonemap kernel types")
-            .value("Reinhard", TMK_REINHARD)
-            .value("Linear", TMK_LINEAR)
-            .value("Contrast", TMK_CONTRAST)
-            .value("MaxWhite", TMK_MAXWHITE)
-            .value("AutoLinear", TMK_AUTOLINEAR)
-            .value("FalseColors", TMK_FALSECOLORS)
-            .export_values();
-    }
+void
+export_FlexImageFilm(py::module_ &m)
+{
+    py::enum_<TonemapKernel>(m, "TonemapKernels",
+                             "Available tonemap kernel types")
+        .value("Reinhard", TMK_REINHARD)
+        .value("Linear", TMK_LINEAR)
+        .value("Contrast", TMK_CONTRAST)
+        .value("MaxWhite", TMK_MAXWHITE)
+        .value("AutoLinear", TMK_AUTOLINEAR)
+        .value("FalseColors", TMK_FALSECOLORS)
+        .export_values();
+}
 
 } // namespace pylux

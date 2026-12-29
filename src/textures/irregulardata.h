@@ -31,37 +31,43 @@
 namespace lux2
 {
 
-    class PluginContext;
+class PluginContext;
 
-    // A spectral power distribution given at irregularly spaced wavelengths.
-    class IrregularDataTexture : public ColorTexture
+// A spectral power distribution given at irregularly spaced wavelengths.
+class IrregularDataTexture : public ColorTexture
+{
+  public:
+    // wl/data must be increasing in wavelength and have n >= 2 entries.
+    IrregularDataTexture(const float *wl, const float *data, std::size_t n,
+                         float resolution = 5.f);
+
+    SWCSpectrumP
+    Evaluate(const DifferentialGeometryP &, const SpectrumWavelengthsP &sw,
+             MaskP = MaskP(true)) const override
     {
-    public:
-        // wl/data must be increasing in wavelength and have n >= 2 entries.
-        IrregularDataTexture(const float *wl, const float *data,
-                             std::size_t n, float resolution = 5.f);
+        return m_spd.SampleP(sw.w);
+    }
 
-        SWCSpectrumP Evaluate(const DifferentialGeometryP &,
-                              const SpectrumWavelengthsP &sw,
-                              MaskP = MaskP(true)) const override
-        {
-            return m_spd.SampleP(sw.w);
-        }
+    bool
+    IsConstant() const override
+    {
+        return true;
+    }
 
-        bool IsConstant() const override { return true; }
+    // Legacy Y() == IrregularSPD::Y().
+    std::optional<float>
+    IntegratedLuminance() const override
+    {
+        return m_lum;
+    }
 
-        // Legacy Y() == IrregularSPD::Y().
-        std::optional<float> IntegratedLuminance() const override
-        {
-            return m_lum;
-        }
+    static std::shared_ptr<ColorTexture>
+    CreateColorTexture(const PluginContext &ctx);
 
-        static std::shared_ptr<ColorTexture> CreateColorTexture(const PluginContext &ctx);
-
-    private:
-        RegularSPDTable m_spd;
-        float m_lum;
-    };
+  private:
+    RegularSPDTable m_spd;
+    float m_lum;
+};
 
 } // namespace lux2
 

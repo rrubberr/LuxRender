@@ -31,20 +31,20 @@
 namespace lux2
 {
 
-    // Returns false on I/O error.
-    bool WriteTgaImage(int channeltype, const std::string &name,
-                       const std::vector<RGBColor> &pixels,
-                       const std::vector<float> &alpha,
-                       int xPixelCount, int yPixelCount,
-                       int xResolution, int yResolution,
-                       int xPixelStart, int yPixelStart);
+// Returns false on I/O error.
+bool WriteTgaImage(int channeltype, const std::string &name,
+                   const std::vector<RGBColor> &pixels,
+                   const std::vector<float> &alpha, int xPixelCount,
+                   int yPixelCount, int xResolution, int yResolution,
+                   int xPixelStart, int yPixelStart);
 
-    // Reads uncompressed and RLE TGA files (types 1/2/3/9/10/11, 8/15/16/24/32 bpp).
-    //   - grayscale           -> 1 channel
-    //   - 15-bit truecolor    -> 3 channels
-    //   - 16-bit truecolor    -> 4 channels (alpha bit expanded)
-    //   - 24/32-bit truecolor -> 3/4 channels
-    bool ReadTgaImage(const std::string &name, ImageData *out);
+// Reads uncompressed and RLE TGA files (types 1/2/3/9/10/11, 8/15/16/24/32
+// bpp).
+//   - grayscale           -> 1 channel
+//   - 15-bit truecolor    -> 3 channels
+//   - 16-bit truecolor    -> 4 channels (alpha bit expanded)
+//   - 24/32-bit truecolor -> 3/4 channels
+bool ReadTgaImage(const std::string &name, ImageData *out);
 
 } // namespace lux2
 

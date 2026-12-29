@@ -28,31 +28,29 @@
 namespace lux2
 {
 
-    // Legacy photometric gain factor.
-    inline float PhotometricGainFactor(float power, float efficacy,
-                                       float geometryTerm,
-                                       const std::optional<float> &Y,
-                                       bool &outApplied,
-                                       float directionalAverage = 1.f)
-    {
-        outApplied = false;
-        if (!Y.has_value())
-            return 1.f;
+// Legacy photometric gain factor.
+inline float
+PhotometricGainFactor(float power, float efficacy, float geometryTerm,
+                      const std::optional<float> &Y, bool &outApplied,
+                      float directionalAverage = 1.f)
+{
+    outApplied = false;
+    if (!Y.has_value())
+        return 1.f;
 
-        const double denom = double(geometryTerm) * double(*Y) *
-                             double(directionalAverage);
-        if (!(denom > 0.0))
-            return 1.f;
+    const double denom
+        = double(geometryTerm) * double(*Y) * double(directionalAverage);
+    if (!(denom > 0.0))
+        return 1.f;
 
-        const float gainFactor =
-            float((double(power) * double(efficacy)) / denom);
-        if (gainFactor > 0.f && !std::isinf(gainFactor))
+    const float gainFactor = float((double(power) * double(efficacy)) / denom);
+    if (gainFactor > 0.f && !std::isinf(gainFactor))
         {
             outApplied = true;
             return gainFactor;
         }
-        return 1.f;
-    }
+    return 1.f;
+}
 
 } // namespace lux2
 

@@ -31,27 +31,27 @@
 namespace lux2
 {
 
-    // Collection of named Queryable objects.
-    class QueryableRegistry
-    {
-    public:
-        void Insert(Queryable *object);
-        void Erase(const std::string &name);
-        void Clear();
+// Collection of named Queryable objects.
+class QueryableRegistry
+{
+  public:
+    void Insert(Queryable *object);
+    void Erase(const std::string &name);
+    void Clear();
 
-        // Returns the object or nullptr.
-        Queryable *operator[](const std::string &name) const;
+    // Returns the object or nullptr.
+    Queryable *operator[](const std::string &name) const;
 
-        bool Has(const std::string &name) const;
+    bool Has(const std::string &name) const;
 
-        // XML dump of every registered object and attribute.
-        const char *GetContent();
+    // XML dump of every registered object and attribute.
+    const char *GetContent();
 
-    private:
-        mutable std::mutex m_mutex;
-        std::map<std::string, Queryable *> m_objects;
-        std::string m_xmlString;
-    };
+  private:
+    mutable std::mutex m_mutex;
+    std::map<std::string, Queryable *> m_objects;
+    std::string m_xmlString;
+};
 
 } // namespace lux2
 

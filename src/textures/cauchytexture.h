@@ -29,40 +29,44 @@
 namespace lux2
 {
 
-    class PluginContext;
+class PluginContext;
 
-    // A dispersive dielectric IOR following the Cauchy formula
-    // eta(lambda) = cauchya + cauchyb * 1e6 / lambda^2 (in nm).
-    class CauchyTexture : public FresnelTexture
+// A dispersive dielectric IOR following the Cauchy formula
+// eta(lambda) = cauchya + cauchyb * 1e6 / lambda^2 (in nm).
+class CauchyTexture : public FresnelTexture
+{
+  public:
+    CauchyTexture(float cauchya, float cauchyb)
+        : m_cauchya(cauchya), m_cb(cauchyb * 1e6f)
     {
-    public:
-        CauchyTexture(float cauchya, float cauchyb)
-            : m_cauchya(cauchya), m_cb(cauchyb * 1e6f)
-        {
-        }
+    }
 
-        FresnelGeneralP Evaluate(const DifferentialGeometryP &dg,
-                                 const SpectrumWavelengthsP &sw,
-                                 MaskP active = MaskP(true)) const override;
+    FresnelGeneralP Evaluate(const DifferentialGeometryP &dg,
+                             const SpectrumWavelengthsP &sw,
+                             MaskP active = MaskP(true)) const override;
 
-        bool IsConstant() const override { return true; }
-
-        static std::shared_ptr<FresnelTexture> CreateFresnelTexture(
-            const PluginContext &ctx);
-
-    private:
-        float m_cauchya; // constant term of the IOR
-        float m_cb;      // cauchyb scaled by 1e6
-    };
-
-    // Converts Abbe number / refractive index into Cauchy coefficients
-    // and returns a CauchyTexture.
-    class AbbeTexture
+    bool
+    IsConstant() const override
     {
-    public:
-        static std::shared_ptr<FresnelTexture> CreateFresnelTexture(
-            const PluginContext &ctx);
-    };
+        return true;
+    }
+
+    static std::shared_ptr<FresnelTexture>
+    CreateFresnelTexture(const PluginContext &ctx);
+
+  private:
+    float m_cauchya; // constant term of the IOR
+    float m_cb;      // cauchyb scaled by 1e6
+};
+
+// Converts Abbe number / refractive index into Cauchy coefficients
+// and returns a CauchyTexture.
+class AbbeTexture
+{
+  public:
+    static std::shared_ptr<FresnelTexture>
+    CreateFresnelTexture(const PluginContext &ctx);
+};
 
 } // namespace lux2
 

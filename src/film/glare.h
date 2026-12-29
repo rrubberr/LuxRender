@@ -27,76 +27,77 @@
 namespace lux2
 {
 
-    // Diffraction glare over linear XYZ.
-    class GlareEffect final : public FilmEffect
+// Diffraction glare over linear XYZ.
+class GlareEffect final : public FilmEffect
+{
+  public:
+    GlareEffect(bool enabled, float amount, float radius, int blades,
+                float threshold)
+        : m_enabled(enabled), m_amount(amount), m_radius(radius),
+          m_blades(blades < 1 ? 1 : blades), m_threshold(threshold),
+          m_dirty(enabled)
     {
-    public:
-        GlareEffect(bool enabled, float amount, float radius, int blades,
-                    float threshold)
-            : m_enabled(enabled), m_amount(amount), m_radius(radius),
-              m_blades(blades < 1 ? 1 : blades), m_threshold(threshold),
-              m_dirty(enabled)
-        {
-        }
+    }
 
-        FilmEffectStage Stage() const override
-        {
-            return FilmEffectStage::kPreToneMapXYZ;
-        }
+    FilmEffectStage
+    Stage() const override
+    {
+        return FilmEffectStage::kPreToneMapXYZ;
+    }
 
-        void ApplyXYZ(std::vector<XYZColor> &xyz,
-                      const FilmEffectContext &ctx) override;
+    void ApplyXYZ(std::vector<XYZColor> &xyz,
+                  const FilmEffectContext &ctx) override;
 
-        void SetParameterValue(luxComponentParameters param,
-                               double value) override;
-        bool TryGetParameterValue(luxComponentParameters param,
-                                  double &out) const override;
-        void SetStringParameterValue(luxComponentParameters param,
-                                     const std::string &value) override;
-        std::string GetStringParameterValue(
-            luxComponentParameters param) const override;
+    void SetParameterValue(luxComponentParameters param, double value) override;
+    bool TryGetParameterValue(luxComponentParameters param,
+                              double &out) const override;
+    void SetStringParameterValue(luxComponentParameters param,
+                                 const std::string &value) override;
+    std::string
+    GetStringParameterValue(luxComponentParameters param) const override;
 
-        // Legacy forces a refresh on the final write when glare is enabled.
-        void ForceUpdate() override
-        {
-            if (m_enabled)
-                m_dirty = true;
-        }
+    // Legacy forces a refresh on the final write when glare is enabled.
+    void
+    ForceUpdate() override
+    {
+        if (m_enabled)
+            m_dirty = true;
+    }
 
-        static std::unique_ptr<FilmEffect> CreateFilmEffect(const ParamSet &ps);
+    static std::unique_ptr<FilmEffect> CreateFilmEffect(const ParamSet &ps);
 
-    private:
-        // Rebuild the layer from thresholded src.
-        void RebuildLayer(const std::vector<XYZColor> &src,
-                          const FilmEffectContext &ctx);
-        void RebuildClassic(const std::vector<XYZColor> &src, int w, int h,
-                            float absThreshold);
-        // Map mode. Returns false when the map images cannot be loaded
-        // or the composite is empty (falls back to classic).
-        bool RebuildMap(const std::vector<XYZColor> &src, int w, int h,
+  private:
+    // Rebuild the layer from thresholded src.
+    void RebuildLayer(const std::vector<XYZColor> &src,
+                      const FilmEffectContext &ctx);
+    void RebuildClassic(const std::vector<XYZColor> &src, int w, int h,
                         float absThreshold);
+    // Map mode. Returns false when the map images cannot be loaded
+    // or the composite is empty (falls back to classic).
+    bool RebuildMap(const std::vector<XYZColor> &src, int w, int h,
+                    float absThreshold);
 
-        bool m_enabled;
-        float m_amount, m_radius;
-        int m_blades;
-        float m_threshold;
+    bool m_enabled;
+    float m_amount, m_radius;
+    int m_blades;
+    float m_threshold;
 
-        // Map mode state.
-        bool m_useMap = false;
-        std::string m_pupilFile, m_lashesFile;
+    // Map mode state.
+    bool m_useMap = false;
+    std::string m_pupilFile, m_lashesFile;
 
-        // Cached kernel spectrum K-hat at padded frame size.
-        bool m_kernelValid = false;
-        std::string m_kernelPupil, m_kernelLashes;
-        int m_kernelW = 0, m_kernelH = 0;
-        std::vector<float> m_kernelRe, m_kernelIm;
+    // Cached kernel spectrum K-hat at padded frame size.
+    bool m_kernelValid = false;
+    std::string m_kernelPupil, m_kernelLashes;
+    int m_kernelW = 0, m_kernelH = 0;
+    std::vector<float> m_kernelRe, m_kernelIm;
 
-        // Persistent layer.
-        bool m_dirty = false;
-        bool m_haveLayer = false;
-        int m_layerW = 0, m_layerH = 0;
-        std::vector<XYZColor> m_layer;
-    };
+    // Persistent layer.
+    bool m_dirty = false;
+    bool m_haveLayer = false;
+    int m_layerW = 0, m_layerH = 0;
+    std::vector<XYZColor> m_layer;
+};
 
 } // namespace lux2
 

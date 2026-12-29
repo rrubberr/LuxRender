@@ -27,35 +27,35 @@
 namespace lux2
 {
 
-    // Dielectric interface reflectance.
-    FloatP FrDiel(const FloatP &cosi, const FloatP &cost,
-                  const FloatP &etai, const FloatP &etat);
+// Dielectric interface reflectance.
+FloatP FrDiel(const FloatP &cosi, const FloatP &cost, const FloatP &etai,
+              const FloatP &etat);
 
-    // Dielectric reflectance with a precomputed relative IOR eta = etat / etai.
-    FloatP FrDiel2(const FloatP &cosi, const FloatP &cost, const FloatP &eta);
+// Dielectric reflectance with a precomputed relative IOR eta = etat / etai.
+FloatP FrDiel2(const FloatP &cosi, const FloatP &cost, const FloatP &eta);
 
-    // Complex IOR reflectance at cos(theta_i) = cosi.
-    FloatP FrCond(const FloatP &cosi, const FloatP &eta, const FloatP &k);
+// Complex IOR reflectance at cos(theta_i) = cosi.
+FloatP FrCond(const FloatP &cosi, const FloatP &eta, const FloatP &k);
 
-    // Full conductor reflectance with both cos(theta_i) and cos(theta_t).
-    FloatP FrFull(const FloatP &cosi, const FloatP &cost,
-                  const FloatP &eta, const FloatP &k);
+// Full conductor reflectance with both cos(theta_i) and cos(theta_t).
+FloatP FrFull(const FloatP &cosi, const FloatP &cost, const FloatP &eta,
+              const FloatP &k);
 
-    // Approximate real IOR from a reflectance Fr in [0, 1]:
-    //   (1 + sqrt(Fr)) / (1 - sqrt(Fr)), Fr clamped to [0, .999].
-    FloatP FresnelApproxEta(const FloatP &Fr);
+// Approximate real IOR from a reflectance Fr in [0, 1]:
+//   (1 + sqrt(Fr)) / (1 - sqrt(Fr)), Fr clamped to [0, .999].
+FloatP FresnelApproxEta(const FloatP &Fr);
 
-    // Approximate imaginary IOR from a reflectance Fr in [0, 1]:
-    //   2 * sqrt(Fr / (1 - Fr)), Fr clamped to [0, .999].
-    FloatP FresnelApproxK(const FloatP &Fr);
-    // Evaluate a FresnelGeneralP at cos(theta_i) where cosi > 0 is entering and
-    // cosi < 0 exits. With backside IOR inversion, conductor F=0 on exit,
-    // and TIR F=1 like lux.
-    struct FresnelGeneralP;
-    FloatP FresnelGeneralEvaluate(const FresnelGeneralP &fg, const FloatP &cosi);
+// Approximate imaginary IOR from a reflectance Fr in [0, 1]:
+//   2 * sqrt(Fr / (1 - Fr)), Fr clamped to [0, .999].
+FloatP FresnelApproxK(const FloatP &Fr);
+// Evaluate a FresnelGeneralP at cos(theta_i) where cosi > 0 is entering and
+// cosi < 0 exits. With backside IOR inversion, conductor F=0 on exit,
+// and TIR F=1 like lux.
+struct FresnelGeneralP;
+FloatP FresnelGeneralEvaluate(const FresnelGeneralP &fg, const FloatP &cosi);
 
-    // Resolve a FresnelGeneralP Auto into Dielectric / Conductor / Full.
-    FresnelGeneralP ResolveAuto(const FresnelGeneralP &fg);
+// Resolve a FresnelGeneralP Auto into Dielectric / Conductor / Full.
+FresnelGeneralP ResolveAuto(const FresnelGeneralP &fg);
 } // namespace lux2
 
 #endif // LUX2_FRESNEL_H

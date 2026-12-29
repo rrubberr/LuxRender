@@ -29,40 +29,40 @@
 namespace lux2
 {
 
-    // Auto-linear (EV) tonemap.
-    class EVOp : public ToneMap
+// Auto-linear (EV) tonemap.
+class EVOp : public ToneMap
+{
+  public:
+    explicit EVOp(float gamma) : m_gamma(gamma) {}
+    virtual ~EVOp() {}
+
+    virtual void Map(std::vector<XYZColor> &xyz, int xRes, int yRes,
+                     float maxDisplayY) const;
+
+    static std::unique_ptr<ToneMap> CreateToneMap(const ParamSet &ps);
+
+  private:
+    const float m_gamma;
+};
+
+// Linear tonemap using fixed exposure factor.
+class LinearOp : public ToneMap
+{
+  public:
+    LinearOp(float sensitivity, float exposure, float fstop, float gamma)
+        : factor(exposure / (fstop * fstop) * sensitivity * 0.65f / 10.f
+                 * std::pow(118.f / 255.f, gamma))
     {
-    public:
-        explicit EVOp(float gamma) : m_gamma(gamma) {}
-        virtual ~EVOp() {}
+    }
+    virtual ~LinearOp() {}
+    virtual void Map(std::vector<XYZColor> &xyz, int xRes, int yRes,
+                     float maxDisplayY) const;
 
-        virtual void Map(std::vector<XYZColor> &xyz,
-                         int xRes, int yRes, float maxDisplayY) const;
+    static std::unique_ptr<ToneMap> CreateToneMap(const ParamSet &ps);
 
-        static std::unique_ptr<ToneMap> CreateToneMap(const ParamSet &ps);
-
-    private:
-        const float m_gamma;
-    };
-
-    // Linear tonemap using fixed exposure factor.
-    class LinearOp : public ToneMap
-    {
-    public:
-        LinearOp(float sensitivity, float exposure, float fstop, float gamma)
-            : factor(exposure / (fstop * fstop) * sensitivity * 0.65f / 10.f *
-                     std::pow(118.f / 255.f, gamma))
-        {
-        }
-        virtual ~LinearOp() {}
-        virtual void Map(std::vector<XYZColor> &xyz,
-                         int xRes, int yRes, float maxDisplayY) const;
-
-        static std::unique_ptr<ToneMap> CreateToneMap(const ParamSet &ps);
-
-    private:
-        const float factor;
-    };
+  private:
+    const float factor;
+};
 
 } // namespace lux2
 

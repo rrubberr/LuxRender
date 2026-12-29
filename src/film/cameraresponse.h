@@ -29,31 +29,31 @@
 
 namespace lux2
 {
-    // Per channel irradiance->intensity transfer curve.
-    class CameraResponse
-    {
-    public:
-        explicit CameraResponse(const std::string &film);
+// Per channel irradiance->intensity transfer curve.
+class CameraResponse
+{
+  public:
+    explicit CameraResponse(const std::string &film);
 
-        void Map(RGBColor &rgb) const;
+    void Map(RGBColor &rgb) const;
 
-        std::string filmName;
-        bool validFile = false;
+    std::string filmName;
+    bool validFile = false;
 
-    private:
-        float ApplyCrf(float point, const std::vector<float> &from,
-                       const std::vector<float> &to) const;
-        bool loadPreset();
-        bool loadFile();
+  private:
+    float ApplyCrf(float point, const std::vector<float> &from,
+                   const std::vector<float> &to) const;
+    bool loadPreset();
+    bool loadFile();
 
-        bool color = false;
-        std::vector<float> RedI;   // image irradiance
-        std::vector<float> RedB;   // measured intensity
-        std::vector<float> GreenI; // image irradiance
-        std::vector<float> GreenB; // measured intensity
-        std::vector<float> BlueI;  // image irradiance
-        std::vector<float> BlueB;  // measured intensity
-    };
+    bool color = false;
+    std::vector<float> RedI;   // image irradiance
+    std::vector<float> RedB;   // measured intensity
+    std::vector<float> GreenI; // image irradiance
+    std::vector<float> GreenB; // measured intensity
+    std::vector<float> BlueI;  // image irradiance
+    std::vector<float> BlueB;  // measured intensity
+};
 } // namespace lux2
 
 #endif // LUX2_FILM_CAMERARESPONSE_H

@@ -45,146 +45,149 @@
 namespace lux2
 {
 
-    Scene::Scene() = default;
-    Scene::~Scene() = default;
+Scene::Scene() = default;
+Scene::~Scene() = default;
 
-    namespace
-    {
-        // matID and the medium IDs are packed into 16-bit halves of a word.
-        std::uint32_t ClampPackedID(std::uint32_t id, const char *what)
+namespace
+{
+// matID and the medium IDs are packed into 16-bit halves of a word.
+std::uint32_t
+ClampPackedID(std::uint32_t id, const char *what)
+{
+    if (id > 0xFFFFu)
         {
-            if (id > 0xFFFFu)
-            {
-                LOG(LUX_SEVERE, LUX_LIMIT)
-                    << what << " id " << id
-                    << " exceeds the 16-bit packed-record limit (65535); "
-                    << "clamped -- materials/media may alias";
-                return 0xFFFFu;
-            }
-            return id;
+            LOG(LUX_SEVERE, LUX_LIMIT)
+                << what << " id " << id
+                << " exceeds the 16-bit packed-record limit (65535); "
+                << "clamped -- materials/media may alias";
+            return 0xFFFFu;
         }
+    return id;
+}
 
-        // Resolve named textures into three type tables. Composite plugins
-        // (e.g. "scale") name other textures in their parameters.
-        struct TextureResolver
-        {
-            const std::map<std::string, TextureDesc> &descs;
-            std::map<std::string, std::shared_ptr<ColorTexture>> &colorTexTable;
-            std::map<std::string, std::shared_ptr<FloatTexture>> &floatTexTable;
-            std::map<std::string, std::shared_ptr<FresnelTexture>> &fresnelTexTable;
-            const GeomXformTable *geomXforms; // already Resize'd
-            std::set<std::string> done;
-            std::set<std::string> resolving;
+// Resolve named textures into three type tables. Composite plugins
+// (e.g. "scale") name other textures in their parameters.
+struct TextureResolver
+{
+    const std::map<std::string, TextureDesc> &descs;
+    std::map<std::string, std::shared_ptr<ColorTexture>> &colorTexTable;
+    std::map<std::string, std::shared_ptr<FloatTexture>> &floatTexTable;
+    std::map<std::string, std::shared_ptr<FresnelTexture>> &fresnelTexTable;
+    const GeomXformTable *geomXforms; // already Resize'd
+    std::set<std::string> done;
+    std::set<std::string> resolving;
 
-            void resolve(const std::string &name)
+    void
+    resolve(const std::string &name)
+    {
+        if (name.empty() || done.count(name) != 0u)
+            return;
+        if (resolving.count(name) != 0u)
             {
-                if (name.empty() || done.count(name) != 0u)
-                    return;
-                if (resolving.count(name) != 0u)
-                {
-                    LOG(LUX_ERROR, LUX_SYNTAX)
-                        << "Recursive texture reference '" << name << "'";
-                    return;
-                }
-                auto dit = descs.find(name);
-                if (dit == descs.end())
-                    return; // dangling ref, the consumer plugin falls back.
+                LOG(LUX_ERROR, LUX_SYNTAX)
+                    << "Recursive texture reference '" << name << "'";
+                return;
+            }
+        auto dit = descs.find(name);
+        if (dit == descs.end())
+            return; // dangling ref, the consumer plugin falls back.
 
-                resolving.insert(name);
-                const TextureDesc &td = dit->second;
+        resolving.insert(name);
+        const TextureDesc &td = dit->second;
 
-                // Build subtextures first so the factory finds them.
-                for (const std::string &ref : td.params.TextureRefs())
-                    resolve(ref);
+        // Build subtextures first so the factory finds them.
+        for (const std::string &ref : td.params.TextureRefs())
+            resolve(ref);
 
-                // Wire all three tables.
-                PluginContext pctx;
-                pctx.params = const_cast<ParamSet *>(&td.params);
-                pctx.transform = td.toWorld;
-                pctx.geomXforms = geomXforms;
-                pctx.colorTextures = &colorTexTable;
-                pctx.floatTextures = &floatTexTable;
-                pctx.fresnelTextures = &fresnelTexTable;
+        // Wire all three tables.
+        PluginContext pctx;
+        pctx.params = const_cast<ParamSet *>(&td.params);
+        pctx.transform = td.toWorld;
+        pctx.geomXforms = geomXforms;
+        pctx.colorTextures = &colorTexTable;
+        pctx.floatTextures = &floatTexTable;
+        pctx.fresnelTextures = &fresnelTexTable;
 
-                auto build = [&](auto &reg, auto &table)
-                {
-                    auto rit = reg.find(td.pluginName);
-                    if (rit == reg.end())
+        auto build = [&](auto &reg, auto &table)
+            {
+                auto rit = reg.find(td.pluginName);
+                if (rit == reg.end())
                     {
                         LOG(LUX_ERROR, LUX_BADHANDLE)
-                            << "No '" << td.textureType
-                            << "' texture plugin '" << td.pluginName << "'";
+                            << "No '" << td.textureType << "' texture plugin '"
+                            << td.pluginName << "'";
                         return;
                     }
-                    // A factory may decline (e.g. an unreadable file based
-                    // plugin). Do not store null.
-                    auto tex = rit->second(pctx);
-                    if (tex)
-                        table[name] = std::move(tex);
-                };
+                // A factory may decline (e.g. an unreadable file based
+                // plugin). Do not store null.
+                auto tex = rit->second(pctx);
+                if (tex)
+                    table[name] = std::move(tex);
+            };
 
-                if (td.textureType == "color")
-                    build(DynamicLoader::registeredColorTextures(), colorTexTable);
-                else if (td.textureType == "float")
-                    build(DynamicLoader::registeredFloatTextures(), floatTexTable);
-                else if (td.textureType == "fresnel")
-                    build(DynamicLoader::registeredFresnelTextures(),
-                          fresnelTexTable);
-                else
-                    LOG(LUX_ERROR, LUX_SYNTAX)
-                        << "Unknown texture type '" << td.textureType << "'";
+        if (td.textureType == "color")
+            build(DynamicLoader::registeredColorTextures(), colorTexTable);
+        else if (td.textureType == "float")
+            build(DynamicLoader::registeredFloatTextures(), floatTexTable);
+        else if (td.textureType == "fresnel")
+            build(DynamicLoader::registeredFresnelTextures(), fresnelTexTable);
+        else
+            LOG(LUX_ERROR, LUX_SYNTAX)
+                << "Unknown texture type '" << td.textureType << "'";
 
-                resolving.erase(name);
-                done.insert(name);
-            }
-        };
+        resolving.erase(name);
+        done.insert(name);
+    }
+};
 
-    } // namespace
+} // namespace
 
-    void Scene::Commit(SceneDescription &desc)
-    {
-        m_summary = Summary{};
-        desc.meshes.clear();
-        desc.materials.clear();
-        m_bsdfTable.ptrs.clear();
+void
+Scene::Commit(SceneDescription &desc)
+{
+    m_summary = Summary{};
+    desc.meshes.clear();
+    desc.materials.clear();
+    m_bsdfTable.ptrs.clear();
 
-        // Build texture tables from desc.textures.
-        std::map<std::string, std::shared_ptr<ColorTexture>> colorTexTable;
-        std::map<std::string, std::shared_ptr<FloatTexture>> floatTexTable;
-        std::map<std::string, std::shared_ptr<FresnelTexture>> fresnelTexTable;
+    // Build texture tables from desc.textures.
+    std::map<std::string, std::shared_ptr<ColorTexture>> colorTexTable;
+    std::map<std::string, std::shared_ptr<FloatTexture>> floatTexTable;
+    std::map<std::string, std::shared_ptr<FresnelTexture>> fresnelTexTable;
 
-        // Size the local coordinate table before textures resolve.
-        m_geomXforms.Resize(desc.shapes.size());
+    // Size the local coordinate table before textures resolve.
+    m_geomXforms.Resize(desc.shapes.size());
 
-        // Resolve every declared texture (and, recursively, the subtextures
-        // each one references) into the type tables.
-        TextureResolver resolver{desc.textures, colorTexTable, floatTexTable,
-                                 fresnelTexTable, &m_geomXforms};
-        for (const auto &kv : desc.textures)
-            resolver.resolve(kv.first);
+    // Resolve every declared texture (and, recursively, the subtextures
+    // each one references) into the type tables.
+    TextureResolver resolver{ desc.textures, colorTexTable, floatTexTable,
+                              fresnelTexTable, &m_geomXforms };
+    for (const auto &kv : desc.textures)
+        resolver.resolve(kv.first);
 
-        // Material instantiation.
-        auto &matReg = DynamicLoader::registeredMaterials();
+    // Material instantiation.
+    auto &matReg = DynamicLoader::registeredMaterials();
 
-        // Named material table. Composition materials (mix, glossycoating)
-        // resolve their base materials through this.
-        std::map<std::string, std::shared_ptr<Material>> namedMatTable;
+    // Named material table. Composition materials (mix, glossycoating)
+    // resolve their base materials through this.
+    std::map<std::string, std::shared_ptr<Material>> namedMatTable;
 
-        // Forward declared so instantiateMaterial can hand it to (mix, glossycoating).
-        std::function<std::shared_ptr<Material>(const std::string &)> resolveNamed;
+    // Forward declared so instantiateMaterial can hand it to (mix,
+    // glossycoating).
+    std::function<std::shared_ptr<Material>(const std::string &)> resolveNamed;
 
-        // Instantiate a material from its ParamSet.
-        auto instantiateMaterial = [&](const ParamSet &params)
-            -> std::shared_ptr<Material>
+    // Instantiate a material from its ParamSet.
+    auto instantiateMaterial
+        = [&](const ParamSet &params) -> std::shared_ptr<Material>
         {
             const std::string type = params.FindOneString("type", "null");
             auto it = matReg.find(type);
             if (it == matReg.end())
-            {
-                LOG(LUX_ERROR, LUX_BADHANDLE)
-                    << "No material plugin registered as '" << type << "'";
-                return std::make_shared<NullMaterial>();
-            }
+                {
+                    LOG(LUX_ERROR, LUX_BADHANDLE)
+                        << "No material plugin registered as '" << type << "'";
+                    return std::make_shared<NullMaterial>();
+                }
             PluginContext pctx;
             pctx.params = const_cast<ParamSet *>(&params);
             pctx.colorTextures = &colorTexTable;
@@ -194,127 +197,129 @@ namespace lux2
             pctx.resolveNamedMaterial = resolveNamed;
             auto mat = it->second(pctx);
             if (!mat)
-            {
-                LOG(LUX_ERROR, LUX_SYNTAX)
-                    << "Material plugin '" << type << "' returned null";
-                return std::make_shared<NullMaterial>();
-            }
+                {
+                    LOG(LUX_ERROR, LUX_SYNTAX)
+                        << "Material plugin '" << type << "' returned null";
+                    return std::make_shared<NullMaterial>();
+                }
             return mat;
         };
 
-        // Resolve a named material, instantiating it on first use.
-        std::set<std::string> matInFlight;
-        resolveNamed = [&](const std::string &name)
-            -> std::shared_ptr<Material>
+    // Resolve a named material, instantiating it on first use.
+    std::set<std::string> matInFlight;
+    resolveNamed = [&](const std::string &name) -> std::shared_ptr<Material>
         {
             auto it = namedMatTable.find(name);
             if (it != namedMatTable.end())
                 return it->second;
             auto descIt = desc.namedMaterials.find(name);
             if (descIt == desc.namedMaterials.end())
-            {
-                LOG(LUX_ERROR, LUX_BADHANDLE)
-                    << "Material references unknown named material '" << name
-                    << "'";
-                return std::make_shared<NullMaterial>();
-            }
+                {
+                    LOG(LUX_ERROR, LUX_BADHANDLE)
+                        << "Material references unknown named material '"
+                        << name << "'";
+                    return std::make_shared<NullMaterial>();
+                }
             if (!matInFlight.insert(name).second)
-            {
-                LOG(LUX_ERROR, LUX_SYNTAX)
-                    << "Cyclic named material reference '" << name << "'";
-                return std::make_shared<NullMaterial>();
-            }
+                {
+                    LOG(LUX_ERROR, LUX_SYNTAX)
+                        << "Cyclic named material reference '" << name << "'";
+                    return std::make_shared<NullMaterial>();
+                }
             auto mat = instantiateMaterial(descIt->second);
             matInFlight.erase(name);
             namedMatTable[name] = mat;
             return mat;
         };
 
-        // Default to matte for unbound shapes.
-        {
-            auto defaultMat = std::make_shared<MatteMaterial>(
-                std::make_shared<ConstantColorTexture>(
-                    RGBColorP(FloatP(0.9f), FloatP(0.9f), FloatP(0.9f))),
-                std::make_shared<ConstantFloatTexture>(FloatP(0.f)));
-            desc.materials.push_back(defaultMat);
-            m_bsdfTable.ptrs.push_back(defaultMat->GetBSDF(DifferentialGeometryP{}));
-        }
+    // Default to matte for unbound shapes.
+    {
+        auto defaultMat = std::make_shared<MatteMaterial>(
+            std::make_shared<ConstantColorTexture>(
+                RGBColorP(FloatP(0.9f), FloatP(0.9f), FloatP(0.9f))),
+            std::make_shared<ConstantFloatTexture>(FloatP(0.f)));
+        desc.materials.push_back(defaultMat);
+        m_bsdfTable.ptrs.push_back(
+            defaultMat->GetBSDF(DifferentialGeometryP{}));
+    }
 
-        // Instantiate named materials. resolveNamed recursively instantiates
-        // dependencies, but every entry is pushed here in map order.
-        for (const auto &kv : desc.namedMaterials)
+    // Instantiate named materials. resolveNamed recursively instantiates
+    // dependencies, but every entry is pushed here in map order.
+    for (const auto &kv : desc.namedMaterials)
         {
             m_summary.namedMaterialCount++;
             auto mat = resolveNamed(kv.first);
-            const std::uint32_t id = static_cast<std::uint32_t>(desc.materials.size());
+            const std::uint32_t id
+                = static_cast<std::uint32_t>(desc.materials.size());
             desc.materials.push_back(mat);
             m_bsdfTable.ptrs.push_back(mat->GetBSDF(DifferentialGeometryP{}));
         }
 
-        // Deduplicate inlined materials binding key -> material id.
-        std::map<std::string, std::uint32_t> matIds;
-        // Populate named materials.
-        {
-            std::uint32_t idx = 1;
-            for (const auto &kv : desc.namedMaterials)
+    // Deduplicate inlined materials binding key -> material id.
+    std::map<std::string, std::uint32_t> matIds;
+    // Populate named materials.
+    {
+        std::uint32_t idx = 1;
+        for (const auto &kv : desc.namedMaterials)
             {
                 matIds["#" + kv.first] = idx++;
             }
-        }
+    }
 
-        auto resolveMatID = [&](const MaterialBinding &m) -> std::uint32_t
+    auto resolveMatID = [&](const MaterialBinding &m) -> std::uint32_t
         {
             if (!m.valid())
                 return 0;
             if (m.isNamed)
-            {
-                auto it = matIds.find("#" + m.namedRef);
-                if (it != matIds.end())
-                    return it->second;
-                LOG(LUX_ERROR, LUX_BADHANDLE)
-                    << "Shape references unknown named material '"
-                    << m.namedRef << "'";
-                return 0;
-            }
+                {
+                    auto it = matIds.find("#" + m.namedRef);
+                    if (it != matIds.end())
+                        return it->second;
+                    LOG(LUX_ERROR, LUX_BADHANDLE)
+                        << "Shape references unknown named material '"
+                        << m.namedRef << "'";
+                    return 0;
+                }
             // Deduplicate by plugin name and parameter value.
-            const std::string key = "!" + m.pluginName + "|" + m.params.DedupKey();
+            const std::string key
+                = "!" + m.pluginName + "|" + m.params.DedupKey();
             auto it = matIds.find(key);
             if (it != matIds.end())
                 return it->second;
             auto mat = instantiateMaterial(m.params);
-            const std::uint32_t id = static_cast<std::uint32_t>(desc.materials.size());
+            const std::uint32_t id
+                = static_cast<std::uint32_t>(desc.materials.size());
             desc.materials.push_back(mat);
             m_bsdfTable.ptrs.push_back(mat->GetBSDF(DifferentialGeometryP{}));
             matIds[key] = id;
             return id;
         };
 
-        // -------------------------------------------------------------------
-        // Medium Registry
-        // -------------------------------------------------------------------
-        m_media.clear();
-        m_mediumTable.ptrs.clear();
-        auto &medReg = DynamicLoader::registeredMediums();
+    // -------------------------------------------------------------------
+    // Medium Registry
+    // -------------------------------------------------------------------
+    m_media.clear();
+    m_mediumTable.ptrs.clear();
+    auto &medReg = DynamicLoader::registeredMediums();
 
-        // Instantiate a medium from its ParamSet.
-        auto instantiateMedium =
-            [&](const ParamSet &params, const std::string &fallbackType,
-                const Transform &toWorld = Transform())
-            -> std::shared_ptr<Medium>
+    // Instantiate a medium from its ParamSet.
+    auto instantiateMedium
+        = [&](const ParamSet &params, const std::string &fallbackType,
+              const Transform &toWorld = Transform()) -> std::shared_ptr<Medium>
         {
             std::string type = params.FindOneString("type", "");
             if (type.empty())
                 type = fallbackType;
             auto it = medReg.find(type);
             if (it == medReg.end())
-            {
-                LOG(LUX_ERROR, LUX_BADHANDLE)
-                    << "No medium plugin registered as '" << type << "'";
-                // Fall back to clear so the id stays valid.
-                it = medReg.find("clear");
-                if (it == medReg.end())
-                    return nullptr;
-            }
+                {
+                    LOG(LUX_ERROR, LUX_BADHANDLE)
+                        << "No medium plugin registered as '" << type << "'";
+                    // Fall back to clear so the id stays valid.
+                    it = medReg.find("clear");
+                    if (it == medReg.end())
+                        return nullptr;
+                }
             PluginContext pctx;
             pctx.params = const_cast<ParamSet *>(&params);
             pctx.transform = toWorld;
@@ -326,23 +331,23 @@ namespace lux2
             pctx.fresnelTextures = &fresnelTexTable;
             auto med = it->second(pctx);
             if (!med)
-            {
-                LOG(LUX_ERROR, LUX_SYNTAX)
-                    << "Medium plugin '" << type << "' returned null";
-                return nullptr;
-            }
+                {
+                    LOG(LUX_ERROR, LUX_SYNTAX)
+                        << "Medium plugin '" << type << "' returned null";
+                    return nullptr;
+                }
             return med;
         };
 
-        // Clear medium at id 0.
-        {
-            auto it = medReg.find("clear");
-            if (it == medReg.end())
+    // Clear medium at id 0.
+    {
+        auto it = medReg.find("clear");
+        if (it == medReg.end())
             {
                 LOG(LUX_SEVERE, LUX_BUG)
                     << "Clear medium is not registered; volumes will misbehave";
             }
-            else
+        else
             {
                 ParamSet empty;
                 PluginContext pctx;
@@ -351,11 +356,11 @@ namespace lux2
                 m_media.push_back(clearMed);
                 m_mediumTable.ptrs.push_back(clearMed.get());
             }
-        }
+    }
 
-        // Named volumes -> ids.
-        std::map<std::string, std::uint32_t> medIds;
-        for (const auto &kv : desc.namedVolumes)
+    // Named volumes -> ids.
+    std::map<std::string, std::uint32_t> medIds;
+    for (const auto &kv : desc.namedVolumes)
         {
             auto med = instantiateMedium(kv.second, "");
             const std::uint32_t id = static_cast<std::uint32_t>(m_media.size());
@@ -364,22 +369,23 @@ namespace lux2
             medIds["#" + kv.first] = id;
         }
 
-        // Deduplicate inline media.
-        auto resolveMediumID = [&](const MediumBinding &b) -> std::uint32_t
+    // Deduplicate inline media.
+    auto resolveMediumID = [&](const MediumBinding &b) -> std::uint32_t
         {
             if (!b.valid())
                 return LUX2_MEDIUM_CLEAR; // unbound side, ambient
             if (b.isNamed)
-            {
-                auto it = medIds.find("#" + b.namedRef);
-                if (it != medIds.end())
-                    return it->second;
-                LOG(LUX_ERROR, LUX_BADHANDLE)
-                    << "Shape references unknown named volume '"
-                    << b.namedRef << "'";
-                return LUX2_MEDIUM_CLEAR;
-            }
-            const std::string key = "!" + b.pluginName + "|" + b.params.DedupKey();
+                {
+                    auto it = medIds.find("#" + b.namedRef);
+                    if (it != medIds.end())
+                        return it->second;
+                    LOG(LUX_ERROR, LUX_BADHANDLE)
+                        << "Shape references unknown named volume '"
+                        << b.namedRef << "'";
+                    return LUX2_MEDIUM_CLEAR;
+                }
+            const std::string key
+                = "!" + b.pluginName + "|" + b.params.DedupKey();
             auto it = medIds.find(key);
             if (it != medIds.end())
                 return it->second;
@@ -391,38 +397,42 @@ namespace lux2
             return id;
         };
 
-        // Region volumes become children of the ambient composite at id 0.
-        m_summary.regionCount = static_cast<int>(desc.volumeRegions.size());
-        if (!desc.volumeRegions.empty())
+    // Region volumes become children of the ambient composite at id 0.
+    m_summary.regionCount = static_cast<int>(desc.volumeRegions.size());
+    if (!desc.volumeRegions.empty())
         {
             auto composite = std::make_shared<RegionSetMedium>();
             for (const auto &rd : desc.volumeRegions)
-            {
-                auto med = instantiateMedium(rd.params, rd.name, rd.toWorld);
-                auto hom = std::dynamic_pointer_cast<HomogeneousMedium>(med);
-                if (!hom)
                 {
-                    LOG(LUX_ERROR, LUX_SYNTAX)
-                        << "Region volume '" << rd.name
-                        << "' must be homogeneous; skipped";
-                    continue;
+                    auto med
+                        = instantiateMedium(rd.params, rd.name, rd.toWorld);
+                    auto hom
+                        = std::dynamic_pointer_cast<HomogeneousMedium>(med);
+                    if (!hom)
+                        {
+                            LOG(LUX_ERROR, LUX_SYNTAX)
+                                << "Region volume '" << rd.name
+                                << "' must be homogeneous; skipped";
+                            continue;
+                        }
+                    // Region box.
+                    std::uint32_t n0 = 0, n1 = 0;
+                    const Point3f *pp0 = rd.params.FindPoint("p0", &n0);
+                    const Point3f *pp1 = rd.params.FindPoint("p1", &n1);
+                    const Point3f p0
+                        = (pp0 && n0 >= 1) ? *pp0 : Point3f(0.f, 0.f, 0.f);
+                    const Point3f p1
+                        = (pp1 && n1 >= 1) ? *pp1 : Point3f(1.f, 1.f, 1.f);
+                    // sigma_t == 0 with Le > 0 gives sigBar == 0, so the
+                    // tracked flight gathers no emission.
+                    if (hom->SigmaTMaxRGB() == 0.f && hom->LeMaxRGB() > 0.f)
+                        LOG(LUX_WARNING, LUX_SYNTAX)
+                            << "Region volume '" << rd.name
+                            << "' is emissive with zero extinction; its emission "
+                            << "is not sampled yet";
+                    hom->SetBound(BBox(p0, p1), rd.toWorld);
+                    composite->AddChild(hom);
                 }
-                // Region box.
-                std::uint32_t n0 = 0, n1 = 0;
-                const Point3f *pp0 = rd.params.FindPoint("p0", &n0);
-                const Point3f *pp1 = rd.params.FindPoint("p1", &n1);
-                const Point3f p0 = (pp0 && n0 >= 1) ? *pp0 : Point3f(0.f, 0.f, 0.f);
-                const Point3f p1 = (pp1 && n1 >= 1) ? *pp1 : Point3f(1.f, 1.f, 1.f);
-                // sigma_t == 0 with Le > 0 gives sigBar == 0, so the tracked
-                // flight gathers no emission.
-                if (hom->SigmaTMaxRGB() == 0.f && hom->LeMaxRGB() > 0.f)
-                    LOG(LUX_WARNING, LUX_SYNTAX)
-                        << "Region volume '" << rd.name
-                        << "' is emissive with zero extinction; its emission "
-                        << "is not sampled yet";
-                hom->SetBound(BBox(p0, p1), rd.toWorld);
-                composite->AddChild(hom);
-            }
             // Replace the clear medium at id 0 with the composite.
             if (!m_media.empty())
                 m_media[0] = composite;
@@ -433,57 +443,60 @@ namespace lux2
             else
                 m_mediumTable.ptrs.push_back(composite.get());
         }
-        m_summary.mediaCount = static_cast<int>(m_media.size());
+    m_summary.mediaCount = static_cast<int>(m_media.size());
 
-        auto &shapeRegistry = DynamicLoader::registeredShapes();
-        std::uint32_t nextAreaLightID = 0;
+    auto &shapeRegistry = DynamicLoader::registeredShapes();
+    std::uint32_t nextAreaLightID = 0;
 
-        // Area light sources collected during tessellation.
-        struct AreaLightRecord
-        {
-            std::string name;
-            const ParamSet *params;
-            std::uint32_t groupIndex;
-        };
-        std::vector<AreaLightRecord> areaLightRecords;
+    // Area light sources collected during tessellation.
+    struct AreaLightRecord
+    {
+        std::string name;
+        const ParamSet *params;
+        std::uint32_t groupIndex;
+    };
+    std::vector<AreaLightRecord> areaLightRecords;
 
-        for (const auto &shape : desc.shapes)
+    for (const auto &shape : desc.shapes)
         {
             m_summary.shapeCount++;
 
             std::uint32_t lightID = LUX_NO_LIGHT;
             if (shape.isAreaLight)
-            {
-                m_summary.areaLightShapeCount++;
-                if (shape.areaLightName.empty())
-                    LOG(LUX_ERROR, LUX_SYNTAX) << "Area-light shape has no light plugin name";
-                lightID = nextAreaLightID++;
-                areaLightRecords.push_back({shape.areaLightName,
-                                            &shape.areaLightParams,
-                                            shape.lightGroupIndex});
-            }
+                {
+                    m_summary.areaLightShapeCount++;
+                    if (shape.areaLightName.empty())
+                        LOG(LUX_ERROR, LUX_SYNTAX)
+                            << "Area-light shape has no light plugin name";
+                    lightID = nextAreaLightID++;
+                    areaLightRecords.push_back({ shape.areaLightName,
+                                                 &shape.areaLightParams,
+                                                 shape.lightGroupIndex });
+                }
 
-            // Instantiate the shape plugin and tessellate to world space triangles.
+            // Instantiate the shape plugin and tessellate to world space
+            // triangles.
             auto it = shapeRegistry.find(shape.name);
             if (it == shapeRegistry.end())
-            {
-                LOG(LUX_ERROR, LUX_BADHANDLE)
-                    << "No shape plugin registered as '" << shape.name << "'";
-                desc.meshes.emplace_back();
-                continue;
-            }
+                {
+                    LOG(LUX_ERROR, LUX_BADHANDLE)
+                        << "No shape plugin registered as '" << shape.name
+                        << "'";
+                    desc.meshes.emplace_back();
+                    continue;
+                }
 
             PluginContext pctx;
             pctx.params = const_cast<ParamSet *>(&shape.params);
             pctx.transform = shape.toWorld;
             std::shared_ptr<Shape> s = it->second(pctx);
             if (!s)
-            {
-                LOG(LUX_ERROR, LUX_SYNTAX)
-                    << "Shape plugin '" << shape.name << "' failed to create";
-                desc.meshes.emplace_back();
-                continue;
-            }
+                {
+                    LOG(LUX_ERROR, LUX_SYNTAX) << "Shape plugin '" << shape.name
+                                               << "' failed to create";
+                    desc.meshes.emplace_back();
+                    continue;
+                }
 
             const std::uint32_t matID = resolveMatID(shape.material);
             // Resolve mesh bound volumes.
@@ -492,29 +505,30 @@ namespace lux2
             MeshDesc md;
             s->Tessellate(Transform(), md.tris);
 
-            // Flip both geometric and shading normal so Ng and sh_n stay consistent.
+            // Flip both geometric and shading normal so Ng and sh_n stay
+            // consistent.
             if (shape.reverseOrientation ^ shape.toWorld.SwapsHandedness())
-            {
-                for (auto &td : md.tris)
                 {
-                    std::swap(td.v1, td.v2);
-                    std::swap(td.n1, td.n2);
-                    std::swap(td.uv1, td.uv2);
-                    td.n0 = -td.n0;
-                    td.n1 = -td.n1;
-                    td.n2 = -td.n2;
+                    for (auto &td : md.tris)
+                        {
+                            std::swap(td.v1, td.v2);
+                            std::swap(td.n1, td.n2);
+                            std::swap(td.uv1, td.uv2);
+                            td.n0 = -td.n0;
+                            td.n1 = -td.n1;
+                            td.n2 = -td.n2;
+                        }
                 }
-            }
 
             for (auto &td : md.tris)
-            {
-                // matID/medFront/medBack are packed 16-bit.
-                td.matID = ClampPackedID(matID, "material");
-                td.lightID = lightID;
-                // Legacy half space convention.
-                td.mediumFrontID = ClampPackedID(medOut, "medium");
-                td.mediumBackID = ClampPackedID(medIn, "medium");
-            }
+                {
+                    // matID/medFront/medBack are packed 16-bit.
+                    td.matID = ClampPackedID(matID, "material");
+                    td.lightID = lightID;
+                    // Legacy half space convention.
+                    td.mediumFrontID = ClampPackedID(medOut, "medium");
+                    td.mediumBackID = ClampPackedID(medIn, "medium");
+                }
             md.bound = s->WorldBound();
             m_summary.triangleCount += static_cast<int>(md.tris.size());
             // Record this mesh's object to world at the slot its Embree geomID
@@ -523,55 +537,56 @@ namespace lux2
             desc.meshes.push_back(std::move(md));
         }
 
-        // Build Embree accelerator from tessellated meshes.
-        m_embree = std::make_unique<EmbreeScene>();
-        m_embree->BuildFromMeshes(desc.meshes);
-        m_worldBound = m_embree->WorldBound();
+    // Build Embree accelerator from tessellated meshes.
+    m_embree = std::make_unique<EmbreeScene>();
+    m_embree->BuildFromMeshes(desc.meshes);
+    m_worldBound = m_embree->WorldBound();
 
-        // All media are registered.
-        m_mediumTable.RebuildNonVacuum();
+    // All media are registered.
+    m_mediumTable.RebuildNonVacuum();
 
-        // Record whether any material lets shadow rays through.
-        m_hasNull = false;
-        for (const BSDF *b : m_bsdfTable.ptrs)
+    // Record whether any material lets shadow rays through.
+    m_hasNull = false;
+    for (const BSDF *b : m_bsdfTable.ptrs)
         {
             if (b && has_flag(b->flags(), BSDFType::Null))
-            {
-                m_hasNull = true;
-                break;
-            }
+                {
+                    m_hasNull = true;
+                    break;
+                }
         }
 
-        // Bind resolving materials (alpha cutout mixes) to table ids.
-        {
-            MaterialIdMap ids;
-            for (size_t i = 0; i < desc.materials.size(); ++i)
-                ids.Insert(desc.materials[i].get(),
-                           static_cast<uint32_t>(i));
-            for (const BSDF *b : m_bsdfTable.ptrs)
-                if (b && b->MayResolve())
-                    const_cast<BSDF *>(b)->BindChildren(ids);
-        }
+    // Bind resolving materials (alpha cutout mixes) to table ids.
+    {
+        MaterialIdMap ids;
+        for (size_t i = 0; i < desc.materials.size(); ++i)
+            ids.Insert(desc.materials[i].get(), static_cast<uint32_t>(i));
+        for (const BSDF *b : m_bsdfTable.ptrs)
+            if (b && b->MayResolve())
+                const_cast<BSDF *>(b)->BindChildren(ids);
+    }
 
-        // Light instantiation.
-        auto &lightReg = DynamicLoader::registeredLights();
+    // Light instantiation.
+    auto &lightReg = DynamicLoader::registeredLights();
 
-        // Non-area lights are instantiated directly from their descriptors.
-        for (const auto &light : desc.lights)
+    // Non-area lights are instantiated directly from their descriptors.
+    for (const auto &light : desc.lights)
         {
             m_summary.lightCount++;
             if (light.name.empty())
-            {
-                LOG(LUX_ERROR, LUX_SYNTAX) << "Light source has no plugin name";
-                continue;
-            }
+                {
+                    LOG(LUX_ERROR, LUX_SYNTAX)
+                        << "Light source has no plugin name";
+                    continue;
+                }
             auto it = lightReg.find(light.name);
             if (it == lightReg.end())
-            {
-                LOG(LUX_ERROR, LUX_BADHANDLE)
-                    << "No light plugin registered as '" << light.name << "'";
-                continue;
-            }
+                {
+                    LOG(LUX_ERROR, LUX_BADHANDLE)
+                        << "No light plugin registered as '" << light.name
+                        << "'";
+                    continue;
+                }
             PluginContext pctx;
             pctx.params = const_cast<ParamSet *>(&light.params);
             pctx.transform = light.toWorld;
@@ -579,35 +594,36 @@ namespace lux2
             pctx.floatTextures = &floatTexTable;
             auto l = it->second(pctx);
             if (l)
-            {
-                l->SetGroup(light.lightGroupIndex);
-                m_lights.push_back(std::move(l));
-            }
+                {
+                    l->SetGroup(light.lightGroupIndex);
+                    m_lights.push_back(std::move(l));
+                }
         }
 
-        // Instantiate the area light plugin per lightID, bind the
-        // triangles tagged with that lightID.
-        for (std::size_t i = 0; i < areaLightRecords.size(); ++i)
+    // Instantiate the area light plugin per lightID, bind the
+    // triangles tagged with that lightID.
+    for (std::size_t i = 0; i < areaLightRecords.size(); ++i)
         {
             const AreaLightRecord &rec = areaLightRecords[i];
             auto it = lightReg.find(rec.name.empty() ? "area" : rec.name);
             if (it == lightReg.end())
-            {
-                LOG(LUX_ERROR, LUX_BADHANDLE)
-                    << "No area-light plugin registered as '" << rec.name << "'";
-                continue;
-            }
+                {
+                    LOG(LUX_ERROR, LUX_BADHANDLE)
+                        << "No area-light plugin registered as '" << rec.name
+                        << "'";
+                    continue;
+                }
             PluginContext pctx;
             pctx.params = const_cast<ParamSet *>(rec.params);
             pctx.colorTextures = &colorTexTable;
             pctx.floatTextures = &floatTexTable;
             auto l = it->second(pctx);
             if (!l)
-            {
-                LOG(LUX_ERROR, LUX_SYNTAX)
-                    << "Area-light plugin '" << rec.name << "' returned null";
-                continue;
-            }
+                {
+                    LOG(LUX_ERROR, LUX_SYNTAX) << "Area-light plugin '"
+                                               << rec.name << "' returned null";
+                    continue;
+                }
 
             // Gather triangles whose lightID matches this area light.
             std::vector<TriangleDesc> tris;
@@ -625,34 +641,34 @@ namespace lux2
             m_lights.push_back(std::move(l));
         }
 
-        // Build light group tables.
-        m_lightGroups = desc.lightGroups;
-        // Place groupless lights in a default group.
-        if (!m_lights.empty() && m_lightGroups.empty())
-            m_lightGroups.push_back("default");
-        const int groupCount = static_cast<int>(m_lightGroups.size());
-        m_groupLights.assign(groupCount, {});
-        m_groupInf.assign(groupCount, {});
+    // Build light group tables.
+    m_lightGroups = desc.lightGroups;
+    // Place groupless lights in a default group.
+    if (!m_lights.empty() && m_lightGroups.empty())
+        m_lightGroups.push_back("default");
+    const int groupCount = static_cast<int>(m_lightGroups.size());
+    m_groupLights.assign(groupCount, {});
+    m_groupInf.assign(groupCount, {});
 
-        // Indexed by HitP.lightID (i == lightID).
-        m_lightGroupOfArea.clear();
-        m_lightGroupOfArea.reserve(areaLightRecords.size());
-        for (const AreaLightRecord &rec : areaLightRecords)
-            m_lightGroupOfArea.push_back(static_cast<int>(rec.groupIndex));
+    // Indexed by HitP.lightID (i == lightID).
+    m_lightGroupOfArea.clear();
+    m_lightGroupOfArea.reserve(areaLightRecords.size());
+    for (const AreaLightRecord &rec : areaLightRecords)
+        m_lightGroupOfArea.push_back(static_cast<int>(rec.groupIndex));
 
-        // Per-group NEE/env list.
-        for (const auto &l : m_lights)
+    // Per-group NEE/env list.
+    for (const auto &l : m_lights)
         {
             const int g = static_cast<int>(l->group());
             if (g >= 0 && g < groupCount)
-            {
-                m_groupLights[g].push_back(l.get());
-                m_groupInf[g].push_back(l->IsInfinite() ? 1.f : 0.f);
-            }
+                {
+                    m_groupLights[g].push_back(l.get());
+                    m_groupInf[g].push_back(l->IsInfinite() ? 1.f : 0.f);
+                }
         }
 
-        // Inject the world bounding sphere radius.
-        if (m_worldBound.IsValid())
+    // Inject the world bounding sphere radius.
+    if (m_worldBound.IsValid())
         {
             const Vector3f diag = m_worldBound.Diagonal();
             const float worldRadius = 0.5f * enoki::norm(diag);
@@ -662,13 +678,13 @@ namespace lux2
                         env->SetWorldRadius(worldRadius);
         }
 
-        // Sampler/filter/camera.
-        {
-            auto &samplerReg = DynamicLoader::registeredSamplers();
-            std::string sname =
-                desc.samplerName.empty() ? "lowdiscrepancy" : desc.samplerName;
-            auto it = samplerReg.find(sname);
-            if (it == samplerReg.end())
+    // Sampler/filter/camera.
+    {
+        auto &samplerReg = DynamicLoader::registeredSamplers();
+        std::string sname
+            = desc.samplerName.empty() ? "lowdiscrepancy" : desc.samplerName;
+        auto it = samplerReg.find(sname);
+        if (it == samplerReg.end())
             {
                 // Never leave m_sampler null!
                 LOG(LUX_WARNING, LUX_NOERROR)
@@ -677,20 +693,20 @@ namespace lux2
                 sname = "lowdiscrepancy";
                 it = samplerReg.find(sname);
             }
-            if (it != samplerReg.end())
+        if (it != samplerReg.end())
             {
                 PluginContext pctx;
                 pctx.params = &desc.samplerParams;
                 m_sampler = it->second(pctx);
             }
-        }
+    }
 
-        // Pixel sampler.
-        {
-            auto &psReg = DynamicLoader::registeredPixelSamplers();
-            std::string psname = desc.samplerParams.FindOneString(
-                "pixelsampler", "lowdiscrepancy");
-            if (psname == "vegas")
+    // Pixel sampler.
+    {
+        auto &psReg = DynamicLoader::registeredPixelSamplers();
+        std::string psname = desc.samplerParams.FindOneString("pixelsampler",
+                                                              "lowdiscrepancy");
+        if (psname == "vegas")
             {
                 // Legacy sampler not ported; fall back gracefully.
                 LOG(LUX_WARNING, LUX_NOERROR)
@@ -698,46 +714,46 @@ namespace lux2
                        "'lowdiscrepancy' instead";
                 psname = "lowdiscrepancy";
             }
-            auto it = psReg.find(psname);
-            if (it == psReg.end())
+        auto it = psReg.find(psname);
+        if (it == psReg.end())
             {
                 LOG(LUX_ERROR, LUX_BADHANDLE)
                     << "No pixel sampler plugin registered as '" << psname
                     << "'; using 'lowdiscrepancy' instead";
                 it = psReg.find("lowdiscrepancy");
             }
-            if (it != psReg.end())
+        if (it != psReg.end())
             {
                 PluginContext pctx;
                 pctx.params = &desc.samplerParams;
                 m_pixelSampler = it->second(pctx);
             }
-        }
+    }
 
-        {
-            auto &filterReg = DynamicLoader::registeredFilters();
-            const std::string fname =
-                desc.filterName.empty() ? "gaussian" : desc.filterName;
-            auto it = filterReg.find(fname);
-            if (it != filterReg.end())
+    {
+        auto &filterReg = DynamicLoader::registeredFilters();
+        const std::string fname
+            = desc.filterName.empty() ? "gaussian" : desc.filterName;
+        auto it = filterReg.find(fname);
+        if (it != filterReg.end())
             {
                 PluginContext pctx;
                 pctx.params = &desc.filterParams;
                 m_filter = it->second(pctx);
             }
-            else
+        else
             {
                 LOG(LUX_ERROR, LUX_BADHANDLE)
                     << "No filter plugin registered as '" << fname << "'";
             }
-        }
+    }
 
-        {
-            auto &cameraReg = DynamicLoader::registeredCameras();
-            const std::string cname =
-                desc.cameraName.empty() ? "perspective" : desc.cameraName;
-            auto it = cameraReg.find(cname);
-            if (it != cameraReg.end())
+    {
+        auto &cameraReg = DynamicLoader::registeredCameras();
+        const std::string cname
+            = desc.cameraName.empty() ? "perspective" : desc.cameraName;
+        auto it = cameraReg.find(cname);
+        if (it != cameraReg.end())
             {
                 PluginContext pctx;
                 pctx.params = &desc.cameraParams;
@@ -745,20 +761,20 @@ namespace lux2
                 pctx.filmParams = &desc.filmParams;
                 m_camera = it->second(pctx);
             }
-            else
+        else
             {
                 LOG(LUX_ERROR, LUX_BADHANDLE)
                     << "No camera plugin registered as '" << cname << "'";
             }
-        }
+    }
 
-        // Film.
-        {
-            auto &filmReg = DynamicLoader::registeredFilms();
-            const std::string fname =
-                desc.filmName.empty() ? "fleximage" : desc.filmName;
-            auto it = filmReg.find(fname);
-            if (it != filmReg.end())
+    // Film.
+    {
+        auto &filmReg = DynamicLoader::registeredFilms();
+        const std::string fname
+            = desc.filmName.empty() ? "fleximage" : desc.filmName;
+        auto it = filmReg.find(fname);
+        if (it != filmReg.end())
             {
                 PluginContext pctx;
                 pctx.params = &desc.filmParams;
@@ -773,48 +789,49 @@ namespace lux2
                 else
                     m_film->ResumeFromFlmIfNeeded();
             }
-            else
+        else
             {
                 LOG(LUX_ERROR, LUX_BADHANDLE)
                     << "No film plugin registered as '" << fname << "'";
             }
-        }
+    }
 
-        // Surface integrator.
-        {
-            auto &siReg = DynamicLoader::registeredSurfaceIntegrators();
-            const std::string iname =
-                desc.surfIntName.empty() ? "path" : desc.surfIntName;
-            auto it = siReg.find(iname);
-            if (it != siReg.end())
+    // Surface integrator.
+    {
+        auto &siReg = DynamicLoader::registeredSurfaceIntegrators();
+        const std::string iname
+            = desc.surfIntName.empty() ? "path" : desc.surfIntName;
+        auto it = siReg.find(iname);
+        if (it != siReg.end())
             {
                 PluginContext pctx;
                 pctx.params = &desc.surfIntParams;
                 m_surfaceIntegrator = it->second(pctx);
             }
-            else
+        else
             {
                 LOG(LUX_ERROR, LUX_BADHANDLE)
-                    << "No surface integrator plugin registered as '" << iname << "'";
+                    << "No surface integrator plugin registered as '" << iname
+                    << "'";
             }
-            // Warn if the scene has media but integrator does not support.
-            if (m_mediumTable.HasMedia() && m_surfaceIntegrator &&
-                !m_surfaceIntegrator->SupportsMedia())
+        // Warn if the scene has media but integrator does not support.
+        if (m_mediumTable.HasMedia() && m_surfaceIntegrator
+            && !m_surfaceIntegrator->SupportsMedia())
             {
                 LOG(LUX_WARNING, LUX_SYNTAX)
                     << "Scene contains volumes but surface integrator '"
                     << iname
                     << "' does not support media; volumes will be ignored.";
             }
-        }
+    }
 
-        // Renderer.
-        {
-            auto &rReg = DynamicLoader::registeredRenderers();
-            std::string rname =
-                desc.rendererName.empty() ? "sampler" : desc.rendererName;
-            auto it = rReg.find(rname);
-            if (it == rReg.end())
+    // Renderer.
+    {
+        auto &rReg = DynamicLoader::registeredRenderers();
+        std::string rname
+            = desc.rendererName.empty() ? "sampler" : desc.rendererName;
+        auto it = rReg.find(rname);
+        if (it == rReg.end())
             {
                 LOG(LUX_WARNING, LUX_NOERROR)
                     << "No renderer plugin registered as '" << rname
@@ -822,43 +839,43 @@ namespace lux2
                 rname = "sampler";
                 it = rReg.find(rname);
             }
-            if (it != rReg.end())
+        if (it != rReg.end())
             {
                 PluginContext pctx;
                 pctx.params = &desc.rendererParams;
                 m_renderer = it->second(pctx);
             }
-            else
+        else
             {
                 LOG(LUX_ERROR, LUX_BADHANDLE)
                     << "Renderer registry has no 'sampler' fallback.";
             }
-        }
+    }
 
-        // Keep the materials alive.
-        m_materials = desc.materials;
+    // Keep the materials alive.
+    m_materials = desc.materials;
 
-        // Resolve autofocus now that geometry is committed.
-        if (m_camera && m_embree)
-            m_camera->AutoFocus(m_embree.get());
+    // Resolve autofocus now that geometry is committed.
+    if (m_camera && m_embree)
+        m_camera->AutoFocus(m_embree.get());
 
-        // Resolve the medium enclosing each path origin.
-        if (m_embree && m_mediumTable.HasMedia())
+    // Resolve the medium enclosing each path origin.
+    if (m_embree && m_mediumTable.HasMedia())
         {
             Point3f op;
             if (m_camera && m_camera->OriginPoint(&op))
                 m_cameraMedium = m_embree->MediumIDAt(op);
             for (const auto &l : m_lights)
-            {
-                if (l->IsInfinite() || !l->OriginPoint(&op))
-                    continue;
-                const std::uint32_t med = m_embree->MediumIDAt(op);
-                if (med != LUX2_MEDIUM_CLEAR)
-                    m_lightMedium[l.get()] = med;
-            }
+                {
+                    if (l->IsInfinite() || !l->OriginPoint(&op))
+                        continue;
+                    const std::uint32_t med = m_embree->MediumIDAt(op);
+                    if (med != LUX2_MEDIUM_CLEAR)
+                        m_lightMedium[l.get()] = med;
+                }
         }
 
-        m_committed = true;
-    }
+    m_committed = true;
+}
 
 } // namespace lux2

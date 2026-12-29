@@ -28,15 +28,16 @@
 namespace lux2
 {
 
-    std::shared_ptr<Filter> GaussianFilter::CreateFilter(const PluginContext &ctx)
-    {
-        const ParamSet &params = ctx.Params();
-        const float xw = params.FindOneFloat("xwidth", 2.f);
-        const float yw = params.FindOneFloat("ywidth", 2.f);
-        const float alpha = params.FindOneFloat("alpha", 1.f);
-        return std::make_shared<GaussianFilter>(xw, yw, alpha);
-    }
+std::shared_ptr<Filter>
+GaussianFilter::CreateFilter(const PluginContext &ctx)
+{
+    const ParamSet &params = ctx.Params();
+    const float xw = params.FindOneFloat("xwidth", 2.f);
+    const float yw = params.FindOneFloat("ywidth", 2.f);
+    const float alpha = params.FindOneFloat("alpha", 1.f);
+    return std::make_shared<GaussianFilter>(xw, yw, alpha);
+}
 
-    LUX2_REGISTER_FILTER(GaussianFilter, "gaussian");
+LUX2_REGISTER_FILTER(GaussianFilter, "gaussian");
 
 } // namespace lux2

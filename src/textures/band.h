@@ -29,48 +29,49 @@
 
 namespace lux2
 {
-    class PluginContext;
+class PluginContext;
 
-    // Multisegment blend given ascending `offsets` and one texture per offset.
-    class BandTexture : public Texture<FloatP>
+// Multisegment blend given ascending `offsets` and one texture per offset.
+class BandTexture : public Texture<FloatP>
+{
+  public:
+    BandTexture(std::vector<float> offsets,
+                std::vector<std::shared_ptr<Texture<FloatP>>> tex,
+                std::shared_ptr<Texture<FloatP>> amount)
+        : m_offsets(std::move(offsets)), m_tex(std::move(tex)),
+          m_amount(std::move(amount))
     {
-    public:
-        BandTexture(std::vector<float> offsets,
-                    std::vector<std::shared_ptr<Texture<FloatP>>> tex,
-                    std::shared_ptr<Texture<FloatP>> amount)
-            : m_offsets(std::move(offsets)), m_tex(std::move(tex)),
-              m_amount(std::move(amount))
-        {
-        }
+    }
 
-        FloatP Evaluate(const DifferentialGeometryP &dg,
-                        const SpectrumWavelengthsP &sw,
-                        MaskP active = MaskP(true)) const override;
+    FloatP Evaluate(const DifferentialGeometryP &dg,
+                    const SpectrumWavelengthsP &sw,
+                    MaskP active = MaskP(true)) const override;
 
-        void GetDuv(const DifferentialGeometryP &dg, FloatP *du,
-                    FloatP *dv) const override;
+    void GetDuv(const DifferentialGeometryP &dg, FloatP *du,
+                FloatP *dv) const override;
 
-        bool IsConstant() const override
-        {
-            for (const auto &t : m_tex)
-                if (!t->IsConstant())
-                    return false;
-            return m_amount->IsConstant();
-        }
+    bool
+    IsConstant() const override
+    {
+        for (const auto &t : m_tex)
+            if (!t->IsConstant())
+                return false;
+        return m_amount->IsConstant();
+    }
 
-        static std::shared_ptr<FloatTexture> CreateFloatTexture(
-            const PluginContext &ctx);
-        static std::shared_ptr<ColorTexture> CreateColorTexture(
-            const PluginContext &ctx);
+    static std::shared_ptr<FloatTexture>
+    CreateFloatTexture(const PluginContext &ctx);
+    static std::shared_ptr<ColorTexture>
+    CreateColorTexture(const PluginContext &ctx);
 
-    private:
-        // Per lane clamped segment index in [1, n-1] for the given amount.
-        Int32P SegmentIndex(const FloatP &a) const;
+  private:
+    // Per lane clamped segment index in [1, n-1] for the given amount.
+    Int32P SegmentIndex(const FloatP &a) const;
 
-        std::vector<float> m_offsets;
-        std::vector<std::shared_ptr<Texture<FloatP>>> m_tex;
-        std::shared_ptr<Texture<FloatP>> m_amount;
-    };
+    std::vector<float> m_offsets;
+    std::vector<std::shared_ptr<Texture<FloatP>>> m_tex;
+    std::shared_ptr<Texture<FloatP>> m_amount;
+};
 
 } // namespace lux2
 

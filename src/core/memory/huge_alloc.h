@@ -30,47 +30,46 @@
 
 namespace lux2
 {
-    // Allocation primitive for large buffers.
-    void *HugeAlloc(std::size_t bytes);
-    void HugeFree(void *ptr, std::size_t bytes) noexcept;
+// Allocation primitive for large buffers.
+void *HugeAlloc(std::size_t bytes);
+void HugeFree(void *ptr, std::size_t bytes) noexcept;
 
-    // True if the hugepage path is compiled in.
-    bool HugePagesEnabled();
+// True if the hugepage path is compiled in.
+bool HugePagesEnabled();
 
-    // STL allocator adapter over HugeAlloc/HugeFree.
-    template <class T>
-    struct HugeAllocator
+// STL allocator adapter over HugeAlloc/HugeFree.
+template <class T> struct HugeAllocator
+{
+    using value_type = T;
+
+    HugeAllocator() = default;
+    template <class U> HugeAllocator(const HugeAllocator<U> &) {}
+
+    T *
+    allocate(std::size_t n)
     {
-        using value_type = T;
+        return static_cast<T *>(HugeAlloc(n * sizeof(T)));
+    }
+    void
+    deallocate(T *p, std::size_t n) noexcept
+    {
+        HugeFree(p, n * sizeof(T));
+    }
+    template <class U>
+    bool
+    operator==(const HugeAllocator<U> &) const
+    {
+        return true;
+    }
+    template <class U>
+    bool
+    operator!=(const HugeAllocator<U> &) const
+    {
+        return false;
+    }
+};
 
-        HugeAllocator() = default;
-        template <class U>
-        HugeAllocator(const HugeAllocator<U> &)
-        {
-        }
-
-        T *allocate(std::size_t n)
-        {
-            return static_cast<T *>(HugeAlloc(n * sizeof(T)));
-        }
-        void deallocate(T *p, std::size_t n) noexcept
-        {
-            HugeFree(p, n * sizeof(T));
-        }
-        template <class U>
-        bool operator==(const HugeAllocator<U> &) const
-        {
-            return true;
-        }
-        template <class U>
-        bool operator!=(const HugeAllocator<U> &) const
-        {
-            return false;
-        }
-    };
-
-    template <class T>
-    using HugeVector = std::vector<T, HugeAllocator<T>>;
+template <class T> using HugeVector = std::vector<T, HugeAllocator<T>>;
 
 } // namespace lux2
 

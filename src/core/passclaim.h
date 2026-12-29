@@ -28,34 +28,34 @@
 namespace lux2
 {
 
-    // One counter per light group so passes are claimed independently.
-    constexpr int kMaxGroups = 256;
+// One counter per light group so passes are claimed independently.
+constexpr int kMaxGroups = 256;
 
-    // Shared pass ticket counter.
-    struct alignas(128) PassCounter
-    {
-        std::atomic<uint64_t> next{0};
-    };
+// Shared pass ticket counter.
+struct alignas(128) PassCounter
+{
+    std::atomic<uint64_t> next{ 0 };
+};
 
-    struct SharedControl
-    {
-        PassCounter pass[kMaxGroups];
-    };
+struct SharedControl
+{
+    PassCounter pass[kMaxGroups];
+};
 
-    static_assert(std::atomic<uint64_t>::is_always_lock_free,
-                  "PassCounter must be lock-free for cross-process sharing");
+static_assert(std::atomic<uint64_t>::is_always_lock_free,
+              "PassCounter must be lock-free for cross-process sharing");
 
-    // Null in a normal single-process render.
-    inline SharedControl *g_shared = nullptr;
+// Null in a normal single-process render.
+inline SharedControl *g_shared = nullptr;
 
-    // Global sample identity for a pass within a light group.
-    inline uint64_t ClaimPass(int group, uint64_t localPass)
-    {
-        return g_shared
-                   ? g_shared->pass[group].next.fetch_add(
-                         1, std::memory_order_relaxed)
-                   : localPass;
-    }
+// Global sample identity for a pass within a light group.
+inline uint64_t
+ClaimPass(int group, uint64_t localPass)
+{
+    return g_shared ? g_shared->pass[group].next.fetch_add(
+                          1, std::memory_order_relaxed)
+                    : localPass;
+}
 
 } // namespace lux2
 

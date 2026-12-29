@@ -28,14 +28,15 @@
 namespace lux2
 {
 
-    std::shared_ptr<Filter> CatmullRomFilter::CreateFilter(const PluginContext &ctx)
-    {
-        const ParamSet &params = ctx.Params();
-        const float xw = params.FindOneFloat("xwidth", 4.f);
-        const float yw = params.FindOneFloat("ywidth", 4.f);
-        return std::make_shared<CatmullRomFilter>(xw, yw);
-    }
+std::shared_ptr<Filter>
+CatmullRomFilter::CreateFilter(const PluginContext &ctx)
+{
+    const ParamSet &params = ctx.Params();
+    const float xw = params.FindOneFloat("xwidth", 4.f);
+    const float yw = params.FindOneFloat("ywidth", 4.f);
+    return std::make_shared<CatmullRomFilter>(xw, yw);
+}
 
-    LUX2_REGISTER_FILTER(CatmullRomFilter, "catmullrom");
+LUX2_REGISTER_FILTER(CatmullRomFilter, "catmullrom");
 
 } // namespace lux2

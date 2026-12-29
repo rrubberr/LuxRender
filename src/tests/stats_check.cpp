@@ -28,47 +28,102 @@
 
 using namespace lux2;
 
-namespace {
+namespace
+{
 
 int g_failures = 0;
 
-void Check(bool cond, const char *what) {
-    if (!cond) {
-        std::cerr << "  FAIL: " << what << std::endl;
-        ++g_failures;
-    } else {
-        std::cout << "  ok:   " << what << std::endl;
-    }
+void
+Check(bool cond, const char *what)
+{
+    if (!cond)
+        {
+            std::cerr << "  FAIL: " << what << std::endl;
+            ++g_failures;
+        }
+    else
+        {
+            std::cout << "  ok:   " << what << std::endl;
+        }
 }
 
-bool RelClose(double a, double b, double tol) {
+bool
+RelClose(double a, double b, double tol)
+{
     return std::fabs(a - b) <= tol * (1.0 + std::fabs(a) + std::fabs(b));
 }
 
 // A Film whose sample count and halt parameters are set by the test.
-class FakeFilm : public Film {
-public:
+class FakeFilm : public Film
+{
+  public:
     FakeFilm(int xres, int yres) : m_xres(xres), m_yres(yres) {}
 
-    int XRes() const override { return m_xres; }
-    int YRes() const override { return m_yres; }
-    int HaltSpp() const override { return m_haltSpp; }
-    int HaltTime() const override { return m_haltTime; }
+    int
+    XRes() const override
+    {
+        return m_xres;
+    }
+    int
+    YRes() const override
+    {
+        return m_yres;
+    }
+    int
+    HaltSpp() const override
+    {
+        return m_haltSpp;
+    }
+    int
+    HaltTime() const override
+    {
+        return m_haltTime;
+    }
 
-    void Splat(const FloatP &, const FloatP &, const SWCSpectrumP &,
-               const SpectrumWavelengthsP &, const FloatP &, const FloatP &,
-               const FloatP &) override {}
-    void Merge(Film *) override {}
-    bool WriteImage(ImageType) override { return true; }
+    void
+    Splat(const FloatP &, const FloatP &, const SWCSpectrumP &,
+          const SpectrumWavelengthsP &, const FloatP &, const FloatP &,
+          const FloatP &) override
+    {
+    }
+    void
+    Merge(Film *) override
+    {
+    }
+    bool
+    WriteImage(ImageType) override
+    {
+        return true;
+    }
 
-    void AddSampleCount(double n) override { m_sampleCount += n; }
-    double SampleCount() const override { return m_sampleCount; }
+    void
+    AddSampleCount(double n) override
+    {
+        m_sampleCount += n;
+    }
+    double
+    SampleCount() const override
+    {
+        return m_sampleCount;
+    }
 
-    void SetSampleCount(double s) { m_sampleCount = s; }
-    void SetHaltSpp(int h) { m_haltSpp = h; }
-    void SetHaltTime(int h) { m_haltTime = h; }
+    void
+    SetSampleCount(double s)
+    {
+        m_sampleCount = s;
+    }
+    void
+    SetHaltSpp(int h)
+    {
+        m_haltSpp = h;
+    }
+    void
+    SetHaltTime(int h)
+    {
+        m_haltTime = h;
+    }
 
-private:
+  private:
     int m_xres, m_yres;
     double m_sampleCount = 0.0;
     int m_haltSpp = 0;
@@ -76,14 +131,19 @@ private:
 };
 
 // A minimal Queryable to exercise the attribute model and registry directly.
-class Probe : public Queryable {
-public:
-    Probe() : Queryable("probe") {
-        AddIntAttribute(*this, "count", "an int", [this] { return m_count; },
-                        [this](int v) { m_count = v; });
-        AddDoubleAttribute(*this, "ratio", "a double", [this] { return m_ratio; });
-        AddStringAttribute(*this, "label", "a string", [this] { return m_label; },
-                           [this](const std::string &s) { m_label = s; });
+class Probe : public Queryable
+{
+  public:
+    Probe() : Queryable("probe")
+    {
+        AddIntAttribute(
+            *this, "count", "an int", [this] { return m_count; },
+            [this](int v) { m_count = v; });
+        AddDoubleAttribute(*this, "ratio", "a double",
+                           [this] { return m_ratio; });
+        AddStringAttribute(
+            *this, "label", "a string", [this] { return m_label; },
+            [this](const std::string &s) { m_label = s; });
         AddBoolAttribute(*this, "flag", "a bool", [this] { return m_flag; });
     }
 
@@ -93,7 +153,9 @@ public:
     bool m_flag = true;
 };
 
-void CheckAttributes() {
+void
+CheckAttributes()
+{
     Probe p;
     Check(p.HasAttribute("count"), "HasAttribute finds registered int");
     Check(!p.HasAttribute("missing"), "HasAttribute false for unknown");
@@ -114,11 +176,14 @@ void CheckAttributes() {
 
     // Type mismatch throws.
     bool threw = false;
-    try {
-        (void)p["count"].BoolValue();
-    } catch (...) {
-        threw = true;
-    }
+    try
+        {
+            (void)p["count"].BoolValue();
+        }
+    catch (...)
+        {
+            threw = true;
+        }
     Check(threw, "int->bool getter throws");
 
     // Setters: writable vs read-only.
@@ -128,18 +193,23 @@ void CheckAttributes() {
     Check(p.m_label == "world", "string setter mutates");
 
     threw = false;
-    try {
-        p["ratio"].Set(1.0); // ratio registered read-only
-    } catch (...) {
-        threw = true;
-    }
+    try
+        {
+            p["ratio"].Set(1.0); // ratio registered read-only
+        }
+    catch (...)
+        {
+            threw = true;
+        }
     Check(threw, "read-only setter throws");
 }
 
-void CheckTemplate() {
+void
+CheckTemplate()
+{
     Probe p;
-    const std::string out =
-        FormatTemplate(p, "%count%/%ratio% %label% 100%% done");
+    const std::string out
+        = FormatTemplate(p, "%count%/%ratio% %label% 100%% done");
     Check(out == "7/0.25 hello 100% done",
           "FormatTemplate expands tokens and escapes %%");
 
@@ -148,7 +218,9 @@ void CheckTemplate() {
           "FormatTemplate drops unknown tokens");
 }
 
-void CheckRegistry() {
+void
+CheckRegistry()
+{
     Probe p;
     QueryableRegistry reg;
     reg.Insert(&p);
@@ -172,7 +244,9 @@ void CheckRegistry() {
     Check(!reg.Has("probe"), "registry Has false after Erase");
 }
 
-void CheckStatsMath() {
+void
+CheckStatsMath()
+{
     // 100x50 crop = 5000 pixels.
     FakeFilm film(100, 50);
     film.SetSampleCount(20.0); // per-pixel spp
@@ -180,7 +254,8 @@ void CheckStatsMath() {
 
     RenderStatistics stats(film, /*threadCount=*/8);
 
-    Check(RelClose(stats.PixelCount(), 5000.0, 1e-9), "PixelCount = XCount*YCount");
+    Check(RelClose(stats.PixelCount(), 5000.0, 1e-9),
+          "PixelCount = XCount*YCount");
     Check(RelClose(stats.SamplesPerPixel(), 20.0, 1e-9),
           "SamplesPerPixel reads film per-pixel count");
     Check(RelClose(stats.PercentHaltSppComplete(), 50.0, 1e-6),
@@ -217,26 +292,30 @@ void CheckStatsMath() {
     // verify SamplesPerSecond = total samples / elapsed.
     stats.Stop();
     const double et = stats.ElapsedTime();
-    if (et > 0.0) {
-        const double expect = film.SampleCount() * stats.PixelCount() / et;
-        Check(RelClose(stats.SamplesPerSecond(), expect, 1e-6),
-              "SamplesPerSecond = total samples / elapsed");
-    } else {
-        Check(true, "SamplesPerSecond (elapsed==0 branch skipped)");
-    }
+    if (et > 0.0)
+        {
+            const double expect = film.SampleCount() * stats.PixelCount() / et;
+            Check(RelClose(stats.SamplesPerSecond(), expect, 1e-6),
+                  "SamplesPerSecond = total samples / elapsed");
+        }
+    else
+        {
+            Check(true, "SamplesPerSecond (elapsed==0 branch skipped)");
+        }
 
     // Efficiency is the deferred seam: present but zero.
     Check(stats.Efficiency() == 0.0, "Efficiency returns 0 (deferred seam)");
 }
 
-void CheckFormatted() {
+void
+CheckFormatted()
+{
     FakeFilm film(64, 64);
     film.SetSampleCount(8.0);
     film.SetHaltSpp(16);
     RenderStatistics stats(film, 4);
 
-    const std::string rec =
-        stats.formattedLong->GetRecommendedString();
+    const std::string rec = stats.formattedLong->GetRecommendedString();
     Check(!rec.empty(), "FormattedLong recommended string non-empty");
     // spp is 8 of 16 -> the percent token should show 50%.
     Check(rec.find("50%") != std::string::npos,
@@ -244,12 +323,13 @@ void CheckFormatted() {
     Check(rec.find("S/p") != std::string::npos,
           "recommended string contains S/p unit");
 
-    const std::string recShort =
-        stats.formattedShort->GetRecommendedString();
+    const std::string recShort = stats.formattedShort->GetRecommendedString();
     Check(!recShort.empty(), "FormattedShort recommended string non-empty");
 }
 
-void CheckCApi() {
+void
+CheckCApi()
+{
     Context2 ctx;
     Context2::SetActive(&ctx);
 
@@ -262,12 +342,13 @@ void CheckCApi() {
     Check(luxGetAttributeType("probe", "ratio") == LUX_ATTRIBUTETYPE_DOUBLE,
           "luxGetAttributeType maps double");
 
-    Check(luxGetIntAttribute("probe", "count") == 7, "luxGetIntAttribute value");
+    Check(luxGetIntAttribute("probe", "count") == 7,
+          "luxGetIntAttribute value");
     Check(luxGetDoubleAttribute("probe", "ratio") == 0.25,
           "luxGetDoubleAttribute value");
     Check(luxGetBoolAttribute("probe", "flag"), "luxGetBoolAttribute value");
 
-    char buf[64] = {0};
+    char buf[64] = { 0 };
     luxGetStringAttribute("probe", "label", buf, sizeof(buf));
     Check(std::strcmp(buf, "hello") == 0, "luxGetStringAttribute copies value");
 
@@ -292,7 +373,9 @@ void CheckCApi() {
 
 } // namespace
 
-int main() {
+int
+main()
+{
     std::cout << "== Queryable attributes ==" << std::endl;
     CheckAttributes();
     std::cout << "== Template formatter ==" << std::endl;
@@ -306,10 +389,11 @@ int main() {
     std::cout << "== Queryable C-API ==" << std::endl;
     CheckCApi();
 
-    if (g_failures == 0) {
-        std::cout << "\nlux2statscheck: ALL CHECKS PASSED" << std::endl;
-        return 0;
-    }
+    if (g_failures == 0)
+        {
+            std::cout << "\nlux2statscheck: ALL CHECKS PASSED" << std::endl;
+            return 0;
+        }
     std::cerr << "\nlux2statscheck: " << g_failures << " CHECK(S) FAILED"
               << std::endl;
     return 1;

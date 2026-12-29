@@ -31,32 +31,32 @@
 
 namespace lux2
 {
-    // Diagnostic configuration.
-    struct DiagConfig
-    {
-        bool noMis = false;    // w = 1 (isolates each strategy's Lc)
-        float misPower = 2.f;  // exponent p in the power heuristic (0,1,2)
-        bool diag = false;     // enable DiagStore tallies and firefly recorder
-        float threshold = 0.f; // firefly record threshold (0 = off)
-    };
+// Diagnostic configuration.
+struct DiagConfig
+{
+    bool noMis = false;    // w = 1 (isolates each strategy's Lc)
+    float misPower = 2.f;  // exponent p in the power heuristic (0,1,2)
+    bool diag = false;     // enable DiagStore tallies and firefly recorder
+    float threshold = 0.f; // firefly record threshold (0 = off)
+};
 
-    // Bidirectional's estimator state and debug accumulator.
-    struct WalkCtx : TileCtx
-    {
-        const Camera *camera = nullptr;
-        int eyeDepth = 8, lightDepth = 8;
-        // Total-vertex cap for the O(1) MIS recursion, so a connection (t,s) is
-        // emitted only when s + t <= vMax.
-        int vMax = 9;
-        FloatP eyeRR, lightRR; // eyeThreshold, lightThreshold
-        UInt32P cameraMediumID = UInt32P(LUX2_MEDIUM_CLEAR);
-        // Verify that uniform area conversions of a solid angle
-        // pdf recover the selection pdf.
-        bool checkDensity = false;
-        // Diagnostic accumulator.
-        BidirDiagLocal *diag = nullptr;
-        DiagConfig cfg;
-    };
+// Bidirectional's estimator state and debug accumulator.
+struct WalkCtx : TileCtx
+{
+    const Camera *camera = nullptr;
+    int eyeDepth = 8, lightDepth = 8;
+    // Total-vertex cap for the O(1) MIS recursion, so a connection (t,s) is
+    // emitted only when s + t <= vMax.
+    int vMax = 9;
+    FloatP eyeRR, lightRR; // eyeThreshold, lightThreshold
+    UInt32P cameraMediumID = UInt32P(LUX2_MEDIUM_CLEAR);
+    // Verify that uniform area conversions of a solid angle
+    // pdf recover the selection pdf.
+    bool checkDensity = false;
+    // Diagnostic accumulator.
+    BidirDiagLocal *diag = nullptr;
+    DiagConfig cfg;
+};
 
 } // namespace lux2
 

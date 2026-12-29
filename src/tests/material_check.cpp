@@ -44,23 +44,35 @@
 
 using namespace lux2;
 
-namespace {
+namespace
+{
 
 int g_failures = 0;
 
-void Check(bool cond, const char *what) {
-    if (!cond) {
-        std::cerr << "  FAIL: " << what << std::endl;
-        ++g_failures;
-    } else {
-        std::cout << "  ok:   " << what << std::endl;
-    }
+void
+Check(bool cond, const char *what)
+{
+    if (!cond)
+        {
+            std::cerr << "  FAIL: " << what << std::endl;
+            ++g_failures;
+        }
+    else
+        {
+            std::cout << "  ok:   " << what << std::endl;
+        }
 }
 
 template <typename P>
-auto lane(const P &v, size_t i) { return v[i]; }
+auto
+lane(const P &v, size_t i)
+{
+    return v[i];
+}
 
-DifferentialGeometryP MakeDG() {
+DifferentialGeometryP
+MakeDG()
+{
     DifferentialGeometryP dg;
     dg.p = Point3fP(FloatP(0.f), FloatP(0.f), FloatP(0.f));
     dg.n = Normal3fP(FloatP(0.f), FloatP(0.f), FloatP(1.f));
@@ -75,13 +87,17 @@ DifferentialGeometryP MakeDG() {
     return dg;
 }
 
-SpectrumWavelengthsP MakeSW() {
+SpectrumWavelengthsP
+MakeSW()
+{
     SpectrumWavelengthsP sw;
     sw.Sample(FloatP(0.5f));
     return sw;
 }
 
-std::shared_ptr<MatteMaterial> MakeMatte(float sigmaDeg) {
+std::shared_ptr<MatteMaterial>
+MakeMatte(float sigmaDeg)
+{
     auto kd = std::make_shared<ConstantColorTexture>(
         RGBColorP(FloatP(0.8f), FloatP(0.8f), FloatP(0.8f)));
     auto sigma = std::make_shared<ConstantFloatTexture>(FloatP(sigmaDeg));
@@ -91,22 +107,28 @@ std::shared_ptr<MatteMaterial> MakeMatte(float sigmaDeg) {
 // wo on the +n hemisphere (lux2 convention: wo = -incidentDir, face-forward).
 // Reflection requires wi on the same hemisphere as wo (sameHemisphere and
 // sideTest both key off it), so every reflection case uses this.
-Vector3fP MakeWoRefl() {
+Vector3fP
+MakeWoRefl()
+{
     Vector3fP wo(FloatP(0.3f), FloatP(-0.2f), FloatP(1.f));
     return enoki::normalize(wo);
 }
 
-void CheckFlags() {
+void
+CheckFlags()
+{
     auto m = MakeMatte(0.f);
     // Legacy matte is two-sided: FrontSide | BackSide.
-    const uint32_t expected = uint32_t(BSDFType::DiffuseReflection) |
-                              uint32_t(BSDFType::FrontSide) |
-                              uint32_t(BSDFType::BackSide);
+    const uint32_t expected = uint32_t(BSDFType::DiffuseReflection)
+                              | uint32_t(BSDFType::FrontSide)
+                              | uint32_t(BSDFType::BackSide);
     Check(m->flags() == expected,
           "matte flags == DiffuseReflection | Front | Back");
 }
 
-void CheckSample() {
+void
+CheckSample()
+{
     auto m = MakeMatte(0.f);
     const DifferentialGeometryP dg = MakeDG();
     const SpectrumWavelengthsP sw = MakeSW();
@@ -114,21 +136,26 @@ void CheckSample() {
 
     BSDFSampleP s;
     s.pdf = FloatP(-999.f);
-    m->SampleF(sw, wo, dg, FloatP(0.37f), FloatP(0.61f), FloatP(0.5f),
-               &s, TransportMode::Radiance, uint32_t(BSDFType::All),
-               MaskP(true));
+    m->SampleF(sw, wo, dg, FloatP(0.37f), FloatP(0.61f), FloatP(0.5f), &s,
+               TransportMode::Radiance, uint32_t(BSDFType::All), MaskP(true));
 
-    bool pdfOk = true, fFinite = true, hemiOk = true, typeOk = true, specOk = true;
-    for (size_t i = 0; i < PACKET_WIDTH; ++i) {
-        if (!(lane(s.pdf, i) >= 0.f)) pdfOk = false;
-        float x = lane(s.f, i);
-        if (!(x >= 0.f) || !(x < 1e30f)) fFinite = false;
-        float dn = lane(s.wi, 2)[i];  // z component (n == +Z)
-        if (!(dn > 0.f)) hemiOk = false;
-        if (lane(s.sampledType, i) != uint32_t(BSDFType::DiffuseReflection))
-            typeOk = false;
-        if (lane(s.specular, i)) specOk = false;
-    }
+    bool pdfOk = true, fFinite = true, hemiOk = true, typeOk = true,
+         specOk = true;
+    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        {
+            if (!(lane(s.pdf, i) >= 0.f))
+                pdfOk = false;
+            float x = lane(s.f, i);
+            if (!(x >= 0.f) || !(x < 1e30f))
+                fFinite = false;
+            float dn = lane(s.wi, 2)[i]; // z component (n == +Z)
+            if (!(dn > 0.f))
+                hemiOk = false;
+            if (lane(s.sampledType, i) != uint32_t(BSDFType::DiffuseReflection))
+                typeOk = false;
+            if (lane(s.specular, i))
+                specOk = false;
+        }
     Check(pdfOk, "SampleF pdf >= 0 on every lane");
     Check(fFinite, "SampleF f finite and non-negative");
     Check(hemiOk, "SampleF wi on the +n hemisphere");
@@ -136,30 +163,36 @@ void CheckSample() {
     Check(specOk, "SampleF specular == false");
 }
 
-void CheckPdf() {
+void
+CheckPdf()
+{
     auto m = MakeMatte(0.f);
     const DifferentialGeometryP dg = MakeDG();
     const SpectrumWavelengthsP sw = MakeSW();
     const Vector3fP wo = MakeWoRefl();
 
     // Front-side direction: expect cos(theta) * INVPI.
-    Vector3fP wiF = enoki::normalize(Vector3fP(FloatP(0.2f), FloatP(0.1f), FloatP(0.9f)));
+    Vector3fP wiF
+        = enoki::normalize(Vector3fP(FloatP(0.2f), FloatP(0.1f), FloatP(0.9f)));
     FloatP pdfF = m->Pdf(sw, wiF, wo, dg, uint32_t(BSDFType::All),
                          TransportMode::Radiance, MaskP(true));
     float cosT = 0.9f / std::sqrt(0.2f * 0.2f + 0.1f * 0.1f + 0.9f * 0.9f);
     float expect = cosT * INVPI;
     bool frontOk = true;
     for (size_t i = 0; i < PACKET_WIDTH; ++i)
-        if (std::fabs(lane(pdfF, i) - expect) > 1e-4f) frontOk = false;
+        if (std::fabs(lane(pdfF, i) - expect) > 1e-4f)
+            frontOk = false;
     Check(frontOk, "Pdf == cos(theta)*INVPI on the front side");
 
     // Back-side direction: expect 0.
-    Vector3fP wiB = enoki::normalize(Vector3fP(FloatP(0.2f), FloatP(0.1f), FloatP(-0.9f)));
+    Vector3fP wiB = enoki::normalize(
+        Vector3fP(FloatP(0.2f), FloatP(0.1f), FloatP(-0.9f)));
     FloatP pdfB = m->Pdf(sw, wiB, wo, dg, uint32_t(BSDFType::All),
                          TransportMode::Radiance, MaskP(true));
     bool backOk = true;
     for (size_t i = 0; i < PACKET_WIDTH; ++i)
-        if (std::fabs(lane(pdfB, i)) > 1e-6f) backOk = false;
+        if (std::fabs(lane(pdfB, i)) > 1e-6f)
+            backOk = false;
     Check(backOk, "Pdf == 0 on the back side");
 }
 
@@ -167,15 +200,16 @@ void CheckPdf() {
 // Under the new BSDFSampleP contract f is the multiplier the integrator
 // applies directly (T *= f): the cosine/pdf factors cancel, so at
 // sigma == 0 f equals kd, not kd/pi.
-float MeanLobeRatio(const MatteMaterial &m) {
+float
+MeanLobeRatio(const MatteMaterial &m)
+{
     const DifferentialGeometryP dg = MakeDG();
     const SpectrumWavelengthsP sw = MakeSW();
     const Vector3fP wo = MakeWoRefl();
 
     BSDFSampleP s;
-    m.SampleF(sw, wo, dg, FloatP(0.37f), FloatP(0.61f), FloatP(0.5f),
-              &s, TransportMode::Radiance, uint32_t(BSDFType::All),
-              MaskP(true));
+    m.SampleF(sw, wo, dg, FloatP(0.37f), FloatP(0.61f), FloatP(0.5f), &s,
+              TransportMode::Radiance, uint32_t(BSDFType::All), MaskP(true));
 
     // kd for the constant color at this SW.
     ConstantColorTexture kd(
@@ -183,22 +217,26 @@ float MeanLobeRatio(const MatteMaterial &m) {
     SWCSpectrumP kdS = kd.Evaluate(dg, sw, MaskP(true));
 
     float sum = 0.f;
-    for (size_t i = 0; i < PACKET_WIDTH; ++i) {
-        float lobe = lane(s.f, i);
-        float ref = lane(kdS, i);
-        sum += (lobe - ref);
-    }
+    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        {
+            float lobe = lane(s.f, i);
+            float ref = lane(kdS, i);
+            sum += (lobe - ref);
+        }
     return sum / float(PACKET_WIDTH);
 }
 
-void CheckLambertian() {
+void
+CheckLambertian()
+{
     auto m = MakeMatte(0.f);
     float diff = MeanLobeRatio(*m);
-    Check(std::fabs(diff) < 1e-4f,
-          "sigma==0 folded f equals kd (Lambertian)");
+    Check(std::fabs(diff) < 1e-4f, "sigma==0 folded f equals kd (Lambertian)");
 }
 
-void CheckOrenNayar() {
+void
+CheckOrenNayar()
+{
     auto m = MakeMatte(35.f);
     float diff = MeanLobeRatio(*m);
     // At sigma>0 the Oren--Nayar lobe must differ from the Lambertian kd.
@@ -209,7 +247,9 @@ void CheckOrenNayar() {
 // -----------------------------------------------------------------------
 // D.2 metal2 (Schlick microfacet + FULL FresnelGeneral).
 // -----------------------------------------------------------------------
-std::shared_ptr<Metal2Material> MakeMetal2(float rough) {
+std::shared_ptr<Metal2Material>
+MakeMetal2(float rough)
+{
     auto kr = std::make_shared<ConstantColorTexture>(
         RGBColorP(FloatP(0.7f), FloatP(0.7f), FloatP(0.7f)));
     auto fr = std::make_shared<FresnelColorTexture>(kr);
@@ -218,17 +258,21 @@ std::shared_ptr<Metal2Material> MakeMetal2(float rough) {
     return std::make_shared<Metal2Material>(fr, nu, nv);
 }
 
-void CheckMetal2Flags() {
+void
+CheckMetal2Flags()
+{
     auto m = MakeMetal2(0.01f);
     // Legacy metal2 is two-sided: FrontSide | BackSide.
-    const uint32_t expected = uint32_t(BSDFType::GlossyReflection) |
-                              uint32_t(BSDFType::FrontSide) |
-                              uint32_t(BSDFType::BackSide);
+    const uint32_t expected = uint32_t(BSDFType::GlossyReflection)
+                              | uint32_t(BSDFType::FrontSide)
+                              | uint32_t(BSDFType::BackSide);
     Check(m->flags() == expected,
           "metal2 flags == GlossyReflection | Front | Back");
 }
 
-void CheckMetal2Sample() {
+void
+CheckMetal2Sample()
+{
     auto m = MakeMetal2(0.01f);
     const DifferentialGeometryP dg = MakeDG();
     const SpectrumWavelengthsP sw = MakeSW();
@@ -236,20 +280,25 @@ void CheckMetal2Sample() {
 
     BSDFSampleP s;
     s.pdf = FloatP(-999.f);
-    m->SampleF(sw, wo, dg, FloatP(0.31f), FloatP(0.72f), FloatP(0.5f),
-               &s, TransportMode::Radiance, uint32_t(BSDFType::All),
-               MaskP(true));
+    m->SampleF(sw, wo, dg, FloatP(0.31f), FloatP(0.72f), FloatP(0.5f), &s,
+               TransportMode::Radiance, uint32_t(BSDFType::All), MaskP(true));
 
-    bool pdfPos = true, fFinite = true, typeOk = true, specOk = true, hemiOk = true;
-    for (size_t i = 0; i < PACKET_WIDTH; ++i) {
-        if (!(lane(s.pdf, i) > 0.f)) pdfPos = false;
-        float x = lane(s.f, i);
-        if (!(x >= 0.f) || !(x < 1e30f)) fFinite = false;
-        if (!(lane(s.wi, 2)[i] > 0.f)) hemiOk = false;
-        if (lane(s.sampledType, i) != uint32_t(BSDFType::GlossyReflection))
-            typeOk = false;
-        if (lane(s.specular, i)) specOk = false;
-    }
+    bool pdfPos = true, fFinite = true, typeOk = true, specOk = true,
+         hemiOk = true;
+    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        {
+            if (!(lane(s.pdf, i) > 0.f))
+                pdfPos = false;
+            float x = lane(s.f, i);
+            if (!(x >= 0.f) || !(x < 1e30f))
+                fFinite = false;
+            if (!(lane(s.wi, 2)[i] > 0.f))
+                hemiOk = false;
+            if (lane(s.sampledType, i) != uint32_t(BSDFType::GlossyReflection))
+                typeOk = false;
+            if (lane(s.specular, i))
+                specOk = false;
+        }
     Check(pdfPos, "metal2 SampleF pdf > 0 on every lane");
     Check(fFinite, "metal2 SampleF f finite and non-negative");
     Check(hemiOk, "metal2 SampleF wi on the +n hemisphere");
@@ -258,31 +307,37 @@ void CheckMetal2Sample() {
 }
 
 // Pdf(wo, wi) must reproduce the pdf SampleF returned (both D(wh)/(4|cosTH|)).
-void CheckMetal2PdfConsistency() {
+void
+CheckMetal2PdfConsistency()
+{
     auto m = MakeMetal2(0.01f);
     const DifferentialGeometryP dg = MakeDG();
     const SpectrumWavelengthsP sw = MakeSW();
     const Vector3fP wo = MakeWoRefl();
 
     BSDFSampleP s;
-    m->SampleF(sw, wo, dg, FloatP(0.31f), FloatP(0.72f), FloatP(0.5f),
-               &s, TransportMode::Radiance, uint32_t(BSDFType::All),
-               MaskP(true));
+    m->SampleF(sw, wo, dg, FloatP(0.31f), FloatP(0.72f), FloatP(0.5f), &s,
+               TransportMode::Radiance, uint32_t(BSDFType::All), MaskP(true));
 
     FloatP pdfEval = m->Pdf(sw, s.wi, wo, dg, uint32_t(BSDFType::All),
                             TransportMode::Radiance, MaskP(true));
 
     bool ok = true;
-    for (size_t i = 0; i < PACKET_WIDTH; ++i) {
-        float a = lane(s.pdf, i), b = lane(pdfEval, i);
-        if (!(b > 0.f)) ok = false;
-        if (std::fabs(a - b) > 1e-3f * std::max(1.f, std::fabs(a))) ok = false;
-    }
+    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        {
+            float a = lane(s.pdf, i), b = lane(pdfEval, i);
+            if (!(b > 0.f))
+                ok = false;
+            if (std::fabs(a - b) > 1e-3f * std::max(1.f, std::fabs(a)))
+                ok = false;
+        }
     Check(ok, "metal2 Pdf(wo,wi) matches SampleF pdf (D(wh)/4|cosTH|)");
 }
 
 // At normal incidence the FULL model must reduce to FrCond (plan §2.4).
-void CheckMetal2FresnelNormal() {
+void
+CheckMetal2FresnelNormal()
+{
     const SWCSpectrumP c(FloatP(0.7f));
     FresnelGeneralP fg;
     fg.eta = FresnelApproxEta(c);
@@ -293,17 +348,21 @@ void CheckMetal2FresnelNormal() {
     SWCSpectrumP cond = FrCond(FloatP(1.f), fg.eta, fg.k);
 
     bool ok = true;
-    for (size_t i = 0; i < PACKET_WIDTH; ++i) {
-        float a = lane(full, i), b = lane(cond, i);
-        if (std::fabs(a - b) > 1e-3f * std::max(1.f, std::fabs(b))) ok = false;
-    }
+    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        {
+            float a = lane(full, i), b = lane(cond, i);
+            if (std::fabs(a - b) > 1e-3f * std::max(1.f, std::fabs(b)))
+                ok = false;
+        }
     Check(ok, "metal2 FULL Fresnel == FrCond at normal incidence");
 }
 
 // -----------------------------------------------------------------------
 // D.3 glass (specular dielectric, Fresnel-importance-sampled lobes).
 // -----------------------------------------------------------------------
-std::shared_ptr<GlassMaterial> MakeGlass(float index) {
+std::shared_ptr<GlassMaterial>
+MakeGlass(float index)
+{
     auto kr = std::make_shared<ConstantColorTexture>(
         RGBColorP(FloatP(0.8f), FloatP(0.8f), FloatP(0.8f)));
     auto kt = std::make_shared<ConstantColorTexture>(
@@ -316,103 +375,125 @@ std::shared_ptr<GlassMaterial> MakeGlass(float index) {
                                            filmindex, false);
 }
 
-void CheckGlassFlags() {
+void
+CheckGlassFlags()
+{
     auto m = MakeGlass(1.5f);
-    const uint32_t expected = uint32_t(BSDFType::SpecularReflection) |
-                              uint32_t(BSDFType::SpecularTransmission) |
-                              uint32_t(BSDFType::FrontSide) |
-                              uint32_t(BSDFType::BackSide);
+    const uint32_t expected = uint32_t(BSDFType::SpecularReflection)
+                              | uint32_t(BSDFType::SpecularTransmission)
+                              | uint32_t(BSDFType::FrontSide)
+                              | uint32_t(BSDFType::BackSide);
     Check(m->flags() == expected,
           "glass flags == SpecRefl | SpecTrans | Front | Back");
 }
 
-// Force a lobe with the coin (u2): u2=0 -> reflect (F>0), u2=1 -> transmit (F<1).
-void CheckGlassNormal() {
+// Force a lobe with the coin (u2): u2=0 -> reflect (F>0), u2=1 -> transmit
+// (F<1).
+void
+CheckGlassNormal()
+{
     auto m = MakeGlass(1.5f);
     const DifferentialGeometryP dg = MakeDG();
     const SpectrumWavelengthsP sw = MakeSW();
     // Entering: wo on the +n side.
-    const Vector3fP wo = enoki::normalize(Vector3fP(FloatP(0.1f), FloatP(0.f), FloatP(1.f)));
+    const Vector3fP wo
+        = enoki::normalize(Vector3fP(FloatP(0.1f), FloatP(0.f), FloatP(1.f)));
 
     // Reflect (u2 = 0): pdf == F ~= ((1.5-1)/(1.5+1))^2 = 0.04.
     BSDFSampleP sr;
-    m->SampleF(sw, wo, dg, FloatP(0.f), FloatP(0.f), FloatP(0.f),
-               &sr, TransportMode::Radiance, uint32_t(BSDFType::All),
-               MaskP(true));
+    m->SampleF(sw, wo, dg, FloatP(0.f), FloatP(0.f), FloatP(0.f), &sr,
+               TransportMode::Radiance, uint32_t(BSDFType::All), MaskP(true));
     bool reflType = true, reflPdf = true, reflSpec = true;
-    for (size_t i = 0; i < PACKET_WIDTH; ++i) {
-        if (lane(sr.sampledType, i) != uint32_t(BSDFType::SpecularReflection))
-            reflType = false;
-        if (std::fabs(lane(sr.pdf, i) - 0.04f) > 1e-3f) reflPdf = false;
-        if (!lane(sr.specular, i)) reflSpec = false;
-    }
+    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        {
+            if (lane(sr.sampledType, i)
+                != uint32_t(BSDFType::SpecularReflection))
+                reflType = false;
+            if (std::fabs(lane(sr.pdf, i) - 0.04f) > 1e-3f)
+                reflPdf = false;
+            if (!lane(sr.specular, i))
+                reflSpec = false;
+        }
     Check(reflType, "glass normal u2=0 -> SpecularReflection");
     Check(reflPdf, "glass normal reflect pdf == F ~= 0.04");
     Check(reflSpec, "glass specular == true");
 
     // Transmit (u2 = 1): pdf == 1 - F ~= 0.96.
     BSDFSampleP st;
-    m->SampleF(sw, wo, dg, FloatP(0.f), FloatP(0.f), FloatP(1.f),
-               &st, TransportMode::Radiance, uint32_t(BSDFType::All),
-               MaskP(true));
+    m->SampleF(sw, wo, dg, FloatP(0.f), FloatP(0.f), FloatP(1.f), &st,
+               TransportMode::Radiance, uint32_t(BSDFType::All), MaskP(true));
     bool transType = true, transPdf = true, transFinite = true;
-    for (size_t i = 0; i < PACKET_WIDTH; ++i) {
-        if (lane(st.sampledType, i) != uint32_t(BSDFType::SpecularTransmission))
-            transType = false;
-        if (std::fabs(lane(st.pdf, i) - 0.96f) > 1e-3f) transPdf = false;
-        float x = lane(st.f, i);
-        if (!(x >= 0.f) || !(x < 1e30f)) transFinite = false;
-    }
+    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        {
+            if (lane(st.sampledType, i)
+                != uint32_t(BSDFType::SpecularTransmission))
+                transType = false;
+            if (std::fabs(lane(st.pdf, i) - 0.96f) > 1e-3f)
+                transPdf = false;
+            float x = lane(st.f, i);
+            if (!(x >= 0.f) || !(x < 1e30f))
+                transFinite = false;
+        }
     Check(transType, "glass normal u2=1 -> SpecularTransmission");
     Check(transPdf, "glass normal transmit pdf == 1-F ~= 0.96");
     Check(transFinite, "glass transmit f finite and non-negative");
 }
 
 // Grazing incidence: F -> 1, so the reflect coin (u2 < F) fires for u2 near 1.
-void CheckGlassGrazing() {
+void
+CheckGlassGrazing()
+{
     auto m = MakeGlass(1.5f);
     const DifferentialGeometryP dg = MakeDG();
     const SpectrumWavelengthsP sw = MakeSW();
     // Entering, very grazing (wo.z small positive).
-    const Vector3fP wo = enoki::normalize(Vector3fP(FloatP(1.f), FloatP(0.f), FloatP(0.02f)));
+    const Vector3fP wo
+        = enoki::normalize(Vector3fP(FloatP(1.f), FloatP(0.f), FloatP(0.02f)));
 
     // Force the reflect branch (u2 = 0) and check its pdf (= F) is high,
     // demonstrating F -> 1 at grazing incidence.
     BSDFSampleP s;
-    m->SampleF(sw, wo, dg, FloatP(0.f), FloatP(0.f), FloatP(0.f),
-               &s, TransportMode::Radiance, uint32_t(BSDFType::All),
-               MaskP(true));
+    m->SampleF(sw, wo, dg, FloatP(0.f), FloatP(0.f), FloatP(0.f), &s,
+               TransportMode::Radiance, uint32_t(BSDFType::All), MaskP(true));
     bool ok = true;
     for (size_t i = 0; i < PACKET_WIDTH; ++i)
-        if (!(lane(s.pdf, i) > 0.85f)) ok = false;
+        if (!(lane(s.pdf, i) > 0.85f))
+            ok = false;
     Check(ok, "glass grazing -> reflect pdf (F) high (F -> 1)");
 }
 
 // Total internal reflection: ray inside (wo on -n side) beyond the critical
 // angle -> F == 1, forced reflect regardless of coin.
-void CheckGlassTIR() {
+void
+CheckGlassTIR()
+{
     auto m = MakeGlass(1.5f);
     const DifferentialGeometryP dg = MakeDG();
     const SpectrumWavelengthsP sw = MakeSW();
     // Not entering (wo.z < 0), grazing enough that eta^2 * sin^2 >= 1.
-    const Vector3fP wo = enoki::normalize(Vector3fP(FloatP(0.9f), FloatP(0.f), FloatP(-0.4f)));
+    const Vector3fP wo
+        = enoki::normalize(Vector3fP(FloatP(0.9f), FloatP(0.f), FloatP(-0.4f)));
 
     BSDFSampleP s;
-    m->SampleF(sw, wo, dg, FloatP(0.f), FloatP(0.f), FloatP(0.5f),
-               &s, TransportMode::Radiance, uint32_t(BSDFType::All),
-               MaskP(true));
+    m->SampleF(sw, wo, dg, FloatP(0.f), FloatP(0.f), FloatP(0.5f), &s,
+               TransportMode::Radiance, uint32_t(BSDFType::All), MaskP(true));
     bool typeOk = true, pdfOk = true;
-    for (size_t i = 0; i < PACKET_WIDTH; ++i) {
-        if (lane(s.sampledType, i) != uint32_t(BSDFType::SpecularReflection))
-            typeOk = false;
-        if (std::fabs(lane(s.pdf, i) - 1.f) > 1e-3f) pdfOk = false;
-    }
+    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        {
+            if (lane(s.sampledType, i)
+                != uint32_t(BSDFType::SpecularReflection))
+                typeOk = false;
+            if (std::fabs(lane(s.pdf, i) - 1.f) > 1e-3f)
+                pdfOk = false;
+        }
     Check(typeOk, "glass TIR -> SpecularReflection");
     Check(pdfOk, "glass TIR pdf == 1 (F == 1)");
 }
 
 // typeMask lobe restriction (irradiance-cache prerequisite).
-void CheckMatteMaskReject() {
+void
+CheckMatteMaskReject()
+{
     auto m = MakeMatte(0.f);
     const DifferentialGeometryP dg = MakeDG();
     const SpectrumWavelengthsP sw = MakeSW();
@@ -426,30 +507,36 @@ void CheckMatteMaskReject() {
                MaskP(true));
     bool rejected = true;
     for (size_t i = 0; i < PACKET_WIDTH; ++i)
-        if (!(lane(s.pdf, i) == 0.f)) rejected = false;
+        if (!(lane(s.pdf, i) == 0.f))
+            rejected = false;
     Check(rejected, "matte SampleF: mask without DiffuseReflection -> pdf 0");
 }
 
-void CheckGlassMaskSelect() {
+void
+CheckGlassMaskSelect()
+{
     auto m = MakeGlass(1.5f);
     const DifferentialGeometryP dg = MakeDG();
     const SpectrumWavelengthsP sw = MakeSW();
-    const Vector3fP wo = enoki::normalize(
-        Vector3fP(FloatP(0.1f), FloatP(0.f), FloatP(1.f)));
+    const Vector3fP wo
+        = enoki::normalize(Vector3fP(FloatP(0.1f), FloatP(0.f), FloatP(1.f)));
 
     // Reflection-only mask with the transmit coin (u2=1): must still
     // reflect, because transmission was dropped from the mixture.
     BSDFSampleP s;
     m->SampleF(sw, wo, dg, FloatP(0.f), FloatP(0.f), FloatP(1.f), &s,
-               TransportMode::Radiance,
-               uint32_t(BSDFType::SpecularReflection), MaskP(true));
+               TransportMode::Radiance, uint32_t(BSDFType::SpecularReflection),
+               MaskP(true));
     bool reflOnly = true, pdfOk = true;
-    for (size_t i = 0; i < PACKET_WIDTH; ++i) {
-        if (lane(s.sampledType, i) != uint32_t(BSDFType::SpecularReflection))
-            reflOnly = false;
-        // Renormalized mixture: pdf == wR/total == 1.
-        if (std::fabs(lane(s.pdf, i) - 1.f) > 1e-3f) pdfOk = false;
-    }
+    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        {
+            if (lane(s.sampledType, i)
+                != uint32_t(BSDFType::SpecularReflection))
+                reflOnly = false;
+            // Renormalized mixture: pdf == wR/total == 1.
+            if (std::fabs(lane(s.pdf, i) - 1.f) > 1e-3f)
+                pdfOk = false;
+        }
     Check(reflOnly, "glass mask=SpecRefl: coin=1 still reflects");
     Check(pdfOk, "glass mask=SpecRefl: renormalized pdf == 1");
 
@@ -460,7 +547,8 @@ void CheckGlassMaskSelect() {
                MaskP(true));
     bool rejected = true;
     for (size_t i = 0; i < PACKET_WIDTH; ++i)
-        if (!(lane(s2.pdf, i) == 0.f)) rejected = false;
+        if (!(lane(s2.pdf, i) == 0.f))
+            rejected = false;
     Check(rejected, "glass mask=Diffuse (empty): pdf 0");
 }
 
@@ -472,7 +560,9 @@ void CheckGlassMaskSelect() {
 // folded Eval().f in Radiance mode. These hold for any lobe mix, so they are
 // the load-bearing regression checks for the ported material.
 // -----------------------------------------------------------------------
-std::shared_ptr<CarPaintMaterial> MakeCarPaint(bool singleCoat) {
+std::shared_ptr<CarPaintMaterial>
+MakeCarPaint(bool singleCoat)
+{
     auto kd = std::make_shared<ConstantColorTexture>(
         RGBColorP(FloatP(0.5f), FloatP(0.1f), FloatP(0.1f)));
     auto ka = std::make_shared<ConstantColorTexture>(
@@ -497,11 +587,13 @@ std::shared_ptr<CarPaintMaterial> MakeCarPaint(bool singleCoat) {
                                               r2, r3, m1, m2, m3);
 }
 
-void CheckCarPaintFlags() {
+void
+CheckCarPaintFlags()
+{
     auto m = MakeCarPaint(false);
-    const uint32_t expected = uint32_t(BSDFType::GlossyReflection) |
-                              uint32_t(BSDFType::FrontSide) |
-                              uint32_t(BSDFType::BackSide);
+    const uint32_t expected = uint32_t(BSDFType::GlossyReflection)
+                              | uint32_t(BSDFType::FrontSide)
+                              | uint32_t(BSDFType::BackSide);
     Check(m->flags() == expected,
           "carpaint flags == GlossyReflection | Front | Back");
 }
@@ -509,7 +601,9 @@ void CheckCarPaintFlags() {
 // SampleF pdf must equal Pdf() at the sampled pair; f * pdf must equal
 // Eval().f in Radiance mode. Checked for a full three-coat mix and a single
 // coat (the latter exercises the absent-lobe selection path).
-void CheckCarPaintConsistency(bool singleCoat) {
+void
+CheckCarPaintConsistency(bool singleCoat)
+{
     auto m = MakeCarPaint(singleCoat);
     const DifferentialGeometryP dg = MakeDG();
     const SpectrumWavelengthsP sw = MakeSW();
@@ -520,59 +614,75 @@ void CheckCarPaintConsistency(bool singleCoat) {
     // branches. Accepted lanes must satisfy the mixture identities; a point
     // may legitimately reject every lane (see below), so acceptance is
     // aggregated across all points rather than required per point.
-    const float us[][3] = {{0.37f, 0.61f, 0.10f},
-                           {0.20f, 0.45f, 0.50f},
-                           {0.80f, 0.30f, 0.90f}};
+    const float us[][3] = { { 0.37f, 0.61f, 0.10f },
+                            { 0.20f, 0.45f, 0.50f },
+                            { 0.80f, 0.30f, 0.90f } };
 
     bool pdfOk = true, fOk = true, anyAccepted = false;
-    for (TransportMode mode : {TransportMode::Radiance,
-                               TransportMode::Importance}) {
-        for (const auto &u : us) {
-            BSDFSampleP s;
-            m->SampleF(sw, wo, dg, FloatP(u[0]), FloatP(u[1]), FloatP(u[2]),
-                       &s, mode, uint32_t(BSDFType::All), MaskP(true));
+    for (TransportMode mode :
+         { TransportMode::Radiance, TransportMode::Importance })
+        {
+            for (const auto &u : us)
+                {
+                    BSDFSampleP s;
+                    m->SampleF(sw, wo, dg, FloatP(u[0]), FloatP(u[1]),
+                               FloatP(u[2]), &s, mode, uint32_t(BSDFType::All),
+                               MaskP(true));
 
-            FloatP pdfEval = m->Pdf(sw, s.wi, wo, dg, uint32_t(BSDFType::All),
-                                    mode, MaskP(true));
-            // SampleF legitimately rejects a lane (pdf == 0) when the picked
-            // lobe's own sampler fails -- e.g. the base half-vector branch
-            // yields a wi on the wrong hemisphere, exactly as legacy
-            // SchlickBRDF::SampleF returns false on !SameHemisphere. The
-            // integrator resamples those; only accepted lanes must satisfy
-            // the mixture identities.
-            for (size_t i = 0; i < PACKET_WIDTH; ++i) {
-                float a = lane(s.pdf, i);
-                if (!(a > 0.f)) continue; // rejected lane: nothing to compare
-                anyAccepted = true;
-                float b = lane(pdfEval, i);
-                if (std::fabs(a - b) > 1e-3f * std::fabs(b) + 1e-6f) {
-                    std::cerr << "    [pdf] u=(" << u[0] << ',' << u[1] << ','
-                              << u[2] << ") lane=" << i << " a=" << a
-                              << " b=" << b << std::endl;
-                    pdfOk = false;
-                }
-            }
+                    FloatP pdfEval
+                        = m->Pdf(sw, s.wi, wo, dg, uint32_t(BSDFType::All),
+                                 mode, MaskP(true));
+                    // SampleF legitimately rejects a lane (pdf == 0) when the
+                    // picked lobe's own sampler fails -- e.g. the base
+                    // half-vector branch yields a wi on the wrong hemisphere,
+                    // exactly as legacy SchlickBRDF::SampleF returns false on
+                    // !SameHemisphere. The integrator resamples those; only
+                    // accepted lanes must satisfy the mixture identities.
+                    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+                        {
+                            float a = lane(s.pdf, i);
+                            if (!(a > 0.f))
+                                continue; // rejected lane: nothing to compare
+                            anyAccepted = true;
+                            float b = lane(pdfEval, i);
+                            if (std::fabs(a - b) > 1e-3f * std::fabs(b) + 1e-6f)
+                                {
+                                    std::cerr << "    [pdf] u=(" << u[0] << ','
+                                              << u[1] << ',' << u[2]
+                                              << ") lane=" << i << " a=" << a
+                                              << " b=" << b << std::endl;
+                                    pdfOk = false;
+                                }
+                        }
 
-            // f * pdf reproduces the folded Eval().f only in Radiance mode
-            // (Importance applies an extra ng Jacobian to both sides).
-            if (mode == TransportMode::Radiance) {
-                BSDFEvalP ev;
-                m->Eval(sw, s.wi, wo, dg, TransportMode::Radiance, &ev,
-                        uint32_t(BSDFType::All), MaskP(true));
-                for (size_t i = 0; i < PACKET_WIDTH; ++i) {
-                    if (!(lane(s.pdf, i) > 0.f)) continue; // rejected lane
-                    float a = lane(s.f, i) * lane(s.pdf, i);
-                    float b = lane(ev.f, i);
-                    if (std::fabs(a - b) > 1e-3f * std::fabs(b) + 1e-6f) {
-                        std::cerr << "    [f] u=(" << u[0] << ',' << u[1]
-                                  << ',' << u[2] << ") lane=" << i << " a="
-                                  << a << " b=" << b << std::endl;
-                        fOk = false;
-                    }
+                    // f * pdf reproduces the folded Eval().f only in Radiance
+                    // mode (Importance applies an extra ng Jacobian to both
+                    // sides).
+                    if (mode == TransportMode::Radiance)
+                        {
+                            BSDFEvalP ev;
+                            m->Eval(sw, s.wi, wo, dg, TransportMode::Radiance,
+                                    &ev, uint32_t(BSDFType::All), MaskP(true));
+                            for (size_t i = 0; i < PACKET_WIDTH; ++i)
+                                {
+                                    if (!(lane(s.pdf, i) > 0.f))
+                                        continue; // rejected lane
+                                    float a = lane(s.f, i) * lane(s.pdf, i);
+                                    float b = lane(ev.f, i);
+                                    if (std::fabs(a - b)
+                                        > 1e-3f * std::fabs(b) + 1e-6f)
+                                        {
+                                            std::cerr
+                                                << "    [f] u=(" << u[0] << ','
+                                                << u[1] << ',' << u[2]
+                                                << ") lane=" << i << " a=" << a
+                                                << " b=" << b << std::endl;
+                                            fOk = false;
+                                        }
+                                }
+                        }
                 }
-            }
         }
-    }
     Check(pdfOk, "carpaint SampleF pdf == Pdf()");
     Check(fOk, "carpaint f * pdf == Eval().f (Radiance)");
     Check(anyAccepted, "carpaint SampleF accepts at least one lane");
@@ -580,7 +690,9 @@ void CheckCarPaintConsistency(bool singleCoat) {
 
 // A typeMask without GlossyReflection must reject every lane in SampleF and
 // zero both Pdf() and Eval(), matching legacy where all lobes are GLOSSY.
-void CheckCarPaintMaskReject() {
+void
+CheckCarPaintMaskReject()
+{
     auto m = MakeCarPaint(false);
     const DifferentialGeometryP dg = MakeDG();
     const SpectrumWavelengthsP sw = MakeSW();
@@ -592,14 +704,16 @@ void CheckCarPaintMaskReject() {
                TransportMode::Radiance, noGlossy, MaskP(true));
     bool pdfZero = true;
     for (size_t i = 0; i < PACKET_WIDTH; ++i)
-        if (!(lane(s.pdf, i) == 0.f)) pdfZero = false;
+        if (!(lane(s.pdf, i) == 0.f))
+            pdfZero = false;
     Check(pdfZero, "carpaint SampleF rejects without GlossyReflection");
 
-    FloatP pdfEval =
-        m->Pdf(sw, wo, wo, dg, noGlossy, TransportMode::Radiance, MaskP(true));
+    FloatP pdfEval = m->Pdf(sw, wo, wo, dg, noGlossy, TransportMode::Radiance,
+                            MaskP(true));
     bool pdfEvalZero = true;
     for (size_t i = 0; i < PACKET_WIDTH; ++i)
-        if (!(lane(pdfEval, i) == 0.f)) pdfEvalZero = false;
+        if (!(lane(pdfEval, i) == 0.f))
+            pdfEvalZero = false;
     Check(pdfEvalZero, "carpaint Pdf() is zero without GlossyReflection");
 }
 
@@ -612,7 +726,9 @@ void CheckCarPaintMaskReject() {
 // must equal Pdf() exactly on accepted lanes, and f * pdf must reproduce
 // Eval().f in Radiance mode (the Irawan integrand is symmetric in om_i/om_r).
 // -----------------------------------------------------------------------
-std::shared_ptr<ClothMaterial> MakeCloth() {
+std::shared_ptr<ClothMaterial>
+MakeCloth()
+{
     ClothMaterial::WeaveData w;
     w.alpha = 0.01f;
     w.beta = 4.0f;
@@ -626,30 +742,35 @@ std::shared_ptr<ClothMaterial> MakeCloth() {
     w.period = 0.0f;
     w.repeatU = 1.0f;
     w.repeatV = 1.0f;
-    w.pattern = {1};
+    w.pattern = { 1 };
     // A single warp filament yarn (psi == 0).
-    w.yarns = {{0.0f, 12.0f * 0.017453292519943295f, 0.0f, 1.0f, 5.0f, 0.5f,
-                0.5f, true}};
+    w.yarns = { { 0.0f, 12.0f * 0.017453292519943295f, 0.0f, 1.0f, 5.0f, 0.5f,
+                  0.5f, true } };
 
-    auto c = [](float v) {
-        return std::make_shared<ConstantColorTexture>(
-            RGBColorP(FloatP(v), FloatP(v), FloatP(v)));
-    };
-    return std::make_shared<ClothMaterial>(c(0.5f), c(0.02f), c(0.5f),
-                                           c(0.02f), std::move(w));
+    auto c = [](float v)
+        {
+            return std::make_shared<ConstantColorTexture>(
+                RGBColorP(FloatP(v), FloatP(v), FloatP(v)));
+        };
+    return std::make_shared<ClothMaterial>(c(0.5f), c(0.02f), c(0.5f), c(0.02f),
+                                           std::move(w));
 }
 
-void CheckClothFlags() {
+void
+CheckClothFlags()
+{
     auto m = MakeCloth();
-    const uint32_t expected = uint32_t(BSDFType::DiffuseReflection) |
-                              uint32_t(BSDFType::GlossyReflection) |
-                              uint32_t(BSDFType::FrontSide) |
-                              uint32_t(BSDFType::BackSide);
+    const uint32_t expected = uint32_t(BSDFType::DiffuseReflection)
+                              | uint32_t(BSDFType::GlossyReflection)
+                              | uint32_t(BSDFType::FrontSide)
+                              | uint32_t(BSDFType::BackSide);
     Check(m->flags() == expected,
           "cloth flags == Diffuse | Glossy | Front | Back");
 }
 
-void CheckClothSample() {
+void
+CheckClothSample()
+{
     auto m = MakeCloth();
     const DifferentialGeometryP dg = MakeDG();
     const SpectrumWavelengthsP sw = MakeSW();
@@ -657,24 +778,30 @@ void CheckClothSample() {
 
     bool pdfOk = true, fFinite = true, typeOk = true, specOk = true,
          anyAccepted = false;
-    for (const float u2 : {0.25f, 0.75f}) {
-        BSDFSampleP s;
-        s.pdf = FloatP(-999.f);
-        m->SampleF(sw, wo, dg, FloatP(0.37f), FloatP(0.61f), FloatP(u2), &s,
-                   TransportMode::Radiance, uint32_t(BSDFType::All),
-                   MaskP(true));
-        for (size_t i = 0; i < PACKET_WIDTH; ++i) {
-            if (!(lane(s.pdf, i) >= 0.f)) pdfOk = false;
-            float x = lane(s.f, i);
-            if (!(x == x && x < 1e30f)) fFinite = false; // NaN / huge
-            uint32_t t = lane(s.sampledType, i);
-            if (!(t == uint32_t(BSDFType::DiffuseReflection) ||
-                  t == uint32_t(BSDFType::GlossyReflection)))
-                typeOk = false;
-            if (lane(s.specular, i)) specOk = false;
-            if (lane(s.pdf, i) > 0.f) anyAccepted = true;
+    for (const float u2 : { 0.25f, 0.75f })
+        {
+            BSDFSampleP s;
+            s.pdf = FloatP(-999.f);
+            m->SampleF(sw, wo, dg, FloatP(0.37f), FloatP(0.61f), FloatP(u2), &s,
+                       TransportMode::Radiance, uint32_t(BSDFType::All),
+                       MaskP(true));
+            for (size_t i = 0; i < PACKET_WIDTH; ++i)
+                {
+                    if (!(lane(s.pdf, i) >= 0.f))
+                        pdfOk = false;
+                    float x = lane(s.f, i);
+                    if (!(x == x && x < 1e30f))
+                        fFinite = false; // NaN / huge
+                    uint32_t t = lane(s.sampledType, i);
+                    if (!(t == uint32_t(BSDFType::DiffuseReflection)
+                          || t == uint32_t(BSDFType::GlossyReflection)))
+                        typeOk = false;
+                    if (lane(s.specular, i))
+                        specOk = false;
+                    if (lane(s.pdf, i) > 0.f)
+                        anyAccepted = true;
+                }
         }
-    }
     Check(pdfOk, "cloth SampleF pdf >= 0");
     Check(fFinite, "cloth SampleF f finite");
     Check(typeOk, "cloth sampledType is Diffuse or Glossy reflection");
@@ -682,66 +809,80 @@ void CheckClothSample() {
     Check(anyAccepted, "cloth SampleF accepts at least one lane");
 }
 
-void CheckClothConsistency() {
+void
+CheckClothConsistency()
+{
     auto m = MakeCloth();
     const DifferentialGeometryP dg = MakeDG();
     const SpectrumWavelengthsP sw = MakeSW();
     const Vector3fP wo = MakeWoRefl();
 
     bool pdfOk = true, fOk = true, anyAccepted = false;
-    for (const float u2 : {0.25f, 0.75f}) {
-        BSDFSampleP s;
-        m->SampleF(sw, wo, dg, FloatP(0.37f), FloatP(0.61f), FloatP(u2), &s,
-                   TransportMode::Radiance, uint32_t(BSDFType::All),
-                   MaskP(true));
-        FloatP pdfEval = m->Pdf(sw, s.wi, wo, dg, uint32_t(BSDFType::All),
-                                TransportMode::Radiance, MaskP(true));
-        BSDFEvalP ev;
-        m->Eval(sw, s.wi, wo, dg, TransportMode::Radiance, &ev,
-                uint32_t(BSDFType::All), MaskP(true));
-        for (size_t i = 0; i < PACKET_WIDTH; ++i) {
-            if (!(lane(s.pdf, i) > 0.f)) continue; // rejected lane
-            anyAccepted = true;
-            float a = lane(s.pdf, i), b = lane(pdfEval, i);
-            if (std::fabs(a - b) > 1e-4f * std::fabs(b) + 1e-7f) {
-                std::cerr << "    [cloth pdf] u2=" << u2 << " lane=" << i
-                          << " a=" << a << " b=" << b << std::endl;
-                pdfOk = false;
-            }
-            float fa = lane(s.f, i) * lane(s.pdf, i), fb = lane(ev.f, i);
-            if (std::fabs(fa - fb) > 1e-3f * std::fabs(fb) + 1e-6f) {
-                std::cerr << "    [cloth f] u2=" << u2 << " lane=" << i
-                          << " a=" << fa << " b=" << fb << std::endl;
-                fOk = false;
-            }
+    for (const float u2 : { 0.25f, 0.75f })
+        {
+            BSDFSampleP s;
+            m->SampleF(sw, wo, dg, FloatP(0.37f), FloatP(0.61f), FloatP(u2), &s,
+                       TransportMode::Radiance, uint32_t(BSDFType::All),
+                       MaskP(true));
+            FloatP pdfEval = m->Pdf(sw, s.wi, wo, dg, uint32_t(BSDFType::All),
+                                    TransportMode::Radiance, MaskP(true));
+            BSDFEvalP ev;
+            m->Eval(sw, s.wi, wo, dg, TransportMode::Radiance, &ev,
+                    uint32_t(BSDFType::All), MaskP(true));
+            for (size_t i = 0; i < PACKET_WIDTH; ++i)
+                {
+                    if (!(lane(s.pdf, i) > 0.f))
+                        continue; // rejected lane
+                    anyAccepted = true;
+                    float a = lane(s.pdf, i), b = lane(pdfEval, i);
+                    if (std::fabs(a - b) > 1e-4f * std::fabs(b) + 1e-7f)
+                        {
+                            std::cerr << "    [cloth pdf] u2=" << u2
+                                      << " lane=" << i << " a=" << a
+                                      << " b=" << b << std::endl;
+                            pdfOk = false;
+                        }
+                    float fa = lane(s.f, i) * lane(s.pdf, i),
+                          fb = lane(ev.f, i);
+                    if (std::fabs(fa - fb) > 1e-3f * std::fabs(fb) + 1e-6f)
+                        {
+                            std::cerr << "    [cloth f] u2=" << u2
+                                      << " lane=" << i << " a=" << fa
+                                      << " b=" << fb << std::endl;
+                            fOk = false;
+                        }
+                }
         }
-    }
     Check(pdfOk, "cloth SampleF pdf == Pdf()");
     Check(fOk, "cloth f * pdf == Eval().f (Radiance)");
     Check(anyAccepted, "cloth consistency sees accepted lanes");
 }
 
-void CheckClothMaskReject() {
+void
+CheckClothMaskReject()
+{
     auto m = MakeCloth();
     const DifferentialGeometryP dg = MakeDG();
     const SpectrumWavelengthsP sw = MakeSW();
     const Vector3fP wo = MakeWoRefl();
-    const uint32_t noRefl = ~uint32_t(BSDFType::DiffuseReflection) &
-                            ~uint32_t(BSDFType::GlossyReflection);
+    const uint32_t noRefl = ~uint32_t(BSDFType::DiffuseReflection)
+                            & ~uint32_t(BSDFType::GlossyReflection);
 
     BSDFSampleP s;
     m->SampleF(sw, wo, dg, FloatP(0.37f), FloatP(0.61f), FloatP(0.44f), &s,
                TransportMode::Radiance, noRefl, MaskP(true));
     bool pdfZero = true;
     for (size_t i = 0; i < PACKET_WIDTH; ++i)
-        if (!(lane(s.pdf, i) == 0.f)) pdfZero = false;
+        if (!(lane(s.pdf, i) == 0.f))
+            pdfZero = false;
     Check(pdfZero, "cloth SampleF rejects without a reflection type");
 
-    FloatP pdfEval =
-        m->Pdf(sw, wo, wo, dg, noRefl, TransportMode::Radiance, MaskP(true));
+    FloatP pdfEval
+        = m->Pdf(sw, wo, wo, dg, noRefl, TransportMode::Radiance, MaskP(true));
     bool pdfEvalZero = true;
     for (size_t i = 0; i < PACKET_WIDTH; ++i)
-        if (!(lane(pdfEval, i) == 0.f)) pdfEvalZero = false;
+        if (!(lane(pdfEval, i) == 0.f))
+            pdfEvalZero = false;
     Check(pdfEvalZero, "cloth Pdf() is zero without a reflection type");
 }
 
@@ -752,7 +893,9 @@ void CheckClothMaskReject() {
 // Jacobian, no hemisphere gate, mode-independent. The folded SampleF
 // multiplier equals R exactly and Eval.f is the raw phase value.
 // -----------------------------------------------------------------------
-std::shared_ptr<ScatterMaterial> MakeScatter(float g) {
+std::shared_ptr<ScatterMaterial>
+MakeScatter(float g)
+{
     auto kd = std::make_shared<ConstantColorTexture>(
         RGBColorP(FloatP(0.8f), FloatP(0.8f), FloatP(0.8f)));
     auto gg = std::make_shared<ConstantFloatTexture>(FloatP(g));
@@ -761,30 +904,37 @@ std::shared_ptr<ScatterMaterial> MakeScatter(float g) {
 
 // A deterministic pseudo-random scalar in [0,1) so the checks are stable.
 // 64-bit LCG: a float-state LCG loses precision and correlates samples.
-float Lcg(uint64_t &state) {
+float
+Lcg(uint64_t &state)
+{
     state = state * 6364136223846793005ULL + 1442695040888963407ULL;
     return float((state >> 11) * (1.0 / 9007199254740992.0));
 }
 
 // Kd evaluated as a spectrum at the test SW; the constant RGB is not exactly
 // 0.8 after spectral conversion, so compare against this rather than 0.8f.
-SWCSpectrumP ScatterKd(const DifferentialGeometryP &dg,
-                       const SpectrumWavelengthsP &sw) {
+SWCSpectrumP
+ScatterKd(const DifferentialGeometryP &dg, const SpectrumWavelengthsP &sw)
+{
     ConstantColorTexture kd(
         RGBColorP(FloatP(0.8f), FloatP(0.8f), FloatP(0.8f)));
     return kd.Evaluate(dg, sw, MaskP(true));
 }
 
-void CheckScatterFlags() {
+void
+CheckScatterFlags()
+{
     auto m = MakeScatter(0.f);
-    const uint32_t expected = uint32_t(BSDFType::DiffuseReflection) |
-                              uint32_t(BSDFType::FrontSide) |
-                              uint32_t(BSDFType::BackSide);
+    const uint32_t expected = uint32_t(BSDFType::DiffuseReflection)
+                              | uint32_t(BSDFType::FrontSide)
+                              | uint32_t(BSDFType::BackSide);
     Check(m->flags() == expected,
           "scatter flags == DiffuseReflection | Front | Back");
 }
 
-void CheckScatterSample() {
+void
+CheckScatterSample()
+{
     auto m = MakeScatter(0.f);
     const DifferentialGeometryP dg = MakeDG();
     const SpectrumWavelengthsP sw = MakeSW();
@@ -795,14 +945,18 @@ void CheckScatterSample() {
                TransportMode::Radiance, uint32_t(BSDFType::All), MaskP(true));
 
     bool pdfOk = true, fFinite = true, typeOk = true, specOk = true;
-    for (size_t i = 0; i < PACKET_WIDTH; ++i) {
-        if (!(lane(s.pdf, i) > 0.f)) pdfOk = false;
-        float x = lane(s.f, i);
-        if (!(x >= 0.f) || !(x < 1e30f)) fFinite = false;
-        if (lane(s.sampledType, i) != uint32_t(BSDFType::DiffuseReflection))
-            typeOk = false;
-        if (lane(s.specular, i)) specOk = false;
-    }
+    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        {
+            if (!(lane(s.pdf, i) > 0.f))
+                pdfOk = false;
+            float x = lane(s.f, i);
+            if (!(x >= 0.f) || !(x < 1e30f))
+                fFinite = false;
+            if (lane(s.sampledType, i) != uint32_t(BSDFType::DiffuseReflection))
+                typeOk = false;
+            if (lane(s.specular, i))
+                specOk = false;
+        }
     Check(pdfOk, "scatter SampleF pdf > 0 on every lane");
     Check(fFinite, "scatter SampleF f finite and non-negative");
     Check(typeOk, "scatter SampleF sampledType == DiffuseReflection");
@@ -810,28 +964,35 @@ void CheckScatterSample() {
 }
 
 // Folded f must equal Kd exactly (phase/pdf cancel), for any g.
-void CheckScatterFoldedF() {
+void
+CheckScatterFoldedF()
+{
     bool allOk = true;
-    for (float g : {-0.8f, 0.f, 0.8f}) {
-        auto m = MakeScatter(g);
-        const DifferentialGeometryP dg = MakeDG();
-        const SpectrumWavelengthsP sw = MakeSW();
-        const Vector3fP wo = MakeWoRefl();
-        BSDFSampleP s;
-        m->SampleF(sw, wo, dg, FloatP(0.21f), FloatP(0.77f), FloatP(0.5f), &s,
-                   TransportMode::Radiance, uint32_t(BSDFType::All),
-                   MaskP(true));
-        const SWCSpectrumP kd = ScatterKd(dg, sw);
-        for (size_t i = 0; i < PACKET_WIDTH; ++i) {
-            if (std::fabs(lane(s.f, i) - lane(kd, i)) > 1e-4f) allOk = false;
+    for (float g : { -0.8f, 0.f, 0.8f })
+        {
+            auto m = MakeScatter(g);
+            const DifferentialGeometryP dg = MakeDG();
+            const SpectrumWavelengthsP sw = MakeSW();
+            const Vector3fP wo = MakeWoRefl();
+            BSDFSampleP s;
+            m->SampleF(sw, wo, dg, FloatP(0.21f), FloatP(0.77f), FloatP(0.5f),
+                       &s, TransportMode::Radiance, uint32_t(BSDFType::All),
+                       MaskP(true));
+            const SWCSpectrumP kd = ScatterKd(dg, sw);
+            for (size_t i = 0; i < PACKET_WIDTH; ++i)
+                {
+                    if (std::fabs(lane(s.f, i) - lane(kd, i)) > 1e-4f)
+                        allOk = false;
+                }
         }
-    }
     Check(allOk, "scatter folded f == Kd for g in {-0.8,0,0.8}");
 }
 
 // Full-sphere: over many samples some directions land on both hemispheres
 // (unlike a hemisphere-restricted diffuse lobe).
-void CheckScatterFullSphere() {
+void
+CheckScatterFullSphere()
+{
     auto m = MakeScatter(0.f);
     const DifferentialGeometryP dg = MakeDG();
     const SpectrumWavelengthsP sw = MakeSW();
@@ -839,29 +1000,36 @@ void CheckScatterFullSphere() {
 
     bool sawFront = false, sawBack = false;
     uint64_t state = 12345ULL;
-    for (int n = 0; n < 64; ++n) {
-        FloatP u0(FloatP(0.f)), u1(FloatP(0.f));
-        for (size_t i = 0; i < PACKET_WIDTH; ++i) {
-            u0[i] = Lcg(state);
-            u1[i] = Lcg(state);
+    for (int n = 0; n < 64; ++n)
+        {
+            FloatP u0(FloatP(0.f)), u1(FloatP(0.f));
+            for (size_t i = 0; i < PACKET_WIDTH; ++i)
+                {
+                    u0[i] = Lcg(state);
+                    u1[i] = Lcg(state);
+                }
+            BSDFSampleP s;
+            m->SampleF(sw, wo, dg, u0, u1, FloatP(0.f), &s,
+                       TransportMode::Radiance, uint32_t(BSDFType::All),
+                       MaskP(true));
+            for (size_t i = 0; i < PACKET_WIDTH; ++i)
+                {
+                    // n == +Z; dot(wi, n) is the z component.
+                    float dn = lane(s.wi, 2)[i];
+                    if (dn > 0.f)
+                        sawFront = true;
+                    if (dn < 0.f)
+                        sawBack = true;
+                }
         }
-        BSDFSampleP s;
-        m->SampleF(sw, wo, dg, u0, u1, FloatP(0.f), &s,
-                   TransportMode::Radiance, uint32_t(BSDFType::All),
-                   MaskP(true));
-        for (size_t i = 0; i < PACKET_WIDTH; ++i) {
-            // n == +Z; dot(wi, n) is the z component.
-            float dn = lane(s.wi, 2)[i];
-            if (dn > 0.f) sawFront = true;
-            if (dn < 0.f) sawBack = true;
-        }
-    }
     Check(sawFront && sawBack,
           "scatter samples land on both hemispheres (full sphere)");
 }
 
 // Pdf symmetry and analytic form: (1-k^2)/((1+k*Dot)^2*4pi), k=g(1.55-0.55g^2).
-void CheckScatterPdf() {
+void
+CheckScatterPdf()
+{
     auto m = MakeScatter(0.6f);
     const DifferentialGeometryP dg = MakeDG();
     const SpectrumWavelengthsP sw = MakeSW();
@@ -874,7 +1042,8 @@ void CheckScatterPdf() {
                              TransportMode::Radiance, MaskP(true));
     bool symOk = true;
     for (size_t i = 0; i < PACKET_WIDTH; ++i)
-        if (std::fabs(lane(p1, i) - lane(p2, i)) > 1e-6f) symOk = false;
+        if (std::fabs(lane(p1, i) - lane(p2, i)) > 1e-6f)
+            symOk = false;
     Check(symOk, "scatter Pdf symmetric in (wo, wi)");
 
     const float g = 0.6f;
@@ -887,12 +1056,15 @@ void CheckScatterPdf() {
     const float ref = (1.f - k * k) / (compcost * compcost * 4.f * float(PI));
     bool analyticOk = true;
     for (size_t i = 0; i < PACKET_WIDTH; ++i)
-        if (std::fabs(lane(p1, i) - ref) > 1e-5f) analyticOk = false;
+        if (std::fabs(lane(p1, i) - ref) > 1e-5f)
+            analyticOk = false;
     Check(analyticOk, "scatter Pdf matches analytic Schlick form");
 }
 
 // Eval.f == Kd * phase and is mode-independent (Radiance == Importance).
-void CheckScatterEval() {
+void
+CheckScatterEval()
+{
     auto m = MakeScatter(0.6f);
     const DifferentialGeometryP dg = MakeDG();
     const SpectrumWavelengthsP sw = MakeSW();
@@ -907,12 +1079,15 @@ void CheckScatterEval() {
 
     const SWCSpectrumP kd = ScatterKd(dg, sw);
     bool modeOk = true, fOk = true;
-    for (size_t i = 0; i < PACKET_WIDTH; ++i) {
-        if (std::fabs(lane(eR.f, i) - lane(eI.f, i)) > 1e-6f) modeOk = false;
-        // f == Kd * Pdf.
-        float expected = lane(kd, i) * lane(eR.pdf, i);
-        if (std::fabs(lane(eR.f, i) - expected) > 1e-5f) fOk = false;
-    }
+    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        {
+            if (std::fabs(lane(eR.f, i) - lane(eI.f, i)) > 1e-6f)
+                modeOk = false;
+            // f == Kd * Pdf.
+            float expected = lane(kd, i) * lane(eR.pdf, i);
+            if (std::fabs(lane(eR.f, i) - expected) > 1e-5f)
+                fOk = false;
+        }
     Check(modeOk, "scatter Eval.f mode-independent (Radiance == Importance)");
     Check(fOk, "scatter Eval.f == Kd * phase pdf");
 }
@@ -921,7 +1096,9 @@ void CheckScatterEval() {
 //   int_sphere phase dw = 2*pi * int_{-1}^{1} phase(c) dc.
 // Integrate deterministically (midpoint over c) to avoid Monte-Carlo variance
 // on the forward-peaked lobe; the result must be 1 for every g.
-void CheckScatterNormalization() {
+void
+CheckScatterNormalization()
+{
     const DifferentialGeometryP dg = MakeDG();
     const SpectrumWavelengthsP sw = MakeSW();
     const Vector3fP wo = MakeWoRefl();
@@ -932,28 +1109,34 @@ void CheckScatterNormalization() {
     constexpr int kSteps = 4096;
     const double dc = 2.0 / kSteps;
     bool allOk = true;
-    for (float g : {-0.8f, 0.f, 0.8f}) {
-        auto m = MakeScatter(g);
-        double acc = 0.0;
-        for (int n = 0; n < kSteps; n += int(PACKET_WIDTH)) {
-            FloatP c(FloatP(0.f));
-            for (size_t i = 0; i < PACKET_WIDTH; ++i)
-                c[i] = float(-1.0 + (n + double(i) + 0.5) * dc);
-            const FloatP s = enoki::sqrt(enoki::max(FloatP(1.f) - c * c,
-                                                    FloatP(0.f)));
-            const Vector3fP wi = c * wo + s * perp;
-            const FloatP p = m->Pdf(sw, wi, wo, dg, uint32_t(BSDFType::All),
-                                    TransportMode::Radiance, MaskP(true));
-            for (size_t i = 0; i < PACKET_WIDTH; ++i)
-                acc += double(lane(p, i)) * dc;
+    for (float g : { -0.8f, 0.f, 0.8f })
+        {
+            auto m = MakeScatter(g);
+            double acc = 0.0;
+            for (int n = 0; n < kSteps; n += int(PACKET_WIDTH))
+                {
+                    FloatP c(FloatP(0.f));
+                    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+                        c[i] = float(-1.0 + (n + double(i) + 0.5) * dc);
+                    const FloatP s = enoki::sqrt(
+                        enoki::max(FloatP(1.f) - c * c, FloatP(0.f)));
+                    const Vector3fP wi = c * wo + s * perp;
+                    const FloatP p
+                        = m->Pdf(sw, wi, wo, dg, uint32_t(BSDFType::All),
+                                 TransportMode::Radiance, MaskP(true));
+                    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+                        acc += double(lane(p, i)) * dc;
+                }
+            const double integral = acc * 2.0 * PI;
+            if (std::fabs(integral - 1.0) > 1e-3)
+                allOk = false;
         }
-        const double integral = acc * 2.0 * PI;
-        if (std::fabs(integral - 1.0) > 1e-3) allOk = false;
-    }
     Check(allOk, "scatter phase integrates to 1 over the sphere");
 }
 
-void CheckScatterMaskReject() {
+void
+CheckScatterMaskReject()
+{
     auto m = MakeScatter(0.f);
     const DifferentialGeometryP dg = MakeDG();
     const SpectrumWavelengthsP sw = MakeSW();
@@ -968,11 +1151,15 @@ void CheckScatterMaskReject() {
             MaskP(true));
 
     bool pdfZero = true, fZero = true, evalZero = true;
-    for (size_t i = 0; i < PACKET_WIDTH; ++i) {
-        if (!(lane(s.pdf, i) == 0.f)) pdfZero = false;
-        if (!(lane(s.f, i) == 0.f)) fZero = false;
-        if (!(lane(ev.f, i) == 0.f)) evalZero = false;
-    }
+    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        {
+            if (!(lane(s.pdf, i) == 0.f))
+                pdfZero = false;
+            if (!(lane(s.f, i) == 0.f))
+                fZero = false;
+            if (!(lane(ev.f, i) == 0.f))
+                evalZero = false;
+        }
     Check(pdfZero && fZero,
           "scatter SampleF: mask without DiffuseReflection -> pdf/f 0");
     Check(evalZero, "scatter Eval: mask without DiffuseReflection -> f 0");
@@ -980,7 +1167,9 @@ void CheckScatterMaskReject() {
 
 } // namespace
 
-int main() {
+int
+main()
+{
     std::cout << "lux2 material check (D.1 matte, D.2 metal2, D.3 glass, "
                  "D.4 carpaint, D.5 cloth, D.6 scatter)\n";
     CheckFlags();
@@ -1015,10 +1204,11 @@ int main() {
     CheckScatterNormalization();
     CheckScatterMaskReject();
 
-    if (g_failures == 0) {
-        std::cout << "ALL MATERIAL CHECKS PASSED\n";
-        return 0;
-    }
+    if (g_failures == 0)
+        {
+            std::cout << "ALL MATERIAL CHECKS PASSED\n";
+            return 0;
+        }
     std::cout << g_failures << " MATERIAL CHECK(S) FAILED\n";
     return 1;
 }

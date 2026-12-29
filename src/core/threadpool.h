@@ -33,59 +33,72 @@
 namespace lux2
 {
 
-    // How to affinitize render arena threads to hardware.
-    enum class ThreadPinMode
+// How to affinitize render arena threads to hardware.
+enum class ThreadPinMode
+{
+    Off,    // No pinning (OS scheduler decides).
+    Cores,  // One worker per physical core.
+    Threads // One worker per logical CPU.
+};
+
+// TBB scheduler configuration.
+class RenderThreadPool
+{
+  public:
+    static RenderThreadPool &Get();
+
+    // Process wide global_control.
+    void Init(unsigned int nThreads);
+
+    // Effective worker count.
+    unsigned int
+    Count() const
     {
-        Off,    // No pinning (OS scheduler decides).
-        Cores,  // One worker per physical core.
-        Threads // One worker per logical CPU.
-    };
+        return m_count;
+    }
 
-    // TBB scheduler configuration.
-    class RenderThreadPool
+    // Pinning mode.
+    void
+    SetPinMode(ThreadPinMode mode)
     {
-    public:
-        static RenderThreadPool &Get();
+        m_pinMode = mode;
+    }
+    ThreadPinMode
+    GetPinMode() const
+    {
+        return m_pinMode;
+    }
 
-        // Process wide global_control.
-        void Init(unsigned int nThreads);
+    // Run fn inside a task_arena bounded to Count(). When pinning is
+    // enabled, an arena-bound observer affinitizes each worker.
+    template <class F>
+    void
+    RunInArena(F &&fn)
+    {
+        tbb::task_arena arena(static_cast<int>(m_count));
+        std::unique_ptr<tbb::task_scheduler_observer> observer;
+        if (m_pinMode != ThreadPinMode::Off && !m_pinPlan.empty())
+            observer = MakePinningObserver(arena);
+        arena.execute(std::forward<F>(fn));
+    }
 
-        // Effective worker count.
-        unsigned int Count() const { return m_count; }
+  private:
+    RenderThreadPool() = default;
+    ~RenderThreadPool() = default;
+    RenderThreadPool(const RenderThreadPool &) = delete;
+    RenderThreadPool &operator=(const RenderThreadPool &) = delete;
 
-        // Pinning mode.
-        void SetPinMode(ThreadPinMode mode) { m_pinMode = mode; }
-        ThreadPinMode GetPinMode() const { return m_pinMode; }
+    // Build an observer bound to arena that pins each entering worker to
+    // m_pinPlan[current_thread_index()]. Defined out-of-line.
+    std::unique_ptr<tbb::task_scheduler_observer>
+    MakePinningObserver(tbb::task_arena &arena) const;
 
-        // Run fn inside a task_arena bounded to Count(). When pinning is
-        // enabled, an arena-bound observer affinitizes each worker.
-        template <class F>
-        void RunInArena(F &&fn)
-        {
-            tbb::task_arena arena(static_cast<int>(m_count));
-            std::unique_ptr<tbb::task_scheduler_observer> observer;
-            if (m_pinMode != ThreadPinMode::Off && !m_pinPlan.empty())
-                observer = MakePinningObserver(arena);
-            arena.execute(std::forward<F>(fn));
-        }
-
-    private:
-        RenderThreadPool() = default;
-        ~RenderThreadPool() = default;
-        RenderThreadPool(const RenderThreadPool &) = delete;
-        RenderThreadPool &operator=(const RenderThreadPool &) = delete;
-
-        // Build an observer bound to arena that pins each entering worker to
-        // m_pinPlan[current_thread_index()]. Defined out-of-line.
-        std::unique_ptr<tbb::task_scheduler_observer>
-        MakePinningObserver(tbb::task_arena &arena) const;
-
-        std::unique_ptr<tbb::global_control> m_control;
-        unsigned int m_count = 0;
-        ThreadPinMode m_pinMode = ThreadPinMode::Off;
-        // Logical CPU id per arena thread index.
-        std::vector<uint32_t> m_pinPlan;
-    };
+    std::unique_ptr<tbb::global_control> m_control;
+    unsigned int m_count = 0;
+    ThreadPinMode m_pinMode = ThreadPinMode::Off;
+    // Logical CPU id per arena thread index.
+    std::vector<uint32_t> m_pinPlan;
+};
 
 } // namespace lux2
 

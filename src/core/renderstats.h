@@ -32,138 +32,154 @@
 namespace lux2
 {
 
-    class Film;
+class Film;
 
-    // Rendering statistics for the active scene.
-    class RenderStatistics : public Queryable
+// Rendering statistics for the active scene.
+class RenderStatistics : public Queryable
+{
+  public:
+    // Rolling window length in seconds.
+    static constexpr unsigned int statisticsWindowSize = 1;
+
+    // wholeFrame = the integrator advances one full-frame pass per sample.
+    RenderStatistics(const Film &film, unsigned int threadCount,
+                     bool wholeFrame = false, double photonsPerPass = 0.0);
+    ~RenderStatistics() override;
+
+    void Reset();
+    void Start();
+    void Stop();
+
+    // Wall clock seconds since Start() accounting for pause intervals.
+    double ElapsedTime() const;
+
+    // Advance the samples/sec window.
+    void UpdateWindow();
+
+    // Derived getters.
+    double HaltSpp() const;  // infinity when unset
+    double HaltTime() const; // infinity when unset
+    double PercentHaltTimeComplete() const;
+    double PercentHaltSppComplete() const;
+    double PercentComplete() const; // max of the two above
+    double RemainingTime() const;
+    double SampleCount() const;
+    double PixelCount() const;
+    double SamplesPerPixel() const;
+    double SamplesPerSecond() const;
+    double SamplesPerSecondWindow() const;
+    unsigned int
+    ThreadCount() const
     {
-    public:
-        // Rolling window length in seconds.
-        static constexpr unsigned int statisticsWindowSize = 1;
+        return m_threadCount;
+    }
+    // Film refresh interval in seconds (0 = no periodic display update).
+    // Hosts should print status no more often than this.
+    int DisplayInterval() const;
 
-        // wholeFrame = the integrator advances one full-frame pass per sample.
-        RenderStatistics(const Film &film, unsigned int threadCount,
-                         bool wholeFrame = false, double photonsPerPass = 0.0);
-        ~RenderStatistics() override;
+    // Whole-frame (SPPM) reporting.
+    bool
+    WholeFrame() const
+    {
+        return m_wholeFrame;
+    }
+    double PassCount() const;
+    double PassesPerSecondWindow() const;
+    double PhotonCount() const;
+    double PhotonsPerSecond() const;
 
-        void Reset();
-        void Start();
-        void Stop();
+    // TODO: sample contribution feedback.
+    double
+    Efficiency() const
+    {
+        return 0.0;
+    }
+    double
+    EfficiencyWindow() const
+    {
+        return 0.0;
+    }
 
-        // Wall clock seconds since Start() accounting for pause intervals.
-        double ElapsedTime() const;
+    class Formatted : public Queryable
+    {
+      public:
+        explicit Formatted(RenderStatistics *rs, std::string name);
+        ~Formatted() override;
 
-        // Advance the samples/sec window.
-        void UpdateWindow();
+        // Resolve %token% placeholders against attributes.
+        std::string GetRecommendedString() const;
 
-        // Derived getters.
-        double HaltSpp() const;  // infinity when unset
-        double HaltTime() const; // infinity when unset
-        double PercentHaltTimeComplete() const;
-        double PercentHaltSppComplete() const;
-        double PercentComplete() const; // max of the two above
-        double RemainingTime() const;
-         double SampleCount() const;
-        double PixelCount() const;
-        double SamplesPerPixel() const;
-        double SamplesPerSecond() const;
-        double SamplesPerSecondWindow() const;
-        unsigned int ThreadCount() const { return m_threadCount; }
-        // Film refresh interval in seconds (0 = no periodic display update).
-        // Hosts should print status no more often than this.
-        int DisplayInterval() const;
+      protected:
+        virtual std::string GetRecommendedStringTemplate() const = 0;
 
-        // Whole-frame (SPPM) reporting.
-        bool WholeFrame() const { return m_wholeFrame; }
-        double PassCount() const;
-        double PassesPerSecondWindow() const;
-        double PhotonCount() const;
-        double PhotonsPerSecond() const;
+        std::string FmtElapsedTime() const;
+        std::string FmtRemainingTime() const;
+        std::string FmtHaltTime() const;
 
-        // TODO: sample contribution feedback.
-        double Efficiency() const { return 0.0; }
-        double EfficiencyWindow() const { return 0.0; }
-
-        class Formatted : public Queryable
-        {
-        public:
-            explicit Formatted(RenderStatistics *rs, std::string name);
-            ~Formatted() override;
-
-            // Resolve %token% placeholders against attributes.
-            std::string GetRecommendedString() const;
-
-        protected:
-            virtual std::string GetRecommendedStringTemplate() const = 0;
-
-            std::string FmtElapsedTime() const;
-            std::string FmtRemainingTime() const;
-            std::string FmtHaltTime() const;
-
-            RenderStatistics *rs;
-        };
-
-        class FormattedLong : public Formatted
-        {
-        public:
-            explicit FormattedLong(RenderStatistics *rs);
-
-        protected:
-            std::string GetRecommendedStringTemplate() const override;
-            std::string FmtPercentComplete() const;
-            std::string FmtPercentHaltTimeComplete() const;
-            std::string FmtSamplesPerPixel() const;
-            std::string FmtPercentHaltSppComplete() const;
-            std::string FmtSamplesPerSecondWindow() const;
-            std::string FmtThreadCount() const;
-            std::string FmtPassCount() const;
-            std::string FmtPercentHaltPassesComplete() const;
-            std::string FmtPassesPerSecondWindow() const;
-            std::string FmtPhotonCount() const;
-            std::string FmtPhotonsPerSecond() const;
-        };
-
-        class FormattedShort : public Formatted
-        {
-        public:
-            explicit FormattedShort(RenderStatistics *rs);
-
-        protected:
-            std::string GetRecommendedStringTemplate() const override;
-            std::string FmtPercentComplete() const;
-            std::string FmtPercentHaltTimeComplete() const;
-            std::string FmtSamplesPerPixel() const;
-            std::string FmtPercentHaltSppComplete() const;
-            std::string FmtSamplesPerSecondWindow() const;
-            std::string FmtThreadCount() const;
-            std::string FmtPassCount() const;
-            std::string FmtPercentHaltPassesComplete() const;
-            std::string FmtPassesPerSecondWindow() const;
-            std::string FmtPhotonCount() const;
-            std::string FmtPhotonsPerSecond() const;
-        };
-
-        std::unique_ptr<FormattedLong> formattedLong;
-        std::unique_ptr<FormattedShort> formattedShort;
-
-    private:
-        using Clock = std::chrono::steady_clock;
-
-        const Film &m_film;
-        unsigned int m_threadCount;
-        bool m_wholeFrame = false;
-        double m_photonsPerPass = 0.0;
-
-        mutable std::mutex m_mutex;
-        // Accumulated holds completed run intervals.
-        double m_accumulated = 0.0;
-        Clock::time_point m_runStart{};
-        bool m_running = false;
-
-        double m_windowStartTime = 0.0;
-        double m_windowSampleCount = 0.0;
-        double m_exponentialMovingAverage = 0.0;
+        RenderStatistics *rs;
     };
+
+    class FormattedLong : public Formatted
+    {
+      public:
+        explicit FormattedLong(RenderStatistics *rs);
+
+      protected:
+        std::string GetRecommendedStringTemplate() const override;
+        std::string FmtPercentComplete() const;
+        std::string FmtPercentHaltTimeComplete() const;
+        std::string FmtSamplesPerPixel() const;
+        std::string FmtPercentHaltSppComplete() const;
+        std::string FmtSamplesPerSecondWindow() const;
+        std::string FmtThreadCount() const;
+        std::string FmtPassCount() const;
+        std::string FmtPercentHaltPassesComplete() const;
+        std::string FmtPassesPerSecondWindow() const;
+        std::string FmtPhotonCount() const;
+        std::string FmtPhotonsPerSecond() const;
+    };
+
+    class FormattedShort : public Formatted
+    {
+      public:
+        explicit FormattedShort(RenderStatistics *rs);
+
+      protected:
+        std::string GetRecommendedStringTemplate() const override;
+        std::string FmtPercentComplete() const;
+        std::string FmtPercentHaltTimeComplete() const;
+        std::string FmtSamplesPerPixel() const;
+        std::string FmtPercentHaltSppComplete() const;
+        std::string FmtSamplesPerSecondWindow() const;
+        std::string FmtThreadCount() const;
+        std::string FmtPassCount() const;
+        std::string FmtPercentHaltPassesComplete() const;
+        std::string FmtPassesPerSecondWindow() const;
+        std::string FmtPhotonCount() const;
+        std::string FmtPhotonsPerSecond() const;
+    };
+
+    std::unique_ptr<FormattedLong> formattedLong;
+    std::unique_ptr<FormattedShort> formattedShort;
+
+  private:
+    using Clock = std::chrono::steady_clock;
+
+    const Film &m_film;
+    unsigned int m_threadCount;
+    bool m_wholeFrame = false;
+    double m_photonsPerPass = 0.0;
+
+    mutable std::mutex m_mutex;
+    // Accumulated holds completed run intervals.
+    double m_accumulated = 0.0;
+    Clock::time_point m_runStart{};
+    bool m_running = false;
+
+    double m_windowStartTime = 0.0;
+    double m_windowSampleCount = 0.0;
+    double m_exponentialMovingAverage = 0.0;
+};
 
 } // namespace lux2
 

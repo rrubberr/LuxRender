@@ -34,89 +34,97 @@
 namespace lux2
 {
 
-    struct PluginContext;
+struct PluginContext;
 
-    // One emitting triangle in packed form.
-    template <typename Value>
-    struct AreaTriangle
+// One emitting triangle in packed form.
+template <typename Value> struct AreaTriangle
+{
+    enoki::Array<Value, 3> v0, v1, v2; // vertices
+    enoki::Array<Value, 3> n0, n1, n2; // smooth shading normals
+    ENOKI_STRUCT(AreaTriangle, v0, v1, v2, n0, n1, n2)
+};
+
+class AreaLight : public Light
+{
+  public:
+    // power/efficacy normalize the emission to a luminous flux.
+    AreaLight(std::shared_ptr<ColorTexture> Le, float baseGain, float power,
+              float efficacy);
+
+    uint32_t flags() const override;
+    bool
+    IsInfinite() const override
     {
-        enoki::Array<Value, 3> v0, v1, v2; // vertices
-        enoki::Array<Value, 3> n0, n1, n2; // smooth shading normals
-        ENOKI_STRUCT(AreaTriangle, v0, v1, v2, n0, n1, n2)
-    };
-
-    class AreaLight : public Light
+        return false;
+    }
+    UInt
+    group() const override
     {
-    public:
-        // power/efficacy normalize the emission to a luminous flux.
-        AreaLight(std::shared_ptr<ColorTexture> Le, float baseGain,
-                  float power, float efficacy);
+        return m_group;
+    }
 
-        uint32_t flags() const override;
-        bool IsInfinite() const override { return false; }
-        UInt group() const override { return m_group; }
+    // Radiance emitted along a ray that hit this emitter.
+    SWCSpectrumP Le(const RayP &ray, MaskP active = MaskP(true)) const override;
 
-        // Radiance emitted along a ray that hit this emitter.
-        SWCSpectrumP Le(const RayP &ray, MaskP active = MaskP(true)) const override;
+    // Radiance emitted from a surface point, returns 0 where the
+    // shading normal faces away from wo.
+    SWCSpectrumP Le(const DifferentialGeometryP &dg,
+                    const SpectrumWavelengthsP &sw, const Vector3fP &wo,
+                    MaskP active = MaskP(true)) const override;
 
-        // Radiance emitted from a surface point, returns 0 where the
-        // shading normal faces away from wo.
-        SWCSpectrumP Le(const DifferentialGeometryP &dg,
-                        const SpectrumWavelengthsP &sw,
-                        const Vector3fP &wo,
-                        MaskP active = MaskP(true)) const override;
+    MaskP Sample_Li(const SpectrumWavelengthsP &sw, const Point3fP &p,
+                    const Normal3fP &n, const FloatP &u0, const FloatP &u1,
+                    const FloatP &u2, Point3fP *lightP, Vector3fP *wi,
+                    Normal3fP *lightN, FloatP *pdf, SWCSpectrumP *LeOut,
+                    MaskP receiverHasNormal = MaskP(true),
+                    MaskP active = MaskP(true)) const override;
 
-        MaskP Sample_Li(const SpectrumWavelengthsP &sw,
-                        const Point3fP &p, const Normal3fP &n,
-                        const FloatP &u0, const FloatP &u1, const FloatP &u2,
-                        Point3fP *lightP, Vector3fP *wi, Normal3fP *lightN,
-                        FloatP *pdf, SWCSpectrumP *LeOut,
-                        MaskP receiverHasNormal = MaskP(true),
-                        MaskP active = MaskP(true)) const override;
+    FloatP Pdf_L(const Point3fP &p, const Normal3fP &n, const Point3fP &lightP,
+                 const Normal3fP &lightN, MaskP receiverHasNormal = MaskP(true),
+                 MaskP active = MaskP(true)) const override;
 
-        FloatP Pdf_L(const Point3fP &p, const Normal3fP &n,
-                     const Point3fP &lightP, const Normal3fP &lightN,
-                     MaskP receiverHasNormal = MaskP(true),
-                     MaskP active = MaskP(true)) const override;
+    // Light path origin sampling.
+    MaskP Sample_Le(const SpectrumWavelengthsP &sw, const FloatP &u0,
+                    const FloatP &u1, const FloatP &u2, BSDFPtr *bsdf,
+                    DifferentialGeometryP *dg, FloatP *pdfArea,
+                    SWCSpectrumP *Le,
+                    MaskP active = MaskP(true)) const override;
 
-        // Light path origin sampling.
-        MaskP Sample_Le(const SpectrumWavelengthsP &sw,
-                        const FloatP &u0, const FloatP &u1, const FloatP &u2,
-                        BSDFPtr *bsdf, DifferentialGeometryP *dg,
-                        FloatP *pdfArea, SWCSpectrumP *Le,
-                        MaskP active = MaskP(true)) const override;
+    // Bind the emitting triangles and build the area CDF.
+    void BindGeometry(const std::vector<TriangleDesc> &tris);
 
-        // Bind the emitting triangles and build the area CDF.
-        void BindGeometry(const std::vector<TriangleDesc> &tris);
+    // Area weighted centroid of the emitting triangles.
+    bool OriginPoint(Point3f *out) const override;
 
-        // Area weighted centroid of the emitting triangles.
-        bool OriginPoint(Point3f *out) const override;
+    // Total emitting area.
+    float
+    TotalArea() const override
+    {
+        return m_totalArea;
+    }
 
-        // Total emitting area.
-        float TotalArea() const override { return m_totalArea; }
+    // Total emitted luminous flux.
+    float Power() const override;
 
-        // Total emitted luminous flux.
-        float Power() const override;
+    static std::shared_ptr<Light> CreateLight(const PluginContext &ctx);
 
-        static std::shared_ptr<Light> CreateLight(const PluginContext &ctx);
+  private:
+    // Derive the effective gain from baseGain and the power/efficacy
+    // normalization.
+    void RecomputeNormalization();
 
-    private:
-        // Derive the effective gain from baseGain and the power/efficacy
-        // normalization.
-        void RecomputeNormalization();
+    std::shared_ptr<ColorTexture> m_Le;
+    float m_baseGain;   // authored `gain`
+    float m_power;      // luminous power (W), 0 disables normalization
+    float m_efficacy;   // luminous efficacy (lm/W)
+    float m_gain = 1.f; // effective: m_baseGain * normalization
 
-        std::shared_ptr<ColorTexture> m_Le;
-        float m_baseGain;   // authored `gain`
-        float m_power;      // luminous power (W), 0 disables normalization
-        float m_efficacy;   // luminous efficacy (lm/W)
-        float m_gain = 1.f; // effective: m_baseGain * normalization
-
-        // Emitting triangle table for gather sampling.
-        std::vector<AreaTriangle<float>> m_tris;
-        std::vector<float> m_cdf; // Cumulative per-triangle areas.
-        float m_totalArea = 0.f;
-        std::uint32_t m_triCount = 0;
-    };
+    // Emitting triangle table for gather sampling.
+    std::vector<AreaTriangle<float>> m_tris;
+    std::vector<float> m_cdf; // Cumulative per-triangle areas.
+    float m_totalArea = 0.f;
+    std::uint32_t m_triCount = 0;
+};
 
 } // namespace lux2
 

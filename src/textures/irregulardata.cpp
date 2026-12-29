@@ -31,54 +31,54 @@
 namespace lux2
 {
 
-    IrregularDataTexture::IrregularDataTexture(const float *wl,
-                                               const float *data,
-                                               std::size_t n, float resolution)
-    {
-        // Linear resampling onto a regular grid.
-        const float lambdaMin = wl[0];
-        const float lambdaMax = wl[n - 1];
-        const std::size_t sn =
-            static_cast<std::size_t>(std::ceil((lambdaMax - lambdaMin) / resolution)) + 1;
+IrregularDataTexture::IrregularDataTexture(const float *wl, const float *data,
+                                           std::size_t n, float resolution)
+{
+    // Linear resampling onto a regular grid.
+    const float lambdaMin = wl[0];
+    const float lambdaMax = wl[n - 1];
+    const std::size_t sn = static_cast<std::size_t>(
+                               std::ceil((lambdaMax - lambdaMin) / resolution))
+                           + 1;
 
-        std::vector<float> sam(sn);
-        std::size_t k = 0;
-        for (std::size_t i = 0; i < sn; ++i)
+    std::vector<float> sam(sn);
+    std::size_t k = 0;
+    for (std::size_t i = 0; i < sn; ++i)
         {
             const float lambda = lambdaMin + float(i) * resolution;
             if (lambda < wl[0] || lambda > wl[n - 1])
-            {
-                sam[i] = 0.f;
-                continue;
-            }
+                {
+                    sam[i] = 0.f;
+                    continue;
+                }
             for (; k < n; ++k)
                 if (wl[k] >= lambda)
                     break;
             if (wl[k] == lambda)
-            {
-                sam[i] = data[k];
-            }
+                {
+                    sam[i] = data[k];
+                }
             else
-            {
-                const float intervalWidth = wl[k] - wl[k - 1];
-                const float u = (lambda - wl[k - 1]) / intervalWidth;
-                sam[i] = data[k - 1] + u * (data[k] - data[k - 1]);
-            }
+                {
+                    const float intervalWidth = wl[k] - wl[k - 1];
+                    const float u = (lambda - wl[k - 1]) / intervalWidth;
+                    sam[i] = data[k - 1] + u * (data[k] - data[k - 1]);
+                }
         }
 
-        m_spd = RegularSPDTable(lambdaMin, lambdaMax, sam.data(), sn);
-        m_lum = m_spd.Luminance();
-    }
+    m_spd = RegularSPDTable(lambdaMin, lambdaMax, sam.data(), sn);
+    m_lum = m_spd.Luminance();
+}
 
-    std::shared_ptr<ColorTexture> IrregularDataTexture::CreateColorTexture(
-        const PluginContext &ctx)
-    {
-        const ParamSet &p = ctx.Params();
-        std::uint32_t wlCount = 0;
-        const float *wl = p.FindFloat("wavelengths", &wlCount);
-        std::uint32_t dataCount = 0;
-        const float *data = p.FindFloat("data", &dataCount);
-        if (wlCount != dataCount)
+std::shared_ptr<ColorTexture>
+IrregularDataTexture::CreateColorTexture(const PluginContext &ctx)
+{
+    const ParamSet &p = ctx.Params();
+    std::uint32_t wlCount = 0;
+    const float *wl = p.FindFloat("wavelengths", &wlCount);
+    std::uint32_t dataCount = 0;
+    const float *data = p.FindFloat("data", &dataCount);
+    if (wlCount != dataCount)
         {
             LOG(LUX_ERROR, LUX_BADTOKEN)
                 << "Number of wavelengths '" << wlCount
@@ -86,17 +86,18 @@ namespace lux2
                 << "' in irregulardata texture definition.";
             wlCount = dataCount = 0;
         }
-        if (dataCount < 2 || wlCount < 2)
+    if (dataCount < 2 || wlCount < 2)
         {
             LOG(LUX_ERROR, LUX_MISSINGDATA)
                 << "Insufficient data in irregulardata texture";
-            const float defaultWl[] = {380.f, 720.f};
-            const float defaultData[] = {1.f, 1.f};
-            return std::make_shared<IrregularDataTexture>(defaultWl, defaultData, 2);
+            const float defaultWl[] = { 380.f, 720.f };
+            const float defaultData[] = { 1.f, 1.f };
+            return std::make_shared<IrregularDataTexture>(defaultWl,
+                                                          defaultData, 2);
         }
-        return std::make_shared<IrregularDataTexture>(wl, data, dataCount);
-    }
+    return std::make_shared<IrregularDataTexture>(wl, data, dataCount);
+}
 
-    LUX2_REGISTER_COLOR_TEXTURE(IrregularDataTexture, "irregulardata");
+LUX2_REGISTER_COLOR_TEXTURE(IrregularDataTexture, "irregulardata");
 
 } // namespace lux2

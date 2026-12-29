@@ -29,36 +29,41 @@
 
 namespace lux2
 {
-    class Material;
+class Material;
 
-    // Maps a Material instance to its BsdfPtrTable index.
-    class MaterialIdMap
+// Maps a Material instance to its BsdfPtrTable index.
+class MaterialIdMap
+{
+  public:
+    void
+    Insert(const Material *m, uint32_t id)
     {
-    public:
-        void Insert(const Material *m, uint32_t id) { m_map[m] = id; }
+        m_map[m] = id;
+    }
 
-        uint32_t Find(const Material *m) const
-        {
-            auto it = m_map.find(m);
-            return it != m_map.end() ? it->second : LUX2_INVALID_MATID;
-        }
-
-    private:
-        std::unordered_map<const Material *, uint32_t> m_map;
-    };
-
-    // Abstract material.
-    class Material
+    uint32_t
+    Find(const Material *m) const
     {
-    public:
-        virtual ~Material() = default;
+        auto it = m_map.find(m);
+        return it != m_map.end() ? it->second : LUX2_INVALID_MATID;
+    }
 
-        // Union of lobe types this BSDF can produce.
-        virtual uint32_t flags() const = 0;
+  private:
+    std::unordered_map<const Material *, uint32_t> m_map;
+};
 
-        // Return the BSDF to use at a shading point.
-        virtual const BSDF *GetBSDF(const DifferentialGeometryP &dg) const = 0;
-    };
+// Abstract material.
+class Material
+{
+  public:
+    virtual ~Material() = default;
+
+    // Union of lobe types this BSDF can produce.
+    virtual uint32_t flags() const = 0;
+
+    // Return the BSDF to use at a shading point.
+    virtual const BSDF *GetBSDF(const DifferentialGeometryP &dg) const = 0;
+};
 
 } // namespace lux2
 

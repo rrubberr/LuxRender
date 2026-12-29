@@ -31,41 +31,43 @@
 
 namespace pylux
 {
-    namespace py = pybind11;
+namespace py = pybind11;
 
-    // Defined in pycontext.cpp.
-    void set_error_handler(PyObject *handler);
+// Defined in pycontext.cpp.
+void set_error_handler(PyObject *handler);
 } // namespace pylux
 
 namespace
 {
-    namespace py = pybind11;
+namespace py = pybind11;
 
-    // Mirrors lux2::LuxSeverity so py::enum_ has a concrete enum type.
-    enum LuxPySeverity
-    {
-        PY_LUX_SILENT = lux2::LUX_SILENT,
-        PY_LUX_FATAL = lux2::LUX_FATAL,
-        PY_LUX_SEVERE = lux2::LUX_SEVERE,
-        PY_LUX_ERROR = lux2::LUX_ERROR,
-        PY_LUX_WARNING = lux2::LUX_WARNING,
-        PY_LUX_INFO = lux2::LUX_INFO
-    };
+// Mirrors lux2::LuxSeverity so py::enum_ has a concrete enum type.
+enum LuxPySeverity
+{
+    PY_LUX_SILENT = lux2::LUX_SILENT,
+    PY_LUX_FATAL = lux2::LUX_FATAL,
+    PY_LUX_SEVERE = lux2::LUX_SEVERE,
+    PY_LUX_ERROR = lux2::LUX_ERROR,
+    PY_LUX_WARNING = lux2::LUX_WARNING,
+    PY_LUX_INFO = lux2::LUX_INFO
+};
 
-    // Bridge luxErrorHandler to a Python callable.
-    void pyErrorHandler(py::object handler)
-    {
-        if (!luxIsInitialized())
-            luxInit();
-        pylux::set_error_handler(handler.ptr());
-    }
+// Bridge luxErrorHandler to a Python callable.
+void
+pyErrorHandler(py::object handler)
+{
+    if (!luxIsInitialized())
+        luxInit();
+    pylux::set_error_handler(handler.ptr());
+}
 
-    void pyErrorFilter(int severity)
-    {
-        if (!luxIsInitialized())
-            luxInit();
-        luxErrorFilter(severity);
-    }
+void
+pyErrorFilter(int severity)
+{
+    if (!luxIsInitialized())
+        luxInit();
+    luxErrorFilter(severity);
+}
 } // namespace
 
 PYBIND11_MODULE(pylux, m)
@@ -85,14 +87,14 @@ PYBIND11_MODULE(pylux, m)
         .value("LUX_INFO", PY_LUX_INFO)
         .export_values();
 
-    m.def("errorHandler", &pyErrorHandler, py::arg("function"),
-          "Install a Python callable(code, severity, message) as the log sink.");
+    m.def(
+        "errorHandler", &pyErrorHandler, py::arg("function"),
+        "Install a Python callable(code, severity, message) as the log sink.");
     m.def("errorFilter", &pyErrorFilter, py::arg("severity"),
           "Set the minimum severity reported to the error handler.");
 
     // Film component / parameter enums.
-    py::enum_<luxComponent>(m, "Component")
-        .value("LUX_FILM", LUX_FILM);
+    py::enum_<luxComponent>(m, "Component").value("LUX_FILM", LUX_FILM);
 
     py::enum_<luxComponentParameters>(m, "ComponentParameters")
         .value("LUX_FILM_TM_TONEMAPKERNEL", LUX_FILM_TM_TONEMAPKERNEL)
@@ -132,15 +134,18 @@ PYBIND11_MODULE(pylux, m)
         .value("LUX_FILM_ABERRATION_AMOUNT", LUX_FILM_ABERRATION_AMOUNT)
         .value("LUX_FILM_NOISE_CHIU_ENABLED", LUX_FILM_NOISE_CHIU_ENABLED)
         .value("LUX_FILM_NOISE_CHIU_RADIUS", LUX_FILM_NOISE_CHIU_RADIUS)
-        .value("LUX_FILM_NOISE_CHIU_INCLUDECENTER", LUX_FILM_NOISE_CHIU_INCLUDECENTER)
+        .value("LUX_FILM_NOISE_CHIU_INCLUDECENTER",
+               LUX_FILM_NOISE_CHIU_INCLUDECENTER)
         .value("LUX_FILM_NOISE_GREYC_ENABLED", LUX_FILM_NOISE_GREYC_ENABLED)
         .value("LUX_FILM_NOISE_GREYC_AMPLITUDE", LUX_FILM_NOISE_GREYC_AMPLITUDE)
         .value("LUX_FILM_NOISE_GREYC_NBITER", LUX_FILM_NOISE_GREYC_NBITER)
         .value("LUX_FILM_NOISE_GREYC_SHARPNESS", LUX_FILM_NOISE_GREYC_SHARPNESS)
-        .value("LUX_FILM_NOISE_GREYC_ANISOTROPY", LUX_FILM_NOISE_GREYC_ANISOTROPY)
+        .value("LUX_FILM_NOISE_GREYC_ANISOTROPY",
+               LUX_FILM_NOISE_GREYC_ANISOTROPY)
         .value("LUX_FILM_NOISE_GREYC_ALPHA", LUX_FILM_NOISE_GREYC_ALPHA)
         .value("LUX_FILM_NOISE_GREYC_SIGMA", LUX_FILM_NOISE_GREYC_SIGMA)
-        .value("LUX_FILM_NOISE_GREYC_FASTAPPROX", LUX_FILM_NOISE_GREYC_FASTAPPROX)
+        .value("LUX_FILM_NOISE_GREYC_FASTAPPROX",
+               LUX_FILM_NOISE_GREYC_FASTAPPROX)
         .value("LUX_FILM_NOISE_GREYC_GAUSSPREC", LUX_FILM_NOISE_GREYC_GAUSSPREC)
         .value("LUX_FILM_NOISE_GREYC_DL", LUX_FILM_NOISE_GREYC_DL)
         .value("LUX_FILM_NOISE_GREYC_DA", LUX_FILM_NOISE_GREYC_DA)

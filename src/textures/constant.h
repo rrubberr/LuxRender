@@ -29,52 +29,63 @@
 namespace lux2
 {
 
-    class PluginContext;
+class PluginContext;
 
-    // A float texture returning a single constant value.
-    class ConstantFloatTexture : public FloatTexture
+// A float texture returning a single constant value.
+class ConstantFloatTexture : public FloatTexture
+{
+  public:
+    explicit ConstantFloatTexture(const FloatP &value) : m_value(value) {}
+
+    FloatP
+    Evaluate(const DifferentialGeometryP &, const SpectrumWavelengthsP &,
+             MaskP = MaskP(true)) const override
     {
-    public:
-        explicit ConstantFloatTexture(const FloatP &value) : m_value(value) {}
+        return m_value;
+    }
 
-        FloatP Evaluate(const DifferentialGeometryP &, const SpectrumWavelengthsP &,
-                        MaskP = MaskP(true)) const override
-        {
-            return m_value;
-        }
-
-        bool IsConstant() const override { return true; }
-
-        static std::shared_ptr<FloatTexture> CreateFloatTexture(const PluginContext &ctx);
-
-    private:
-        FloatP m_value;
-    };
-
-    // A fresnel texture returning a constant dielectric IOR.
-    class ConstantFresnelTexture : public FresnelTexture
+    bool
+    IsConstant() const override
     {
-    public:
-        explicit ConstantFresnelTexture(const FloatP &value) : m_value(value) {}
+        return true;
+    }
 
-        FresnelGeneralP Evaluate(const DifferentialGeometryP &,
-                                 const SpectrumWavelengthsP &,
-                                 MaskP = MaskP(true)) const override
-        {
-            FresnelGeneralP f;
-            f.eta = m_value;
-            f.k = FloatP(0.f);
-            f.model = FresnelModel::Dielectric;
-            return f;
-        }
+    static std::shared_ptr<FloatTexture>
+    CreateFloatTexture(const PluginContext &ctx);
 
-        bool IsConstant() const override { return true; }
+  private:
+    FloatP m_value;
+};
 
-        static std::shared_ptr<FresnelTexture> CreateFresnelTexture(const PluginContext &ctx);
+// A fresnel texture returning a constant dielectric IOR.
+class ConstantFresnelTexture : public FresnelTexture
+{
+  public:
+    explicit ConstantFresnelTexture(const FloatP &value) : m_value(value) {}
 
-    private:
-        FloatP m_value;
-    };
+    FresnelGeneralP
+    Evaluate(const DifferentialGeometryP &, const SpectrumWavelengthsP &,
+             MaskP = MaskP(true)) const override
+    {
+        FresnelGeneralP f;
+        f.eta = m_value;
+        f.k = FloatP(0.f);
+        f.model = FresnelModel::Dielectric;
+        return f;
+    }
+
+    bool
+    IsConstant() const override
+    {
+        return true;
+    }
+
+    static std::shared_ptr<FresnelTexture>
+    CreateFresnelTexture(const PluginContext &ctx);
+
+  private:
+    FloatP m_value;
+};
 
 } // namespace lux2
 

@@ -28,69 +28,75 @@
 namespace lux2
 {
 
-    class PluginContext;
+class PluginContext;
 
-    // Bilinear interpolation of four constant corner values.
+// Bilinear interpolation of four constant corner values.
 
-    // TODO: legacy also registers a fresnel variant!
+// TODO: legacy also registers a fresnel variant!
 
-    class BilerpFloatTexture : public FloatTexture
+class BilerpFloatTexture : public FloatTexture
+{
+  public:
+    BilerpFloatTexture(const TextureMapping2D &map, float v00, float v01,
+                       float v10, float v11)
+        : m_map(map), m_v00(v00), m_v01(v01), m_v10(v10), m_v11(v11)
     {
-    public:
-        BilerpFloatTexture(const TextureMapping2D &map, float v00, float v01,
-                           float v10, float v11)
-            : m_map(map), m_v00(v00), m_v01(v01), m_v10(v10), m_v11(v11)
-        {
-        }
+    }
 
-        FloatP Evaluate(const DifferentialGeometryP &dg,
-                        const SpectrumWavelengthsP &sw,
-                        MaskP active = MaskP(true)) const override;
+    FloatP Evaluate(const DifferentialGeometryP &dg,
+                    const SpectrumWavelengthsP &sw,
+                    MaskP active = MaskP(true)) const override;
 
-        // Analytic height gradient through the MapDuv Jacobian
-        void GetDuv(const DifferentialGeometryP &dg, FloatP *du,
-                    FloatP *dv) const override;
+    // Analytic height gradient through the MapDuv Jacobian
+    void GetDuv(const DifferentialGeometryP &dg, FloatP *du,
+                FloatP *dv) const override;
 
-        // Bilinear values stay inside the corner hull.
-        std::optional<ValueRange> Range() const override;
+    // Bilinear values stay inside the corner hull.
+    std::optional<ValueRange> Range() const override;
 
-        static std::shared_ptr<FloatTexture> CreateFloatTexture(const PluginContext &ctx);
+    static std::shared_ptr<FloatTexture>
+    CreateFloatTexture(const PluginContext &ctx);
 
-    private:
-        TextureMapping2D m_map;
-        float m_v00, m_v01, m_v10, m_v11;
-    };
+  private:
+    TextureMapping2D m_map;
+    float m_v00, m_v01, m_v10, m_v11;
+};
 
-    // Color bilerp over v00/v01/v10/v11 RGB parameters.
-    class BilerpColorTexture : public ColorTexture
+// Color bilerp over v00/v01/v10/v11 RGB parameters.
+class BilerpColorTexture : public ColorTexture
+{
+  public:
+    BilerpColorTexture(const TextureMapping2D &map, const RGBColorP &v00,
+                       const RGBColorP &v01, const RGBColorP &v10,
+                       const RGBColorP &v11)
+        : m_map(map), m_v00(v00), m_v01(v01), m_v10(v10), m_v11(v11),
+          m_isIlluminant(false)
     {
-    public:
-        BilerpColorTexture(const TextureMapping2D &map, const RGBColorP &v00,
-                           const RGBColorP &v01, const RGBColorP &v10,
-                           const RGBColorP &v11)
-            : m_map(map), m_v00(v00), m_v01(v01), m_v10(v10), m_v11(v11),
-              m_isIlluminant(false)
-        {
-        }
+    }
 
-        SWCSpectrumP Evaluate(const DifferentialGeometryP &dg,
-                              const SpectrumWavelengthsP &sw,
-                              MaskP active = MaskP(true)) const override;
+    SWCSpectrumP Evaluate(const DifferentialGeometryP &dg,
+                          const SpectrumWavelengthsP &sw,
+                          MaskP active = MaskP(true)) const override;
 
-        // Analytic gradient of the channel mean height.
-        void GetDuv(const DifferentialGeometryP &dg, FloatP *du,
-                    FloatP *dv) const override;
+    // Analytic gradient of the channel mean height.
+    void GetDuv(const DifferentialGeometryP &dg, FloatP *du,
+                FloatP *dv) const override;
 
-        // Switch the white reference to the illuminant (D65) basis.
-        void SetIlluminant() { m_isIlluminant = true; }
+    // Switch the white reference to the illuminant (D65) basis.
+    void
+    SetIlluminant()
+    {
+        m_isIlluminant = true;
+    }
 
-        static std::shared_ptr<ColorTexture> CreateColorTexture(const PluginContext &ctx);
+    static std::shared_ptr<ColorTexture>
+    CreateColorTexture(const PluginContext &ctx);
 
-    private:
-        TextureMapping2D m_map;
-        RGBColorP m_v00, m_v01, m_v10, m_v11;
-        bool m_isIlluminant;
-    };
+  private:
+    TextureMapping2D m_map;
+    RGBColorP m_v00, m_v01, m_v10, m_v11;
+    bool m_isIlluminant;
+};
 
 } // namespace lux2
 

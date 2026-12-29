@@ -28,14 +28,15 @@
 namespace lux2
 {
 
-    std::shared_ptr<Filter> BlackmanHarrisFilter::CreateFilter(const PluginContext &ctx)
-    {
-        const ParamSet &params = ctx.Params();
-        const float xw = params.FindOneFloat("xwidth", 4.f);
-        const float yw = params.FindOneFloat("ywidth", 4.f);
-        return std::make_shared<BlackmanHarrisFilter>(xw, yw);
-    }
+std::shared_ptr<Filter>
+BlackmanHarrisFilter::CreateFilter(const PluginContext &ctx)
+{
+    const ParamSet &params = ctx.Params();
+    const float xw = params.FindOneFloat("xwidth", 4.f);
+    const float yw = params.FindOneFloat("ywidth", 4.f);
+    return std::make_shared<BlackmanHarrisFilter>(xw, yw);
+}
 
-    LUX2_REGISTER_FILTER(BlackmanHarrisFilter, "blackmanharris");
+LUX2_REGISTER_FILTER(BlackmanHarrisFilter, "blackmanharris");
 
 } // namespace lux2

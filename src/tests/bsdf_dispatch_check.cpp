@@ -35,22 +35,32 @@
 
 using namespace lux2;
 
-namespace {
+namespace
+{
 
 int g_failures = 0;
 
-void Check(bool cond, const char *what) {
-    if (!cond) {
-        std::cerr << "  FAIL: " << what << std::endl;
-        ++g_failures;
-    } else {
-        std::cout << "  ok:   " << what << std::endl;
-    }
+void
+Check(bool cond, const char *what)
+{
+    if (!cond)
+        {
+            std::cerr << "  FAIL: " << what << std::endl;
+            ++g_failures;
+        }
+    else
+        {
+            std::cout << "  ok:   " << what << std::endl;
+        }
 }
 
 // Scalar lane access for a FloatP-valued packet component.
 template <typename P>
-auto lane(const P &v, size_t i) { return v[i]; }
+auto
+lane(const P &v, size_t i)
+{
+    return v[i];
+}
 
 // -----------------------------------------------------------------------
 // Two stub BSDFs. Each writes a distinctive, material-keyed value so a
@@ -59,81 +69,102 @@ auto lane(const P &v, size_t i) { return v[i]; }
 // -----------------------------------------------------------------------
 
 // Diffuse: Pdf = 0.25, SampleF -> wo=+Z, pdf=0.5, f=0.5, DiffuseReflection.
-struct TestDiffuse : public BSDF {
+struct TestDiffuse : public BSDF
+{
     mutable int calls = 0;
 
-    uint32_t flags() const override {
-        return uint32_t(BSDFType::DiffuseReflection) |
-               uint32_t(BSDFType::FrontSide);
+    uint32_t
+    flags() const override
+    {
+        return uint32_t(BSDFType::DiffuseReflection)
+               | uint32_t(BSDFType::FrontSide);
     }
 
-    void SampleF(const SpectrumWavelengthsP &, const Vector3fP &,
-                 const DifferentialGeometryP &, const FloatP &, const FloatP &,
-                 const FloatP &, BSDFSampleP *s, TransportMode, uint32_t,
-                 MaskP active) const override {
+    void
+    SampleF(const SpectrumWavelengthsP &, const Vector3fP &,
+            const DifferentialGeometryP &, const FloatP &, const FloatP &,
+            const FloatP &, BSDFSampleP *s, TransportMode, uint32_t,
+            MaskP active) const override
+    {
         ++calls;
         // Every write MUST be masked or a mixed-packet partition clobbers the
         // lanes owned by the other material (correction A).
-        enoki::masked(s->wi, active) = Vector3fP(FloatP(0.f), FloatP(0.f), FloatP(1.f));
+        enoki::masked(s->wi, active)
+            = Vector3fP(FloatP(0.f), FloatP(0.f), FloatP(1.f));
         enoki::masked(s->pdf, active) = FloatP(0.5f);
         enoki::masked(s->f, active) = SWCSpectrumP(FloatP(0.5f));
-        enoki::masked(s->sampledType, active) =
-            UInt32P(uint32_t(BSDFType::DiffuseReflection));
+        enoki::masked(s->sampledType, active)
+            = UInt32P(uint32_t(BSDFType::DiffuseReflection));
         enoki::masked(s->specular, active) = MaskP(false);
     }
 
-    FloatP Pdf(const SpectrumWavelengthsP &, const Vector3fP &, const Vector3fP &,
-               const DifferentialGeometryP &, uint32_t, TransportMode,
-               MaskP active) const override {
+    FloatP
+    Pdf(const SpectrumWavelengthsP &, const Vector3fP &, const Vector3fP &,
+        const DifferentialGeometryP &, uint32_t, TransportMode,
+        MaskP active) const override
+    {
         ++calls;
         return select(active, FloatP(0.25f), FloatP(0.f));
     }
 
-    void Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
-              const Vector3fP &wo, const DifferentialGeometryP &dg,
-              TransportMode mode, BSDFEvalP *out,
-              uint32_t, MaskP active) const override {
+    void
+    Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
+         const Vector3fP &wo, const DifferentialGeometryP &dg,
+         TransportMode mode, BSDFEvalP *out, uint32_t,
+         MaskP active) const override
+    {
         ++calls;
         enoki::masked(out->f, active) = SWCSpectrumP(FloatP(0.5f));
         // Forward pdf == Pdf(); reverse pdf == Pdf().
         enoki::masked(out->pdf, active) = Pdf(sw, wi, wo, dg, 0, mode, active);
-        enoki::masked(out->pdfRev, active) = Pdf(sw, wo, wi, dg, 0, mode, active);
+        enoki::masked(out->pdfRev, active)
+            = Pdf(sw, wo, wi, dg, 0, mode, active);
     }
 };
 
 // Specular: Pdf = 0.75, SampleF -> wo=+X, pdf=0.9, f=0.9, SpecularReflection.
-struct TestSpecular : public BSDF {
+struct TestSpecular : public BSDF
+{
     mutable int calls = 0;
 
-    uint32_t flags() const override {
-        return uint32_t(BSDFType::SpecularReflection) |
-               uint32_t(BSDFType::FrontSide);
+    uint32_t
+    flags() const override
+    {
+        return uint32_t(BSDFType::SpecularReflection)
+               | uint32_t(BSDFType::FrontSide);
     }
 
-    void SampleF(const SpectrumWavelengthsP &, const Vector3fP &,
-                 const DifferentialGeometryP &, const FloatP &, const FloatP &,
-                 const FloatP &, BSDFSampleP *s, TransportMode, uint32_t,
-                 MaskP active) const override {
+    void
+    SampleF(const SpectrumWavelengthsP &, const Vector3fP &,
+            const DifferentialGeometryP &, const FloatP &, const FloatP &,
+            const FloatP &, BSDFSampleP *s, TransportMode, uint32_t,
+            MaskP active) const override
+    {
         ++calls;
-        enoki::masked(s->wi, active) = Vector3fP(FloatP(1.f), FloatP(0.f), FloatP(0.f));
+        enoki::masked(s->wi, active)
+            = Vector3fP(FloatP(1.f), FloatP(0.f), FloatP(0.f));
         enoki::masked(s->pdf, active) = FloatP(0.9f);
         enoki::masked(s->f, active) = SWCSpectrumP(FloatP(0.9f));
-        enoki::masked(s->sampledType, active) =
-            UInt32P(uint32_t(BSDFType::SpecularReflection));
+        enoki::masked(s->sampledType, active)
+            = UInt32P(uint32_t(BSDFType::SpecularReflection));
         enoki::masked(s->specular, active) = MaskP(true);
     }
 
-    FloatP Pdf(const SpectrumWavelengthsP &, const Vector3fP &, const Vector3fP &,
-               const DifferentialGeometryP &, uint32_t, TransportMode,
-               MaskP active) const override {
+    FloatP
+    Pdf(const SpectrumWavelengthsP &, const Vector3fP &, const Vector3fP &,
+        const DifferentialGeometryP &, uint32_t, TransportMode,
+        MaskP active) const override
+    {
         ++calls;
         return select(active, FloatP(0.75f), FloatP(0.f));
     }
 
     // Delta/specular stub: Eval has no finite pdf, writes zeros.
-    void Eval(const SpectrumWavelengthsP &, const Vector3fP &, const Vector3fP &,
-              const DifferentialGeometryP &, TransportMode, BSDFEvalP *out,
-              uint32_t, MaskP active) const override {
+    void
+    Eval(const SpectrumWavelengthsP &, const Vector3fP &, const Vector3fP &,
+         const DifferentialGeometryP &, TransportMode, BSDFEvalP *out, uint32_t,
+         MaskP active) const override
+    {
         ++calls;
         enoki::masked(out->f, active) = SWCSpectrumP(0.f);
         enoki::masked(out->pdf, active) = FloatP(0.f);
@@ -142,7 +173,9 @@ struct TestSpecular : public BSDF {
 };
 
 // A DifferentialGeometryP with all lanes carrying the shading normal +Z.
-DifferentialGeometryP MakeDG() {
+DifferentialGeometryP
+MakeDG()
+{
     DifferentialGeometryP dg;
     dg.p = Point3fP(FloatP(0.f), FloatP(0.f), FloatP(0.f));
     dg.n = Normal3fP(FloatP(0.f), FloatP(0.f), FloatP(1.f));
@@ -156,14 +189,18 @@ DifferentialGeometryP MakeDG() {
 }
 
 // A SpectrumWavelengthsP (values irrelevant to the stubs).
-SpectrumWavelengthsP MakeSW() {
+SpectrumWavelengthsP
+MakeSW()
+{
     SpectrumWavelengthsP sw;
     sw.FromWavelength(FloatP(550.f));
     return sw;
 }
 
 // matID: even lanes -> 0 (diffuse), odd lanes -> 1 (specular).
-UInt32P MixedMatID() {
+UInt32P
+MixedMatID()
+{
     UInt32P id;
     for (size_t i = 0; i < PACKET_WIDTH; ++i)
         id[i] = (i % 2 == 0) ? 0u : 1u;
@@ -173,14 +210,16 @@ UInt32P MixedMatID() {
 // -----------------------------------------------------------------------
 // Test 1: flags() broadcasts to a per-lane UInt32P.
 // -----------------------------------------------------------------------
-void CheckFlagsBroadcast(const BsdfPtrTable &table) {
+void
+CheckFlagsBroadcast(const BsdfPtrTable &table)
+{
     BSDFPtr ptr = table.Gather(MixedMatID(), MaskP(true));
     UInt32P f = ptr->flags();
 
-    const uint32_t diff = uint32_t(BSDFType::DiffuseReflection) |
-                          uint32_t(BSDFType::FrontSide);
-    const uint32_t spec = uint32_t(BSDFType::SpecularReflection) |
-                          uint32_t(BSDFType::FrontSide);
+    const uint32_t diff
+        = uint32_t(BSDFType::DiffuseReflection) | uint32_t(BSDFType::FrontSide);
+    const uint32_t spec = uint32_t(BSDFType::SpecularReflection)
+                          | uint32_t(BSDFType::FrontSide);
 
     bool ok = true;
     for (size_t i = 0; i < PACKET_WIDTH; ++i)
@@ -191,11 +230,13 @@ void CheckFlagsBroadcast(const BsdfPtrTable &table) {
 // -----------------------------------------------------------------------
 // Test 2: Pdf partitions; active lanes get their material's value.
 // -----------------------------------------------------------------------
-void CheckPdfMixed(const BsdfPtrTable &table) {
+void
+CheckPdfMixed(const BsdfPtrTable &table)
+{
     TestDiffuse d;
     TestSpecular sp;
     BsdfPtrTable t2;
-    t2.ptrs = {&d, &sp};
+    t2.ptrs = { &d, &sp };
 
     BSDFPtr ptr = t2.Gather(MixedMatID(), MaskP(true));
     DifferentialGeometryP dg = MakeDG();
@@ -218,11 +259,13 @@ void CheckPdfMixed(const BsdfPtrTable &table) {
 // -----------------------------------------------------------------------
 // Test 3: Pdf inactive lanes stay zero (value-return masking).
 // -----------------------------------------------------------------------
-void CheckPdfInactive(const BsdfPtrTable &table) {
+void
+CheckPdfInactive(const BsdfPtrTable &table)
+{
     TestDiffuse d;
     TestSpecular sp;
     BsdfPtrTable t2;
-    t2.ptrs = {&d, &sp};
+    t2.ptrs = { &d, &sp };
 
     BSDFPtr ptr = t2.Gather(MixedMatID(), MaskP(true));
     DifferentialGeometryP dg = MakeDG();
@@ -238,10 +281,11 @@ void CheckPdfInactive(const BsdfPtrTable &table) {
                           TransportMode::Radiance, active);
 
     bool ok = true;
-    for (size_t i = 0; i < PACKET_WIDTH; ++i) {
-        float expect = (i % 2 == 0) ? 0.25f : 0.f;  // inactive -> zero
-        ok = ok && (lane(pdf, i) == expect);
-    }
+    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        {
+            float expect = (i % 2 == 0) ? 0.25f : 0.f; // inactive -> zero
+            ok = ok && (lane(pdf, i) == expect);
+        }
     Check(ok, "Pdf: inactive lanes zero");
 }
 
@@ -249,11 +293,13 @@ void CheckPdfInactive(const BsdfPtrTable &table) {
 // Test 4: SampleF masks every field; mixed packet is per-lane correct and
 // inactive lanes are untouched (correction A).
 // -----------------------------------------------------------------------
-void CheckSampleFMixed(const BsdfPtrTable &table) {
+void
+CheckSampleFMixed(const BsdfPtrTable &table)
+{
     TestDiffuse d;
     TestSpecular sp;
     BsdfPtrTable t2;
-    t2.ptrs = {&d, &sp};
+    t2.ptrs = { &d, &sp };
 
     BSDFPtr ptr = t2.Gather(MixedMatID(), MaskP(true));
     DifferentialGeometryP dg = MakeDG();
@@ -272,18 +318,20 @@ void CheckSampleFMixed(const BsdfPtrTable &table) {
                  TransportMode::Radiance, uint32_t(BSDFType::All), MaskP(true));
 
     bool pdfOk = true, woOk = true, fOk = true, typeOk = true, specOk = true;
-    for (size_t i = 0; i < PACKET_WIDTH; ++i) {
-        bool even = (i % 2 == 0);
-        pdfOk = pdfOk && (lane(s.pdf, i) == (even ? 0.5f : 0.9f));
-        // diffuse wi = +Z, specular wi = +X.
-        woOk = woOk && (lane(s.wi.x(), i) == (even ? 0.f : 1.f)) &&
-                        (lane(s.wi.z(), i) == (even ? 1.f : 0.f));
-        fOk = fOk && (lane(s.f, i) == (even ? 0.5f : 0.9f));
-        typeOk = typeOk && (lane(s.sampledType, i) ==
-                            (even ? uint32_t(BSDFType::DiffuseReflection)
+    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        {
+            bool even = (i % 2 == 0);
+            pdfOk = pdfOk && (lane(s.pdf, i) == (even ? 0.5f : 0.9f));
+            // diffuse wi = +Z, specular wi = +X.
+            woOk = woOk && (lane(s.wi.x(), i) == (even ? 0.f : 1.f))
+                   && (lane(s.wi.z(), i) == (even ? 1.f : 0.f));
+            fOk = fOk && (lane(s.f, i) == (even ? 0.5f : 0.9f));
+            typeOk = typeOk
+                     && (lane(s.sampledType, i)
+                         == (even ? uint32_t(BSDFType::DiffuseReflection)
                                   : uint32_t(BSDFType::SpecularReflection)));
-        specOk = specOk && (bool(lane(s.specular, i)) == !even);
-    }
+            specOk = specOk && (bool(lane(s.specular, i)) == !even);
+        }
     Check(pdfOk, "SampleF mixed: pdf per-lane");
     Check(woOk, "SampleF mixed: wo per-lane (no clobber)");
     Check(fOk, "SampleF mixed: f per-lane (no clobber)");
@@ -295,11 +343,13 @@ void CheckSampleFMixed(const BsdfPtrTable &table) {
 // -----------------------------------------------------------------------
 // Test 5: SampleF leaves inactive lanes at their sentinel (masked writes).
 // -----------------------------------------------------------------------
-void CheckSampleFInactive(const BsdfPtrTable &table) {
+void
+CheckSampleFInactive(const BsdfPtrTable &table)
+{
     TestDiffuse d;
     TestSpecular sp;
     BsdfPtrTable t2;
-    t2.ptrs = {&d, &sp};
+    t2.ptrs = { &d, &sp };
 
     BSDFPtr ptr = t2.Gather(MixedMatID(), MaskP(true));
     DifferentialGeometryP dg = MakeDG();
@@ -308,7 +358,7 @@ void CheckSampleFInactive(const BsdfPtrTable &table) {
 
     MaskP active;
     for (size_t i = 0; i < PACKET_WIDTH; ++i)
-        active[i] = (i % 2 == 0);  // only even (diffuse) lanes active
+        active[i] = (i % 2 == 0); // only even (diffuse) lanes active
 
     BSDFSampleP s;
     s.wi = Vector3fP(FloatP(-999.f), FloatP(-999.f), FloatP(-999.f));
@@ -321,15 +371,19 @@ void CheckSampleFInactive(const BsdfPtrTable &table) {
                  TransportMode::Radiance, uint32_t(BSDFType::All), active);
 
     bool activeOk = true, inactiveOk = true;
-    for (size_t i = 0; i < PACKET_WIDTH; ++i) {
-        if (i % 2 == 0) {
-            activeOk = activeOk && (lane(s.pdf, i) == 0.5f);
-        } else {
-            // Odd lanes inactive: must retain the sentinel.
-            inactiveOk = inactiveOk && (lane(s.pdf, i) == -999.f) &&
-                         (lane(s.f, i) == -999.f);
+    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        {
+            if (i % 2 == 0)
+                {
+                    activeOk = activeOk && (lane(s.pdf, i) == 0.5f);
+                }
+            else
+                {
+                    // Odd lanes inactive: must retain the sentinel.
+                    inactiveOk = inactiveOk && (lane(s.pdf, i) == -999.f)
+                                 && (lane(s.f, i) == -999.f);
+                }
         }
-    }
     Check(activeOk, "SampleF partial-active: active lanes written");
     Check(inactiveOk, "SampleF partial-active: inactive lanes untouched");
 }
@@ -337,11 +391,13 @@ void CheckSampleFInactive(const BsdfPtrTable &table) {
 // -----------------------------------------------------------------------
 // Test 6: all-same-pointer fast path equals the mixed path.
 // -----------------------------------------------------------------------
-void CheckFastPath(const BsdfPtrTable &table) {
+void
+CheckFastPath(const BsdfPtrTable &table)
+{
     TestDiffuse d;
     TestSpecular sp;
     BsdfPtrTable t2;
-    t2.ptrs = {&d, &sp};
+    t2.ptrs = { &d, &sp };
 
     // All lanes -> diffuse (single partition).
     UInt32P allDiffuse;
@@ -368,7 +424,9 @@ void CheckFastPath(const BsdfPtrTable &table) {
 // diffuse stub Eval.pdf must equal Pdf() and pdfRev must equal the reverse
 // Pdf; the specular (delta) stub's Eval is all zeros.
 // -----------------------------------------------------------------------
-void CheckEvalDispatch(const BsdfPtrTable &table) {
+void
+CheckEvalDispatch(const BsdfPtrTable &table)
+{
     BSDFPtr ptr = table.Gather(MixedMatID(), MaskP(true));
     DifferentialGeometryP dg = MakeDG();
     SpectrumWavelengthsP sw = MakeSW();
@@ -396,18 +454,21 @@ void CheckEvalDispatch(const BsdfPtrTable &table) {
 
     // Diffuse (even) lanes: f=0.5, pdf=pdfRev=0.25. Specular (odd): all zero.
     bool fOk = true, revOk = true;
-    for (size_t i = 0; i < PACKET_WIDTH; ++i) {
-        const bool even = (i % 2 == 0);
-        fOk = fOk && (lane(ev.f, i) == (even ? 0.5f : 0.f));
-        revOk = revOk && (lane(ev.pdfRev, i) == (even ? 0.25f : 0.f));
-    }
+    for (size_t i = 0; i < PACKET_WIDTH; ++i)
+        {
+            const bool even = (i % 2 == 0);
+            fOk = fOk && (lane(ev.f, i) == (even ? 0.5f : 0.f));
+            revOk = revOk && (lane(ev.pdfRev, i) == (even ? 0.25f : 0.f));
+        }
     Check(fOk, "Eval.f: diffuse=0.5, specular(delta)=0");
     Check(revOk, "Eval.pdfRev: diffuse=0.25, specular(delta)=0");
 }
 
 } // namespace
 
-int main() {
+int
+main()
+{
     std::cout << "lux2 bsdf_dispatch_check (PACKET_WIDTH=" << PACKET_WIDTH
               << ")\n";
 
@@ -415,7 +476,7 @@ int main() {
     TestDiffuse d;
     TestSpecular sp;
     BsdfPtrTable table;
-    table.ptrs = {&d, &sp};
+    table.ptrs = { &d, &sp };
 
     Check(table.ptrs.size() == 2, "table has two materials");
 
@@ -427,10 +488,11 @@ int main() {
     CheckFastPath(table);
     CheckEvalDispatch(table);
 
-    if (g_failures == 0) {
-        std::cout << "lux2bsdfdispatchcheck: ALL CHECKS PASSED\n";
-        return 0;
-    }
+    if (g_failures == 0)
+        {
+            std::cout << "lux2bsdfdispatchcheck: ALL CHECKS PASSED\n";
+            return 0;
+        }
     std::cerr << "lux2bsdfdispatchcheck: " << g_failures << " FAILURE(S)\n";
     return 1;
 }

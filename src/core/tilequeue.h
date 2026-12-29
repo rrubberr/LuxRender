@@ -25,11 +25,11 @@
 namespace lux2
 {
 
-    // A rectangular tile of pixels.
-    struct Tile
-    {
-        int x0, y0, x1, y1;
-    };
+// A rectangular tile of pixels.
+struct Tile
+{
+    int x0, y0, x1, y1;
+};
 
 } // namespace lux2
 

@@ -29,24 +29,24 @@
 namespace lux2
 {
 
-    void RunGroupPasses(Renderer &renderer, Scene &scene,
-                        SurfaceIntegrator &integrator,
-                        const std::atomic<bool> *aborted,
-                        int round, bool decorrelateGroups)
-    {
-        Film &film = scene.GetFilm();
-        const int groupCount = scene.LightGroupCount();
+void
+RunGroupPasses(Renderer &renderer, Scene &scene, SurfaceIntegrator &integrator,
+               const std::atomic<bool> *aborted, int round,
+               bool decorrelateGroups)
+{
+    Film &film = scene.GetFilm();
+    const int groupCount = scene.LightGroupCount();
 
-        if (groupCount <= 1 && film.GroupConvertIsIdentity(0))
+    if (groupCount <= 1 && film.GroupConvertIsIdentity(0))
         {
             // Default lightgroup.
             renderer.Render(scene, integrator);
             return;
         }
 
-        class Sampler &sampler = scene.GetSampler();
-        const uint64_t baseSeed = sampler.BaseSeed();
-        for (int g = 0; g < groupCount; ++g)
+    class Sampler &sampler = scene.GetSampler();
+    const uint64_t baseSeed = sampler.BaseSeed();
+    for (int g = 0; g < groupCount; ++g)
         {
             if (aborted && aborted->load())
                 break; // abort skips remaining passes
@@ -60,8 +60,8 @@ namespace lux2
                                     : RoundSeed(baseSeed, round));
             renderer.Render(scene, integrator);
         }
-        // Restore the base seed.
-        sampler.SetBaseSeed(baseSeed);
-    }
+    // Restore the base seed.
+    sampler.SetBaseSeed(baseSeed);
+}
 
 } // namespace lux2

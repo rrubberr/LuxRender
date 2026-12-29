@@ -27,42 +27,51 @@
 namespace lux2
 {
 
-    // Chromatic aberration over display RGB.
-    class AberrationEffect final : public FilmEffect
+// Chromatic aberration over display RGB.
+class AberrationEffect final : public FilmEffect
+{
+  public:
+    AberrationEffect(bool enabled, float amount)
+        : m_enabled(enabled), m_amount(amount)
     {
-    public:
-        AberrationEffect(bool enabled, float amount)
-            : m_enabled(enabled), m_amount(amount)
-        {
-        }
+    }
 
-        FilmEffectStage Stage() const override
-        {
-            return FilmEffectStage::kPostRGB;
-        }
+    FilmEffectStage
+    Stage() const override
+    {
+        return FilmEffectStage::kPostRGB;
+    }
 
-        void ApplyRGB(std::vector<RGBColor> &rgb,
-                      const FilmEffectContext &ctx) override;
+    void ApplyRGB(std::vector<RGBColor> &rgb,
+                  const FilmEffectContext &ctx) override;
 
-        void SetParameterValue(luxComponentParameters param,
-                               double value) override;
-        bool TryGetParameterValue(luxComponentParameters param,
-                                  double &out) const override;
+    void SetParameterValue(luxComponentParameters param, double value) override;
+    bool TryGetParameterValue(luxComponentParameters param,
+                              double &out) const override;
 
-        bool Enabled() const { return m_enabled; }
-        float Amount() const { return m_amount; }
+    bool
+    Enabled() const
+    {
+        return m_enabled;
+    }
+    float
+    Amount() const
+    {
+        return m_amount;
+    }
 
-        static std::unique_ptr<FilmEffect> CreateFilmEffect(const ParamSet &ps);
+    static std::unique_ptr<FilmEffect> CreateFilmEffect(const ParamSet &ps);
 
-    private:
-        bool Active() const
-        {
-            return m_enabled && m_amount > 0.f;
-        }
+  private:
+    bool
+    Active() const
+    {
+        return m_enabled && m_amount > 0.f;
+    }
 
-        bool m_enabled;
-        float m_amount;
-    };
+    bool m_enabled;
+    float m_amount;
+};
 
 } // namespace lux2
 

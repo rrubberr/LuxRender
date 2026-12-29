@@ -31,106 +31,122 @@
 namespace lux2
 {
 
-    class PluginContext;
+class PluginContext;
 
-    // Owner of the cached MIPMap, the 2D texture mapping and the gain/gamma
-    // correction.
-    class ImageTextureBase
+// Owner of the cached MIPMap, the 2D texture mapping and the gain/gamma
+// correction.
+class ImageTextureBase
+{
+  public:
+    ImageTextureBase(const std::shared_ptr<MIPMap> &mipmap, float gain,
+                     float gamma, const TextureMapping2D &map)
+        : m_mipmap(mipmap), m_gain(gain), m_gamma(gamma), m_map(map)
     {
-    public:
-        ImageTextureBase(const std::shared_ptr<MIPMap> &mipmap, float gain,
-                         float gamma, const TextureMapping2D &map)
-            : m_mipmap(mipmap), m_gain(gain), m_gamma(gamma), m_map(map)
-        {
-        }
+    }
 
-        const MIPMap *GetMIPMap() const { return m_mipmap.get(); }
-
-    protected:
-        // Per-lane texture coordinates and filter width.
-        void MapUV(const DifferentialGeometryP &dg, float *s, float *t,
-                   float *width) const;
-
-        std::shared_ptr<MIPMap> m_mipmap;
-        float m_gain;
-        float m_gamma;
-        TextureMapping2D m_map;
-    };
-
-    // Reconstruct a spectrum from the filtered RGB texel via Smits.
-    class ImageColorTexture : public ColorTexture, public ImageTextureBase
+    const MIPMap *
+    GetMIPMap() const
     {
-    public:
-        ImageColorTexture(const std::shared_ptr<MIPMap> &mipmap, float gain,
-                          float gamma, bool isIlluminant,
-                          const TextureMapping2D &map)
-            : ImageTextureBase(mipmap, gain, gamma, map),
-              m_isIlluminant(isIlluminant)
-        {
-        }
+        return m_mipmap.get();
+    }
 
-        SWCSpectrumP Evaluate(const DifferentialGeometryP &dg,
-                              const SpectrumWavelengthsP &sw,
-                              MaskP active = MaskP(true)) const override;
+  protected:
+    // Per-lane texture coordinates and filter width.
+    void MapUV(const DifferentialGeometryP &dg, float *s, float *t,
+               float *width) const;
 
-        // Switch the white reference to the illuminant (D65) basis.
-        void SetIlluminant() { m_isIlluminant = true; }
+    std::shared_ptr<MIPMap> m_mipmap;
+    float m_gain;
+    float m_gamma;
+    TextureMapping2D m_map;
+};
 
-        static std::shared_ptr<ColorTexture> CreateColorTexture(const PluginContext &ctx);
-
-    private:
-        bool m_isIlluminant;
-    };
-
-    // Select one channel of the filtered texel.
-    class ImageFloatTexture : public FloatTexture, public ImageTextureBase
+// Reconstruct a spectrum from the filtered RGB texel via Smits.
+class ImageColorTexture : public ColorTexture, public ImageTextureBase
+{
+  public:
+    ImageColorTexture(const std::shared_ptr<MIPMap> &mipmap, float gain,
+                      float gamma, bool isIlluminant,
+                      const TextureMapping2D &map)
+        : ImageTextureBase(mipmap, gain, gamma, map),
+          m_isIlluminant(isIlluminant)
     {
-    public:
-        ImageFloatTexture(const std::shared_ptr<MIPMap> &mipmap, float gain,
-                          float gamma, TexChannel channel,
-                          const TextureMapping2D &map)
-            : ImageTextureBase(mipmap, gain, gamma, map), m_channel(channel)
-        {
-        }
+    }
 
-        FloatP Evaluate(const DifferentialGeometryP &dg,
-                        const SpectrumWavelengthsP &sw,
-                        MaskP active = MaskP(true)) const override;
+    SWCSpectrumP Evaluate(const DifferentialGeometryP &dg,
+                          const SpectrumWavelengthsP &sw,
+                          MaskP active = MaskP(true)) const override;
 
-        // Scalar heightmap bump central difference of the height along u/v.
-        void GetDuv(const DifferentialGeometryP &dg, FloatP *du,
-                    FloatP *dv) const override;
-
-        TexChannel GetChannel() const { return m_channel; }
-
-        static std::shared_ptr<FloatTexture> CreateFloatTexture(const PluginContext &ctx);
-
-    private:
-        TexChannel m_channel;
-    };
-
-    // Tangent space normal map.
-    class NormalMapTexture : public FloatTexture, public ImageTextureBase
+    // Switch the white reference to the illuminant (D65) basis.
+    void
+    SetIlluminant()
     {
-    public:
-        NormalMapTexture(const std::shared_ptr<MIPMap> &mipmap, float gain,
-                         float gamma, const TextureMapping2D &map)
-            : ImageTextureBase(mipmap, gain, gamma, map)
-        {
-        }
+        m_isIlluminant = true;
+    }
 
-        FloatP Evaluate(const DifferentialGeometryP &, const SpectrumWavelengthsP &,
-                        MaskP = MaskP(true)) const override
-        {
-            return FloatP(0.f);
-        }
+    static std::shared_ptr<ColorTexture>
+    CreateColorTexture(const PluginContext &ctx);
 
-        // Recover dh/du, dh/dv from the tangent space normal.
-        void GetDuv(const DifferentialGeometryP &dg, FloatP *du,
-                    FloatP *dv) const override;
+  private:
+    bool m_isIlluminant;
+};
 
-        static std::shared_ptr<FloatTexture> CreateFloatTexture(const PluginContext &ctx);
-    };
+// Select one channel of the filtered texel.
+class ImageFloatTexture : public FloatTexture, public ImageTextureBase
+{
+  public:
+    ImageFloatTexture(const std::shared_ptr<MIPMap> &mipmap, float gain,
+                      float gamma, TexChannel channel,
+                      const TextureMapping2D &map)
+        : ImageTextureBase(mipmap, gain, gamma, map), m_channel(channel)
+    {
+    }
+
+    FloatP Evaluate(const DifferentialGeometryP &dg,
+                    const SpectrumWavelengthsP &sw,
+                    MaskP active = MaskP(true)) const override;
+
+    // Scalar heightmap bump central difference of the height along u/v.
+    void GetDuv(const DifferentialGeometryP &dg, FloatP *du,
+                FloatP *dv) const override;
+
+    TexChannel
+    GetChannel() const
+    {
+        return m_channel;
+    }
+
+    static std::shared_ptr<FloatTexture>
+    CreateFloatTexture(const PluginContext &ctx);
+
+  private:
+    TexChannel m_channel;
+};
+
+// Tangent space normal map.
+class NormalMapTexture : public FloatTexture, public ImageTextureBase
+{
+  public:
+    NormalMapTexture(const std::shared_ptr<MIPMap> &mipmap, float gain,
+                     float gamma, const TextureMapping2D &map)
+        : ImageTextureBase(mipmap, gain, gamma, map)
+    {
+    }
+
+    FloatP
+    Evaluate(const DifferentialGeometryP &, const SpectrumWavelengthsP &,
+             MaskP = MaskP(true)) const override
+    {
+        return FloatP(0.f);
+    }
+
+    // Recover dh/du, dh/dv from the tangent space normal.
+    void GetDuv(const DifferentialGeometryP &dg, FloatP *du,
+                FloatP *dv) const override;
+
+    static std::shared_ptr<FloatTexture>
+    CreateFloatTexture(const PluginContext &ctx);
+};
 
 } // namespace lux2
 

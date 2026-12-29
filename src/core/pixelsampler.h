@@ -30,22 +30,22 @@
 namespace lux2
 {
 
-    // Chooses which pixel a given visit position maps to.
-    class PixelSampler
-    {
-    public:
-        virtual ~PixelSampler() = default;
+// Chooses which pixel a given visit position maps to.
+class PixelSampler
+{
+  public:
+    virtual ~PixelSampler() = default;
 
-        // A pixel sampler instance must not be shared between workers.
-        virtual std::unique_ptr<PixelSampler> Clone() const = 0;
+    // A pixel sampler instance must not be shared between workers.
+    virtual std::unique_ptr<PixelSampler> Clone() const = 0;
 
-        // Number of distinct pixels this pattern visits in the tile.
-        virtual uint32_t TotalPixels(const Tile &tile) const = 0;
+    // Number of distinct pixels this pattern visits in the tile.
+    virtual uint32_t TotalPixels(const Tile &tile) const = 0;
 
-        // Pixel at visit position.
-        virtual void GetPixel(uint32_t pos, const Tile &tile,
-                              int *x, int *y) const = 0;
-    };
+    // Pixel at visit position.
+    virtual void GetPixel(uint32_t pos, const Tile &tile, int *x, int *y) const
+        = 0;
+};
 
 } // namespace lux2
 

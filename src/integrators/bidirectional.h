@@ -37,110 +37,134 @@
 namespace lux2
 {
 
-    struct PluginContext;
-    class Scene;
+struct PluginContext;
+class Scene;
 
-    class BidirIntegrator : public SurfaceIntegrator
+class BidirIntegrator : public SurfaceIntegrator
+{
+  public:
+    BidirIntegrator(int eyeDepth, int lightDepth, int maxDepth,
+                    float eyeRRThreshold, float lightRRThreshold, bool debug,
+                    const DiagConfig &diagCfg,
+                    const std::string &lightStrategy = "one",
+                    const std::string &lightPathStrategy = "one",
+                    int wfSamples = 128, int wfLightPool = 0,
+                    int wfHighWater = 0, int wfMinFill = -1)
+        : m_eyeDepth(eyeDepth), m_lightDepth(lightDepth),
+          m_eyeRRThreshold(eyeRRThreshold),
+          m_lightRRThreshold(lightRRThreshold), m_debug(debug),
+          m_diagCfg(diagCfg), m_lightStrategy(lightStrategy),
+          m_lightPathStrategy(lightPathStrategy),
+          m_wfSamples(wfSamples < 1 ? 1 : wfSamples),
+          m_wfLightPool(wfLightPool), m_wfHighWater(wfHighWater),
+          m_wfMinFill(wfMinFill)
     {
-    public:
-        BidirIntegrator(int eyeDepth, int lightDepth, int maxDepth,
-                        float eyeRRThreshold, float lightRRThreshold,
-                        bool debug, const DiagConfig &diagCfg,
-                        const std::string &lightStrategy = "one",
-                        const std::string &lightPathStrategy = "one",
-                        int wfSamples = 128, int wfLightPool = 0,
-                        int wfHighWater = 0, int wfMinFill = -1)
-            : m_eyeDepth(eyeDepth),
-              m_lightDepth(lightDepth),
-              m_eyeRRThreshold(eyeRRThreshold),
-              m_lightRRThreshold(lightRRThreshold),
-              m_debug(debug),
-              m_diagCfg(diagCfg),
-              m_lightStrategy(lightStrategy),
-              m_lightPathStrategy(lightPathStrategy),
-              m_wfSamples(wfSamples < 1 ? 1 : wfSamples),
-              m_wfLightPool(wfLightPool),
-              m_wfHighWater(wfHighWater),
-              m_wfMinFill(wfMinFill)
-        {
-            // Total vertex cap for the O(1) MIS recursion.
-            m_vMax = maxDepth >= 0 ? maxDepth
-                                   : std::max(m_eyeDepth, m_lightDepth) + 1;
-        }
+        // Total vertex cap for the O(1) MIS recursion.
+        m_vMax
+            = maxDepth >= 0 ? maxDepth : std::max(m_eyeDepth, m_lightDepth) + 1;
+    }
 
-        ~BidirIntegrator() override;
+    ~BidirIntegrator() override;
 
-        int PassCount() const override { return 1; }
+    int
+    PassCount() const override
+    {
+        return 1;
+    }
 
-        bool SupportsMedia() const override { return true; }
+    bool
+    SupportsMedia() const override
+    {
+        return true;
+    }
 
-        void Start(const Scene &scene) override;
+    void Start(const Scene &scene) override;
 
-        // One wavefront per worker run.
-        void RenderPixels(const Scene &scene, PixelBlockSource &src,
-                          Film &dest, Sampler &sampler,
-                          IntegratorWorkerState *ws,
-                          uint64_t sampleBasis, uint32_t spp) override;
+    // One wavefront per worker run.
+    void RenderPixels(const Scene &scene, PixelBlockSource &src, Film &dest,
+                      Sampler &sampler, IntegratorWorkerState *ws,
+                      uint64_t sampleBasis, uint32_t spp) override;
 
-        // Worker arena.
-        std::unique_ptr<IntegratorWorkerState> NewWorkerState() const override;
+    // Worker arena.
+    std::unique_ptr<IntegratorWorkerState> NewWorkerState() const override;
 
-        // Flush and free the debug buffers.
-        void End(const Scene &scene) override;
+    // Flush and free the debug buffers.
+    void End(const Scene &scene) override;
 
-        // Accessors.
-        int EyeDepth() const { return m_eyeDepth; }
-        int LightDepth() const { return m_lightDepth; }
-        bool Debug() const { return m_debug; }
-        const std::string &LightStrategy() const { return m_lightStrategy; }
-        const std::string &LightPathStrategy() const
-        {
-            return m_lightPathStrategy;
-        }
+    // Accessors.
+    int
+    EyeDepth() const
+    {
+        return m_eyeDepth;
+    }
+    int
+    LightDepth() const
+    {
+        return m_lightDepth;
+    }
+    bool
+    Debug() const
+    {
+        return m_debug;
+    }
+    const std::string &
+    LightStrategy() const
+    {
+        return m_lightStrategy;
+    }
+    const std::string &
+    LightPathStrategy() const
+    {
+        return m_lightPathStrategy;
+    }
 
-        static std::shared_ptr<SurfaceIntegrator> CreateSurfaceIntegrator(
-            const PluginContext &ctx);
+    static std::shared_ptr<SurfaceIntegrator>
+    CreateSurfaceIntegrator(const PluginContext &ctx);
 
-    protected:
-        // Worker state with derived data.
-        const std::vector<LightsSamplingStrategy> &LsD() const { return m_lsD; }
+  protected:
+    // Worker state with derived data.
+    const std::vector<LightsSamplingStrategy> &
+    LsD() const
+    {
+        return m_lsD;
+    }
 
-        int m_eyeDepth;
-        int m_lightDepth;
-        float m_eyeRRThreshold;
-        float m_lightRRThreshold;
-        bool m_debug;
-        std::string m_lightStrategy;
-        std::string m_lightPathStrategy;
+    int m_eyeDepth;
+    int m_lightDepth;
+    float m_eyeRRThreshold;
+    float m_lightRRThreshold;
+    bool m_debug;
+    std::string m_lightStrategy;
+    std::string m_lightPathStrategy;
 
-        // Wavefront pool sizing where wfLightPool/wfHighWater 0 means
-        // derive from wfSamples = (light = Ns*nT, high-water = 2*Ns).
-        int m_wfSamples;
-        int m_wfLightPool;
-        int m_wfHighWater;
-        // Minimum queued items before a connector packet is dispatched.
-        int m_wfMinFill;
+    // Wavefront pool sizing where wfLightPool/wfHighWater 0 means
+    // derive from wfSamples = (light = Ns*nT, high-water = 2*Ns).
+    int m_wfSamples;
+    int m_wfLightPool;
+    int m_wfHighWater;
+    // Minimum queued items before a connector packet is dispatched.
+    int m_wfMinFill;
 
-        // Light sampling tables.
-        std::vector<LightsSamplingStrategy> m_lsD;
-        std::vector<LightsSamplingStrategy> m_lsP;
+    // Light sampling tables.
+    std::vector<LightsSamplingStrategy> m_lsD;
+    std::vector<LightsSamplingStrategy> m_lsP;
 
-        // Total vertex cap.
-        int m_vMax = 9;
+    // Total vertex cap.
+    int m_vMax = 9;
 
-        const Scene *m_scene = nullptr;
-        // So diagnostics cannot flood the log.
-        std::atomic<bool> m_warnedLights{false};
+    const Scene *m_scene = nullptr;
+    // So diagnostics cannot flood the log.
+    std::atomic<bool> m_warnedLights{ false };
 #ifdef LUX2_INTEGRATOR_DEBUG
-        std::atomic<bool> m_densityChecked{false};
+    std::atomic<bool> m_densityChecked{ false };
 #endif
 
-        DiagConfig m_diagCfg;
+    DiagConfig m_diagCfg;
 #ifdef LUX2_INTEGRATOR_DEBUG
-        // Diagnostic tallies and firefly heap.
-        std::unique_ptr<BidirDiagStore> m_diagStore;
+    // Diagnostic tallies and firefly heap.
+    std::unique_ptr<BidirDiagStore> m_diagStore;
 #endif
-    };
+};
 
 } // namespace lux2
 

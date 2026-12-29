@@ -25,63 +25,66 @@
 
 using namespace lux2;
 
-namespace {
+namespace
+{
 
 int g_failures = 0;
 
-void Check(bool cond, const char *what)
+void
+Check(bool cond, const char *what)
 {
     if (!cond)
-    {
-        std::cerr << "  FAIL: " << what << std::endl;
-        ++g_failures;
-    }
+        {
+            std::cerr << "  FAIL: " << what << std::endl;
+            ++g_failures;
+        }
     else
-    {
-        std::cout << "  ok:   " << what << std::endl;
-    }
+        {
+            std::cout << "  ok:   " << what << std::endl;
+        }
 }
 
 } // namespace
 
-int main()
+int
+main()
 {
     std::cout << "lux2numabindcheck:" << std::endl;
 
     if (!NumaAvailable())
-    {
-        std::cout << "  skip: NUMA not available (built without libnuma)"
-                  << std::endl;
-        return EXIT_SUCCESS;
-    }
+        {
+            std::cout << "  skip: NUMA not available (built without libnuma)"
+                      << std::endl;
+            return EXIT_SUCCESS;
+        }
 
     const int nodes = NumaNodeCount();
     Check(nodes >= 1, "NumaNodeCount reports at least one node");
     if (nodes < 2)
-    {
-        std::cout << "  skip: single-node machine, nothing to bind"
-                  << std::endl;
-        return EXIT_SUCCESS;
-    }
+        {
+            std::cout << "  skip: single-node machine, nothing to bind"
+                      << std::endl;
+            return EXIT_SUCCESS;
+        }
 
     const size_t before = cpuutil::GetAllowedCpus().size();
 
     // Bind to node 1 and confirm the affinity mask shrank (node 1 is a strict
     // subset of the full set on a multi-node box).
     try
-    {
-        BindToNode(1);
-    }
+        {
+            BindToNode(1);
+        }
     catch (const std::exception &e)
-    {
-        std::cerr << "  FAIL: BindToNode(1) threw: " << e.what() << std::endl;
-        return EXIT_FAILURE;
-    }
+        {
+            std::cerr << "  FAIL: BindToNode(1) threw: " << e.what()
+                      << std::endl;
+            return EXIT_FAILURE;
+        }
 
     const std::vector<uint32_t> after = cpuutil::GetAllowedCpus();
     Check(!after.empty(), "affinity mask is non-empty after bind");
-    Check(after.size() < before,
-          "binding to node 1 restricted the CPU set");
+    Check(after.size() < before, "binding to node 1 restricted the CPU set");
 
     // The process must still be runnable and able to allocate.
     volatile double s = 0.0;
@@ -91,10 +94,10 @@ int main()
     Check(buf[1024] == 7 && s > 0.0, "process runs and allocates after bind");
 
     if (g_failures == 0)
-    {
-        std::cout << "lux2numabindcheck: all checks passed" << std::endl;
-        return EXIT_SUCCESS;
-    }
+        {
+            std::cout << "lux2numabindcheck: all checks passed" << std::endl;
+            return EXIT_SUCCESS;
+        }
     std::cerr << "lux2numabindcheck: " << g_failures << " failure(s)"
               << std::endl;
     return EXIT_FAILURE;

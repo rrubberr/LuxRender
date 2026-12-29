@@ -26,9 +26,10 @@
 namespace lux2
 {
 
-    std::string QueryableAttribute::TypeStr() const
-    {
-        switch (Type())
+std::string
+QueryableAttribute::TypeStr() const
+{
+    switch (Type())
         {
         case AttributeType::None:
             return "none";
@@ -43,62 +44,74 @@ namespace lux2
         case AttributeType::String:
             return "string";
         }
-        return "invalid";
-    }
+    return "invalid";
+}
 
-    namespace
-    {
-        // Shortest reasonable decimal form, trimming trailing zeros.
-        std::string FormatReal(double v)
-        {
-            char buf[64];
-            std::snprintf(buf, sizeof(buf), "%g", v);
-            return buf;
-        }
-    } // namespace
+namespace
+{
+// Shortest reasonable decimal form, trimming trailing zeros.
+std::string
+FormatReal(double v)
+{
+    char buf[64];
+    std::snprintf(buf, sizeof(buf), "%g", v);
+    return buf;
+}
+} // namespace
 
-    std::string QueryableFloatAttribute::Value() const { return FormatReal(getFunc()); }
-    std::string QueryableFloatAttribute::DefaultValue() const
-    {
-        return hasDefaultValue ? FormatReal(defaultValue) : std::string();
-    }
+std::string
+QueryableFloatAttribute::Value() const
+{
+    return FormatReal(getFunc());
+}
+std::string
+QueryableFloatAttribute::DefaultValue() const
+{
+    return hasDefaultValue ? FormatReal(defaultValue) : std::string();
+}
 
-    std::string QueryableDoubleAttribute::Value() const { return FormatReal(getFunc()); }
-    std::string QueryableDoubleAttribute::DefaultValue() const
-    {
-        return hasDefaultValue ? FormatReal(defaultValue) : std::string();
-    }
+std::string
+QueryableDoubleAttribute::Value() const
+{
+    return FormatReal(getFunc());
+}
+std::string
+QueryableDoubleAttribute::DefaultValue() const
+{
+    return hasDefaultValue ? FormatReal(defaultValue) : std::string();
+}
 
-    std::string FormatTemplate(const Queryable &obj, const std::string &tpl)
-    {
-        std::string out;
-        out.reserve(tpl.size());
-        for (size_t i = 0; i < tpl.size();)
+std::string
+FormatTemplate(const Queryable &obj, const std::string &tpl)
+{
+    std::string out;
+    out.reserve(tpl.size());
+    for (size_t i = 0; i < tpl.size();)
         {
             if (tpl[i] != '%')
-            {
-                out += tpl[i++];
-                continue;
-            }
+                {
+                    out += tpl[i++];
+                    continue;
+                }
             // '%' seen.
             if (i + 1 < tpl.size() && tpl[i + 1] == '%')
-            {
-                out += '%'; // escaped literal
-                i += 2;
-                continue;
-            }
+                {
+                    out += '%'; // escaped literal
+                    i += 2;
+                    continue;
+                }
             size_t close = tpl.find('%', i + 1);
             if (close == std::string::npos)
-            {
-                out += tpl.substr(i); // trailing lone '%'
-                break;
-            }
+                {
+                    out += tpl.substr(i); // trailing lone '%'
+                    break;
+                }
             const std::string token = tpl.substr(i + 1, close - i - 1);
             if (obj.HasAttribute(token))
                 out += obj[token].Value();
             i = close + 1;
         }
-        return out;
-    }
+    return out;
+}
 
 } // namespace lux2

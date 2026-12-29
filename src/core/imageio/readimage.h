@@ -32,51 +32,52 @@
 namespace lux2
 {
 
-    // Load an image by extension (.exr/.png/.jpg/.jpeg/.tif/.tiff) into a
-    // typed ImageData.
-    bool ReadImageByExtension(const std::string &name, ImageData *out);
+// Load an image by extension (.exr/.png/.jpg/.jpeg/.tif/.tiff) into a
+// typed ImageData.
+bool ReadImageByExtension(const std::string &name, ImageData *out);
 
-    // Normalized interleaved float pixels produced for a MIPMap.
-    struct NormalizedImage
+// Normalized interleaved float pixels produced for a MIPMap.
+struct NormalizedImage
+{
+    int width = 0;
+    int height = 0;
+    int channels = 0; // 1, 3, or 4
+    std::vector<float> data;
+};
+
+// Convert any ImageData (char/short/float, 1-4 channels) to normalized
+// interleaved float.
+bool NormalizeImageData(const ImageData &img, NormalizedImage *out);
+
+// Read + normalize in one step.
+bool LoadNormalizedImage(const std::string &name, NormalizedImage *out);
+
+// Parameters that identify a cached MIPMap.
+struct TexInfo
+{
+    ImageFilterType filterType;
+    std::string filename;
+    int discardmm;
+    float maxAniso;
+    ImageWrap wrapMode;
+
+    bool
+    operator<(const TexInfo &o) const
     {
-        int width = 0;
-        int height = 0;
-        int channels = 0; // 1, 3, or 4
-        std::vector<float> data;
-    };
+        if (filterType != o.filterType)
+            return filterType < o.filterType;
+        if (filename != o.filename)
+            return filename < o.filename;
+        if (discardmm != o.discardmm)
+            return discardmm < o.discardmm;
+        if (maxAniso != o.maxAniso)
+            return maxAniso < o.maxAniso;
+        return wrapMode < o.wrapMode;
+    }
+};
 
-    // Convert any ImageData (char/short/float, 1-4 channels) to normalized
-    // interleaved float.
-    bool NormalizeImageData(const ImageData &img, NormalizedImage *out);
-
-    // Read + normalize in one step.
-    bool LoadNormalizedImage(const std::string &name, NormalizedImage *out);
-
-    // Parameters that identify a cached MIPMap.
-    struct TexInfo
-    {
-        ImageFilterType filterType;
-        std::string filename;
-        int discardmm;
-        float maxAniso;
-        ImageWrap wrapMode;
-
-        bool operator<(const TexInfo &o) const
-        {
-            if (filterType != o.filterType)
-                return filterType < o.filterType;
-            if (filename != o.filename)
-                return filename < o.filename;
-            if (discardmm != o.discardmm)
-                return discardmm < o.discardmm;
-            if (maxAniso != o.maxAniso)
-                return maxAniso < o.maxAniso;
-            return wrapMode < o.wrapMode;
-        }
-    };
-
-    // MIPMap cache keyed by TexInfo.
-    std::shared_ptr<MIPMap> GetCachedMIPMap(const TexInfo &info);
+// MIPMap cache keyed by TexInfo.
+std::shared_ptr<MIPMap> GetCachedMIPMap(const TexInfo &info);
 
 } // namespace lux2
 

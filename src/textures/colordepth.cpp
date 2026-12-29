@@ -31,23 +31,23 @@
 
 namespace lux2
 {
-    SWCSpectrumP ColorDepthTexture::Evaluate(const DifferentialGeometryP &dg,
-                                             const SpectrumWavelengthsP &sw,
-                                             MaskP active) const
-    {
-        // Legacy Ln(color->Evaluate(sw, dg).Clamp(1e-9f, 1.f)) / d.
-        const FloatP c = m_color->Evaluate(dg, sw, active);
-        return enoki::log(clamp(c, FloatP(1e-9f), FloatP(1.f))) / FloatP(m_d);
-    }
+SWCSpectrumP
+ColorDepthTexture::Evaluate(const DifferentialGeometryP &dg,
+                            const SpectrumWavelengthsP &sw, MaskP active) const
+{
+    // Legacy Ln(color->Evaluate(sw, dg).Clamp(1e-9f, 1.f)) / d.
+    const FloatP c = m_color->Evaluate(dg, sw, active);
+    return enoki::log(clamp(c, FloatP(1e-9f), FloatP(1.f))) / FloatP(m_d);
+}
 
-    std::shared_ptr<ColorTexture> ColorDepthTexture::CreateColorTexture(
-        const PluginContext &ctx)
-    {
-        return std::make_shared<ColorDepthTexture>(
-            ctx.Params().FindOneFloat("depth", 1.f),
-            getColorTex(ctx, "Kt", RGBColor(0.f)));
-    }
+std::shared_ptr<ColorTexture>
+ColorDepthTexture::CreateColorTexture(const PluginContext &ctx)
+{
+    return std::make_shared<ColorDepthTexture>(
+        ctx.Params().FindOneFloat("depth", 1.f),
+        getColorTex(ctx, "Kt", RGBColor(0.f)));
+}
 
-    LUX2_REGISTER_COLOR_TEXTURE(ColorDepthTexture, "colordepth");
+LUX2_REGISTER_COLOR_TEXTURE(ColorDepthTexture, "colordepth");
 
 } // namespace lux2

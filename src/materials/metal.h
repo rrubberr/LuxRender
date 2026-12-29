@@ -29,13 +29,13 @@
 namespace lux2
 {
 
-    class PluginContext;
+class PluginContext;
 
-    // Metal is Schlick microfacet reflection with FresnelConductor reflectance.
-    struct MetalMaterial
-    {
-        static std::shared_ptr<Material> CreateMaterial(const PluginContext &ctx);
-    };
+// Metal is Schlick microfacet reflection with FresnelConductor reflectance.
+struct MetalMaterial
+{
+    static std::shared_ptr<Material> CreateMaterial(const PluginContext &ctx);
+};
 
 } // namespace lux2
 

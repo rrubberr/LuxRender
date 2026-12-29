@@ -29,21 +29,23 @@
 
 namespace lux2
 {
-    struct SamplerSource
-    {
-        const Sampler &sampler;
-        const UInt32P seed;
-        const UInt32P sidx;
+struct SamplerSource
+{
+    const Sampler &sampler;
+    const UInt32P seed;
+    const UInt32P sidx;
 
-        FloatP Get1D(const UInt32P &dim) const
-        {
-            return sampler.Get1D(seed, sidx, dim);
-        }
-        Point2fP Get2D(const UInt32P &dim) const
-        {
-            return sampler.Get2D(seed, sidx, dim);
-        }
-    };
+    FloatP
+    Get1D(const UInt32P &dim) const
+    {
+        return sampler.Get1D(seed, sidx, dim);
+    }
+    Point2fP
+    Get2D(const UInt32P &dim) const
+    {
+        return sampler.Get2D(seed, sidx, dim);
+    }
+};
 
 } // namespace lux2
 

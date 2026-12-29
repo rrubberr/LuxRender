@@ -30,63 +30,83 @@
 namespace lux2
 {
 
-    struct PluginContext;
+struct PluginContext;
 
-    // 4-term Blackman-Harris window.
-    class BlackmanHarrisFilter : public Filter
+// 4-term Blackman-Harris window.
+class BlackmanHarrisFilter : public Filter
+{
+  public:
+    BlackmanHarrisFilter(float xw, float yw)
+        : m_xWidth(xw), m_yWidth(yw), m_xri(2.f / xw), m_yri(2.f / yw)
     {
-    public:
-        BlackmanHarrisFilter(float xw, float yw)
-            : m_xWidth(xw), m_yWidth(yw),
-              m_xri(2.f / xw), m_yri(2.f / yw) {}
+    }
 
-        float GetXWidth() const override { return m_xWidth; }
-        float GetYWidth() const override { return m_yWidth; }
+    float
+    GetXWidth() const override
+    {
+        return m_xWidth;
+    }
+    float
+    GetYWidth() const override
+    {
+        return m_yWidth;
+    }
 
-        // Separable 1D kernels.
-        float EvaluateX(float dx) const override { return K(dx * m_xri); }
-        float EvaluateY(float dy) const override { return K(dy * m_yri); }
+    // Separable 1D kernels.
+    float
+    EvaluateX(float dx) const override
+    {
+        return K(dx * m_xri);
+    }
+    float
+    EvaluateY(float dy) const override
+    {
+        return K(dy * m_yri);
+    }
 
-        FloatP EvaluateXP(const FloatP &dx) const override
-        {
-            return KP(dx * FloatP(m_xri));
-        }
-        FloatP EvaluateYP(const FloatP &dy) const override
-        {
-            return KP(dy * FloatP(m_yri));
-        }
+    FloatP
+    EvaluateXP(const FloatP &dx) const override
+    {
+        return KP(dx * FloatP(m_xri));
+    }
+    FloatP
+    EvaluateYP(const FloatP &dy) const override
+    {
+        return KP(dy * FloatP(m_yri));
+    }
 
-        static std::shared_ptr<Filter> CreateFilter(const PluginContext &ctx);
+    static std::shared_ptr<Filter> CreateFilter(const PluginContext &ctx);
 
-    private:
-        static float K(float x)
-        {
-            if (x < -1.f || x > 1.f)
-                return 0.f;
-            const float t = (x + 1.f) * 0.5f * float(M_PI);
-            constexpr float A0 = 0.35875f;
-            constexpr float A1 = -0.48829f;
-            constexpr float A2 = 0.14128f;
-            constexpr float A3 = -0.01168f;
-            return A0 + A1 * std::cos(2.f * t) + A2 * std::cos(4.f * t) +
-                   A3 * std::cos(6.f * t);
-        }
+  private:
+    static float
+    K(float x)
+    {
+        if (x < -1.f || x > 1.f)
+            return 0.f;
+        const float t = (x + 1.f) * 0.5f * float(M_PI);
+        constexpr float A0 = 0.35875f;
+        constexpr float A1 = -0.48829f;
+        constexpr float A2 = 0.14128f;
+        constexpr float A3 = -0.01168f;
+        return A0 + A1 * std::cos(2.f * t) + A2 * std::cos(4.f * t)
+               + A3 * std::cos(6.f * t);
+    }
 
-        static FloatP KP(const FloatP &x)
-        {
-            const FloatP t = (x + FloatP(1.f)) * FloatP(0.5f) * FloatP(M_PI);
-            constexpr float A0 = 0.35875f;
-            constexpr float A1 = -0.48829f;
-            constexpr float A2 = 0.14128f;
-            constexpr float A3 = -0.01168f;
-            const FloatP w = A0 + A1 * enoki::cos(2.f * t) +
-                             A2 * enoki::cos(4.f * t) +
-                             A3 * enoki::cos(6.f * t);
-            return enoki::select((x < -1.f) || (x > 1.f), FloatP(0.f), w);
-        }
+    static FloatP
+    KP(const FloatP &x)
+    {
+        const FloatP t = (x + FloatP(1.f)) * FloatP(0.5f) * FloatP(M_PI);
+        constexpr float A0 = 0.35875f;
+        constexpr float A1 = -0.48829f;
+        constexpr float A2 = 0.14128f;
+        constexpr float A3 = -0.01168f;
+        const FloatP w = A0 + A1 * enoki::cos(2.f * t)
+                         + A2 * enoki::cos(4.f * t) + A3 * enoki::cos(6.f * t);
+        return enoki::select((x < -1.f) || (x > 1.f), FloatP(0.f), w);
+    }
 
-        float m_xWidth, m_yWidth, m_xri, m_yri;
-    };
+    float m_xWidth, m_yWidth, m_xri, m_yri;
+};
 
 } // namespace lux2
 

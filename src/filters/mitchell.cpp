@@ -28,18 +28,19 @@
 namespace lux2
 {
 
-    std::shared_ptr<Filter> MitchellFilter::CreateFilter(const PluginContext &ctx)
-    {
-        const ParamSet &params = ctx.Params();
-        const float xw = params.FindOneFloat("xwidth", 2.f);
-        const float yw = params.FindOneFloat("ywidth", 2.f);
-        const float B = params.FindOneFloat("B", 1.f / 3.f);
-        const float C = params.FindOneFloat("C", 1.f / 3.f);
-        // Lux's "supersample" is a radial three-tap blend that we can't do here.
-        params.FindOneBool("supersample", false);
-        return std::make_shared<MitchellFilter>(xw, yw, B, C);
-    }
+std::shared_ptr<Filter>
+MitchellFilter::CreateFilter(const PluginContext &ctx)
+{
+    const ParamSet &params = ctx.Params();
+    const float xw = params.FindOneFloat("xwidth", 2.f);
+    const float yw = params.FindOneFloat("ywidth", 2.f);
+    const float B = params.FindOneFloat("B", 1.f / 3.f);
+    const float C = params.FindOneFloat("C", 1.f / 3.f);
+    // Lux's "supersample" is a radial three-tap blend that we can't do here.
+    params.FindOneBool("supersample", false);
+    return std::make_shared<MitchellFilter>(xw, yw, B, C);
+}
 
-    LUX2_REGISTER_FILTER(MitchellFilter, "mitchell");
+LUX2_REGISTER_FILTER(MitchellFilter, "mitchell");
 
 } // namespace lux2

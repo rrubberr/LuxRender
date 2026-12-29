@@ -31,68 +31,76 @@
 namespace lux2
 {
 
-    // A named texture binding recorded by the Texture statement.
-    struct TextureDesc
+// A named texture binding recorded by the Texture statement.
+struct TextureDesc
+{
+    std::string textureType; // "float" | "color" | "fresnel"
+    std::string pluginName;  // e.g. "fresnelcolor", "constant"
+    ParamSet params;
+    Transform toWorld; // transform in effect at the Texture statement
+};
+
+// A material binding on a shape.
+struct MaterialBinding
+{
+    bool isNamed = false;   // true when namedRef is a namedMaterial
+    std::string namedRef;   // when isNamed
+    std::string pluginName; // when inline
+    ParamSet params;        // when inline
+
+    bool
+    valid() const
     {
-        std::string textureType; // "float" | "color" | "fresnel"
-        std::string pluginName;  // e.g. "fresnelcolor", "constant"
-        ParamSet params;
-        Transform toWorld;       // transform in effect at the Texture statement
-    };
+        return isNamed || !pluginName.empty();
+    }
+};
 
-    // A material binding on a shape.
-    struct MaterialBinding
+// A medium binding on a shape's interior or exterior.
+struct MediumBinding
+{
+    bool isNamed = false;   // true when namedRef is a namedVolume
+    std::string namedRef;   // when isNamed
+    std::string pluginName; // when inline
+    ParamSet params;        // when inline
+
+    bool
+    valid() const
     {
-        bool isNamed = false;   // true when namedRef is a namedMaterial
-        std::string namedRef;   // when isNamed
-        std::string pluginName; // when inline
-        ParamSet params;        // when inline
+        return isNamed || !pluginName.empty();
+    }
+};
 
-        bool valid() const { return isNamed || !pluginName.empty(); }
-    };
+// The scoped graphics state.
+struct GraphicsState
+{
+    // Named texture tables.
+    std::map<std::string, TextureDesc> floatTextures;
+    std::map<std::string, TextureDesc> colorTextures;
+    std::map<std::string, TextureDesc> fresnelTextures;
 
-    // A medium binding on a shape's interior or exterior.
-    struct MediumBinding
-    {
-        bool isNamed = false;   // true when namedRef is a namedVolume
-        std::string namedRef;   // when isNamed
-        std::string pluginName; // when inline
-        ParamSet params;        // when inline
+    // Named materials visible in this scope.
+    std::map<std::string, ParamSet> namedMaterials;
 
-        bool valid() const { return isNamed || !pluginName.empty(); }
-    };
+    // Named volumes visible in this scope.
+    std::map<std::string, ParamSet> namedVolumes;
 
-    // The scoped graphics state.
-    struct GraphicsState
-    {
-        // Named texture tables.
-        std::map<std::string, TextureDesc> floatTextures;
-        std::map<std::string, TextureDesc> colorTextures;
-        std::map<std::string, TextureDesc> fresnelTextures;
+    // Current material binding applied to subsequently declared shapes.
+    MaterialBinding material;
 
-        // Named materials visible in this scope.
-        std::map<std::string, ParamSet> namedMaterials;
+    // Interior/exterior medium bindings applied to subsequent shapes.
+    MediumBinding interior;
+    MediumBinding exterior;
 
-        // Named volumes visible in this scope.
-        std::map<std::string, ParamSet> namedVolumes;
+    // Pending area light set by AreaLightSource.
+    bool areaLightActive = false;
+    std::string areaLightName;
+    ParamSet areaLightParams;
 
-        // Current material binding applied to subsequently declared shapes.
-        MaterialBinding material;
+    // Current light group name.
+    std::string currentLightGroup;
 
-        // Interior/exterior medium bindings applied to subsequent shapes.
-        MediumBinding interior;
-        MediumBinding exterior;
-
-        // Pending area light set by AreaLightSource.
-        bool areaLightActive = false;
-        std::string areaLightName;
-        ParamSet areaLightParams;
-
-        // Current light group name.
-        std::string currentLightGroup;
-
-        bool reverseOrientation = false;
-    };
+    bool reverseOrientation = false;
+};
 
 } // namespace lux2
 

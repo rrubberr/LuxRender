@@ -29,14 +29,15 @@
 namespace lux2
 {
 
-    class PluginContext;
+class PluginContext;
 
-    // Reads a spectral data file and returns an irregular SPD texture.
-    class TabulatedDataTexture
-    {
-    public:
-        static std::shared_ptr<ColorTexture> CreateColorTexture(const PluginContext &ctx);
-    };
+// Reads a spectral data file and returns an irregular SPD texture.
+class TabulatedDataTexture
+{
+  public:
+    static std::shared_ptr<ColorTexture>
+    CreateColorTexture(const PluginContext &ctx);
+};
 
 } // namespace lux2
 

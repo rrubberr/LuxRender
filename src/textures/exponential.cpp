@@ -30,41 +30,41 @@
 
 namespace lux2
 {
-    FloatP ExponentialTexture::Evaluate(const DifferentialGeometryP &dg,
-                                        const SpectrumWavelengthsP & /*sw*/,
-                                        MaskP active) const
-    {
-        const Point3fP P = m_map.Map(dg, active);
-        const Vector3fP d =
-            P - Point3fP(FloatP(m_origin.x()), FloatP(m_origin.y()),
-                         FloatP(m_origin.z()));
-        const Vector3fP up(FloatP(m_upDir.x()), FloatP(m_upDir.y()),
-                           FloatP(m_upDir.z()));
-        return clamp(enoki::exp(FloatP(-m_decay) * dot(d, up)), FloatP(0.f),
-                     FloatP(1.f));
-    }
+FloatP
+ExponentialTexture::Evaluate(const DifferentialGeometryP &dg,
+                             const SpectrumWavelengthsP & /*sw*/,
+                             MaskP active) const
+{
+    const Point3fP P = m_map.Map(dg, active);
+    const Vector3fP d = P
+                        - Point3fP(FloatP(m_origin.x()), FloatP(m_origin.y()),
+                                   FloatP(m_origin.z()));
+    const Vector3fP up(FloatP(m_upDir.x()), FloatP(m_upDir.y()),
+                       FloatP(m_upDir.z()));
+    return clamp(enoki::exp(FloatP(-m_decay) * dot(d, up)), FloatP(0.f),
+                 FloatP(1.f));
+}
 
-    void ExponentialTexture::GetDuv(const DifferentialGeometryP &dg, FloatP *du,
-                                    FloatP *dv) const
-    {
-        GenericBumpDuv(
-            [&](const DifferentialGeometryP &d) {
-                return Evaluate(d, SpectrumWavelengthsP());
-            },
-            dg, du, dv);
-    }
+void
+ExponentialTexture::GetDuv(const DifferentialGeometryP &dg, FloatP *du,
+                           FloatP *dv) const
+{
+    GenericBumpDuv([&](const DifferentialGeometryP &d)
+                       { return Evaluate(d, SpectrumWavelengthsP()); }, dg, du,
+                   dv);
+}
 
-    std::shared_ptr<FloatTexture> ExponentialTexture::CreateFloatTexture(
-        const PluginContext &ctx)
-    {
-        const ParamSet &p = ctx.Params();
-        return std::make_shared<ExponentialTexture>(
-            p.FindOnePoint("origin", Point3f(0.f, 0.f, 0.f)),
-            p.FindOneVector("updir", Vector3f(0.f, 0.f, 1.f)),
-            p.FindOneFloat("decay", 1.f),
-            TextureMapping3D::FromParams(ctx.transform, p, ctx.geomXforms));
-    }
+std::shared_ptr<FloatTexture>
+ExponentialTexture::CreateFloatTexture(const PluginContext &ctx)
+{
+    const ParamSet &p = ctx.Params();
+    return std::make_shared<ExponentialTexture>(
+        p.FindOnePoint("origin", Point3f(0.f, 0.f, 0.f)),
+        p.FindOneVector("updir", Vector3f(0.f, 0.f, 1.f)),
+        p.FindOneFloat("decay", 1.f),
+        TextureMapping3D::FromParams(ctx.transform, p, ctx.geomXforms));
+}
 
-    LUX2_REGISTER_FLOAT_TEXTURE(ExponentialTexture, "exponential");
+LUX2_REGISTER_FLOAT_TEXTURE(ExponentialTexture, "exponential");
 
 } // namespace lux2

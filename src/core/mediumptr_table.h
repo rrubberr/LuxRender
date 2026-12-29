@@ -34,58 +34,60 @@
 namespace lux2
 {
 
-    // Registry of medium pointers indexed by medium id.
-    struct MediumPtrTable
+// Registry of medium pointers indexed by medium id.
+struct MediumPtrTable
+{
+    HugeVector<const Medium *> ptrs;
+
+    // 1 where the medium can scatter/absorb/emit.
+    HugeVector<std::uint32_t> nonVacuum;
+
+    // Recompute nonVacuum from the registered pointers.
+    void
+    RebuildNonVacuum()
     {
-        HugeVector<const Medium *> ptrs;
+        nonVacuum.assign(ptrs.size(), 0u);
+        for (size_t i = 0; i < ptrs.size(); ++i)
+            if (ptrs[i] && !ptrs[i]->IsVacuum())
+                nonVacuum[i] = 1u;
+    }
 
-        // 1 where the medium can scatter/absorb/emit.
-        HugeVector<std::uint32_t> nonVacuum;
+    // Gather a MediumPtr for the given medium ids. Out of range ids
+    // clamp to clear.
+    MediumPtr
+    Gather(const UInt32P &mediumID, MaskP active) const
+    {
+        const UInt32P clamped
+            = select(mediumID >= UInt32P(uint32_t(ptrs.size())),
+                     UInt32P(LUX2_MEDIUM_CLEAR), mediumID);
+        return enoki::gather<MediumPtr>(ptrs.data(), clamped, active);
+    }
 
-        // Recompute nonVacuum from the registered pointers.
-        void RebuildNonVacuum()
-        {
-            nonVacuum.assign(ptrs.size(), 0u);
-            for (size_t i = 0; i < ptrs.size(); ++i)
-                if (ptrs[i] && !ptrs[i]->IsVacuum())
-                    nonVacuum[i] = 1u;
-        }
+    // True where the lane's medium is non-vacuum.
+    MaskP
+    GatherNonVacuum(const UInt32P &mediumID, MaskP active) const
+    {
+        if (nonVacuum.empty())
+            return MaskP(false);
+        const UInt32P clamped
+            = select(mediumID >= UInt32P(uint32_t(nonVacuum.size())),
+                     UInt32P(LUX2_MEDIUM_CLEAR), mediumID);
+        const UInt32P v
+            = enoki::gather<UInt32P>(nonVacuum.data(), clamped, active);
+        // enoki::neq for a lane mask.
+        return enoki::neq(v, UInt32P(0u));
+    }
 
-        // Gather a MediumPtr for the given medium ids. Out of range ids
-        // clamp to clear.
-        MediumPtr Gather(const UInt32P &mediumID, MaskP active) const
-        {
-            const UInt32P clamped = select(
-                mediumID >= UInt32P(uint32_t(ptrs.size())),
-                UInt32P(LUX2_MEDIUM_CLEAR),
-                mediumID);
-            return enoki::gather<MediumPtr>(ptrs.data(), clamped, active);
-        }
-
-        // True where the lane's medium is non-vacuum.
-        MaskP GatherNonVacuum(const UInt32P &mediumID, MaskP active) const
-        {
-            if (nonVacuum.empty())
-                return MaskP(false);
-            const UInt32P clamped = select(
-                mediumID >= UInt32P(uint32_t(nonVacuum.size())),
-                UInt32P(LUX2_MEDIUM_CLEAR),
-                mediumID);
-            const UInt32P v =
-                enoki::gather<UInt32P>(nonVacuum.data(), clamped, active);
-            // enoki::neq for a lane mask.
-            return enoki::neq(v, UInt32P(0u));
-        }
-
-        // True if any registered medium is non-vacuum.
-        bool HasMedia() const
-        {
-            for (std::uint32_t v : nonVacuum)
-                if (v != 0u)
-                    return true;
-            return false;
-        }
-    };
+    // True if any registered medium is non-vacuum.
+    bool
+    HasMedia() const
+    {
+        for (std::uint32_t v : nonVacuum)
+            if (v != 0u)
+                return true;
+        return false;
+    }
+};
 
 } // namespace lux2
 

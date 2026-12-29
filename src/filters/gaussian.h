@@ -30,45 +30,63 @@
 namespace lux2
 {
 
-    struct PluginContext;
+struct PluginContext;
 
-    class GaussianFilter : public Filter
+class GaussianFilter : public Filter
+{
+  public:
+    GaussianFilter(float xw, float yw, float alpha)
+        : m_xWidth(xw), m_yWidth(yw), m_alpha(alpha),
+          m_expX(std::exp(-alpha * xw * xw)), m_expY(std::exp(-alpha * yw * yw))
     {
-    public:
-        GaussianFilter(float xw, float yw, float alpha)
-            : m_xWidth(xw), m_yWidth(yw), m_alpha(alpha),
-              m_expX(std::exp(-alpha * xw * xw)),
-              m_expY(std::exp(-alpha * yw * yw)) {}
+    }
 
-        float GetXWidth() const override { return m_xWidth; }
-        float GetYWidth() const override { return m_yWidth; }
+    float
+    GetXWidth() const override
+    {
+        return m_xWidth;
+    }
+    float
+    GetYWidth() const override
+    {
+        return m_yWidth;
+    }
 
-        // Separable 1D kernels.
-        float EvaluateX(float dx) const override { return G(dx, m_expX); }
-        float EvaluateY(float dy) const override { return G(dy, m_expY); }
+    // Separable 1D kernels.
+    float
+    EvaluateX(float dx) const override
+    {
+        return G(dx, m_expX);
+    }
+    float
+    EvaluateY(float dy) const override
+    {
+        return G(dy, m_expY);
+    }
 
-        // Ealuate the windowed Gaussian directly on the lanes.
-        FloatP EvaluateXP(const FloatP &dx) const override
-        {
-            return enoki::max(enoki::exp(-m_alpha * dx * dx) - m_expX,
-                              FloatP(0.f));
-        }
-        FloatP EvaluateYP(const FloatP &dy) const override
-        {
-            return enoki::max(enoki::exp(-m_alpha * dy * dy) - m_expY,
-                              FloatP(0.f));
-        }
+    // Ealuate the windowed Gaussian directly on the lanes.
+    FloatP
+    EvaluateXP(const FloatP &dx) const override
+    {
+        return enoki::max(enoki::exp(-m_alpha * dx * dx) - m_expX, FloatP(0.f));
+    }
+    FloatP
+    EvaluateYP(const FloatP &dy) const override
+    {
+        return enoki::max(enoki::exp(-m_alpha * dy * dy) - m_expY, FloatP(0.f));
+    }
 
-        static std::shared_ptr<Filter> CreateFilter(const PluginContext &ctx);
+    static std::shared_ptr<Filter> CreateFilter(const PluginContext &ctx);
 
-    private:
-        float G(float d, float expv) const
-        {
-            return std::max(0.f, std::exp(-m_alpha * d * d) - expv);
-        }
+  private:
+    float
+    G(float d, float expv) const
+    {
+        return std::max(0.f, std::exp(-m_alpha * d * d) - expv);
+    }
 
-        float m_xWidth, m_yWidth, m_alpha, m_expX, m_expY;
-    };
+    float m_xWidth, m_yWidth, m_alpha, m_expX, m_expY;
+};
 
 } // namespace lux2
 

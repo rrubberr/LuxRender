@@ -32,54 +32,56 @@
 
 namespace lux2
 {
-    // Schlick k from anisotropy g.
-    inline float SchlickK(float g)
-    {
-        return g * (1.55f - 0.55f * g * g);
-    }
+// Schlick k from anisotropy g.
+inline float
+SchlickK(float g)
+{
+    return g * (1.55f - 0.55f * g * g);
+}
 
-    // Clamp |k| below 1 so the pdf stays finite and normalized.
-    inline FloatP SchlickKClamp(const FloatP &k)
-    {
-        constexpr float kMax = 1.f - 1e-6f;
-        return enoki::clamp(k, FloatP(-kMax), FloatP(kMax));
-    }
+// Clamp |k| below 1 so the pdf stays finite and normalized.
+inline FloatP
+SchlickKClamp(const FloatP &k)
+{
+    constexpr float kMax = 1.f - 1e-6f;
+    return enoki::clamp(k, FloatP(-kMax), FloatP(kMax));
+}
 
-    // Phase pdf for (wo, wi) where wo points toward the previous
-    // vertex; wi is the sampled outgoing direction.
-    inline FloatP SchlickPdf(const FloatP &kIn, const Vector3fP &wo,
-                             const Vector3fP &wi)
-    {
-        const FloatP k = SchlickKClamp(kIn);
-        const FloatP c = -dot(wo, wi);
-        const FloatP den = FloatP(1.f) - k * c;
-        return (FloatP(1.f) - k * k) * FloatP(INV_FOURPI) / (den * den);
-    }
+// Phase pdf for (wo, wi) where wo points toward the previous
+// vertex; wi is the sampled outgoing direction.
+inline FloatP
+SchlickPdf(const FloatP &kIn, const Vector3fP &wo, const Vector3fP &wi)
+{
+    const FloatP k = SchlickKClamp(kIn);
+    const FloatP c = -dot(wo, wi);
+    const FloatP den = FloatP(1.f) - k * c;
+    return (FloatP(1.f) - k * k) * FloatP(INV_FOURPI) / (den * den);
+}
 
-    // Sample the lobe. wi is built about the propagation direction (-wo),
-    // pdf equals SchlickPdf(k, wo, *wi) at the returned direction.
-    inline void SchlickSample(const FloatP &kIn, const Vector3fP &wo,
-                              const FloatP &u1, const FloatP &u2,
-                              Vector3fP *wi, FloatP *pdf)
-    {
-        const FloatP k = SchlickKClamp(kIn);
-        const FloatP u = enoki::min(u1, FloatP(1.f) - FloatP(1e-6f));
+// Sample the lobe. wi is built about the propagation direction (-wo),
+// pdf equals SchlickPdf(k, wo, *wi) at the returned direction.
+inline void
+SchlickSample(const FloatP &kIn, const Vector3fP &wo, const FloatP &u1,
+              const FloatP &u2, Vector3fP *wi, FloatP *pdf)
+{
+    const FloatP k = SchlickKClamp(kIn);
+    const FloatP u = enoki::min(u1, FloatP(1.f) - FloatP(1e-6f));
 
-        // Invert CDF F(c) = (1-k)(1+c) / (2(1-kc)) for c about the
-        // propagation direction.
-        const FloatP c = (FloatP(2.f) * u - FloatP(1.f) + k) /
-                         (FloatP(1.f) + k * (FloatP(2.f) * u - FloatP(1.f)));
+    // Invert CDF F(c) = (1-k)(1+c) / (2(1-kc)) for c about the
+    // propagation direction.
+    const FloatP c = (FloatP(2.f) * u - FloatP(1.f) + k)
+                     / (FloatP(1.f) + k * (FloatP(2.f) * u - FloatP(1.f)));
 
-        const FloatP phi = FloatP(2.f * PI) * u2;
-        const FloatP sinT = enoki::safe_sqrt(FloatP(1.f) - c * c);
+    const FloatP phi = FloatP(2.f * PI) * u2;
+    const FloatP sinT = enoki::safe_sqrt(FloatP(1.f) - c * c);
 
-        const Vector3fP fwd = -wo;
-        const auto basis = coordinate_system(fwd);
-        *wi = c * fwd + (sinT * enoki::cos(phi)) * basis.first +
-              (sinT * enoki::sin(phi)) * basis.second;
+    const Vector3fP fwd = -wo;
+    const auto basis = coordinate_system(fwd);
+    *wi = c * fwd + (sinT * enoki::cos(phi)) * basis.first
+          + (sinT * enoki::sin(phi)) * basis.second;
 
-        *pdf = SchlickPdf(k, wo, *wi);
-    }
+    *pdf = SchlickPdf(k, wo, *wi);
+}
 
 } // namespace lux2
 

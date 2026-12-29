@@ -30,22 +30,21 @@
 namespace lux2
 {
 
-    // Fixed descriptor numbers the worker inherits.
-    enum WorkerFds : int
-    {
-        kWorkerSockFd = 3, // command/event socket
-        kWorkerCtlFd = 4,  // shared pass counter page
-        kWorkerFilmFd = 5, // shared film snapshot buffer
-    };
+// Fixed descriptor numbers the worker inherits.
+enum WorkerFds : int
+{
+    kWorkerSockFd = 3, // command/event socket
+    kWorkerCtlFd = 4,  // shared pass counter page
+    kWorkerFilmFd = 5, // shared film snapshot buffer
+};
 
-    // Locate the lux2worker executable.
-    std::string FindWorkerBinary();
+// Locate the lux2worker executable.
+std::string FindWorkerBinary();
 
-    // Spawn one worker process. sockFd/ctlFd/filmFd are remapped onto
-    // kWorkerSockFd/kWorkerCtlFd/kWorkerFilmFd in the child.
-    pid_t SpawnWorker(const std::string &exe,
-                      const std::vector<std::string> &args, int sockFd,
-                      int ctlFd, int filmFd);
+// Spawn one worker process. sockFd/ctlFd/filmFd are remapped onto
+// kWorkerSockFd/kWorkerCtlFd/kWorkerFilmFd in the child.
+pid_t SpawnWorker(const std::string &exe, const std::vector<std::string> &args,
+                  int sockFd, int ctlFd, int filmFd);
 
 } // namespace lux2
 

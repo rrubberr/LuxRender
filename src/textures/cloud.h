@@ -29,59 +29,59 @@
 
 namespace lux2
 {
-    class PluginContext;
+class PluginContext;
 
-    // Cloud texture is a hemispherical (or cumulus) cloud shape displaced by a
-    // vector turbulence field.
-    class CloudTexture : public FloatTexture
+// Cloud texture is a hemispherical (or cumulus) cloud shape displaced by a
+// vector turbulence field.
+class CloudTexture : public FloatTexture
+{
+  public:
+    CloudTexture(float radius, float noiseScale, float turbulenceAmount,
+                 float sharpness, float variability, float baseFlatness,
+                 int octaves, float omega, float noiseOffset, int numSpheres,
+                 float sphereSize, const TextureMapping3D &map);
+
+    FloatP Evaluate(const DifferentialGeometryP &dg,
+                    const SpectrumWavelengthsP &sw,
+                    MaskP active = MaskP(true)) const override;
+
+    void GetDuv(const DifferentialGeometryP &dg, FloatP *du,
+                FloatP *dv) const override;
+
+    static std::shared_ptr<FloatTexture>
+    CreateFloatTexture(const PluginContext &ctx);
+
+  private:
+    struct CumulusSphere
     {
-    public:
-        CloudTexture(float radius, float noiseScale, float turbulenceAmount,
-                     float sharpness, float variability, float baseFlatness,
-                     int octaves, float omega, float noiseOffset, int numSpheres,
-                     float sphereSize, const TextureMapping3D &map);
-
-        FloatP Evaluate(const DifferentialGeometryP &dg,
-                        const SpectrumWavelengthsP &sw,
-                        MaskP active = MaskP(true)) const override;
-
-        void GetDuv(const DifferentialGeometryP &dg, FloatP *du,
-                    FloatP *dv) const override;
-
-        static std::shared_ptr<FloatTexture> CreateFloatTexture(
-            const PluginContext &ctx);
-
-    private:
-        struct CumulusSphere
-        {
-            float x, y, z, radius;
-        };
-
-        // CloudNoise == core FBm.
-        FloatP CloudNoise(const Point3fP &p, float omegaValue, int octaves) const;
-        FloatP NoiseMask(const Point3fP &p) const;
-        Vector3fP TurbulenceVec(const Point3fP &p, float noiseScale,
-                                int octaves) const;
-        FloatP CloudShape(const Point3fP &p) const;
-
-        // Centre of the main hemisphere shape.
-        static constexpr float kSphereCentreX = .5f;
-        static constexpr float kSphereCentreY = .5f;
-        static constexpr float kSphereCentreZ = 1.f / 3.f;
-
-        Point3fP m_sphereCentre;
-        float m_radius;
-
-        bool m_cumulus;
-        int m_numSpheres;
-        float m_sphereSize;
-        std::vector<CumulusSphere> m_spheres;
-
-        float m_baseFadeDistance, m_sharpness, m_baseFlatness, m_variability;
-        float m_omega, m_firstNoiseScale, m_noiseOffset, m_turbulenceAmount;
-        int m_numOctaves;
-        TextureMapping3D m_map;
+        float x, y, z, radius;
     };
+
+    // CloudNoise == core FBm.
+    FloatP CloudNoise(const Point3fP &p, float omegaValue, int octaves) const;
+    FloatP NoiseMask(const Point3fP &p) const;
+    Vector3fP TurbulenceVec(const Point3fP &p, float noiseScale,
+                            int octaves) const;
+    FloatP CloudShape(const Point3fP &p) const;
+
+    // Centre of the main hemisphere shape.
+    static constexpr float kSphereCentreX = .5f;
+    static constexpr float kSphereCentreY = .5f;
+    static constexpr float kSphereCentreZ = 1.f / 3.f;
+
+    Point3fP m_sphereCentre;
+    float m_radius;
+
+    bool m_cumulus;
+    int m_numSpheres;
+    float m_sphereSize;
+    std::vector<CumulusSphere> m_spheres;
+
+    float m_baseFadeDistance, m_sharpness, m_baseFlatness, m_variability;
+    float m_omega, m_firstNoiseScale, m_noiseOffset, m_turbulenceAmount;
+    int m_numOctaves;
+    TextureMapping3D m_map;
+};
 
 } // namespace lux2
 

@@ -42,72 +42,101 @@
 
 using namespace lux2;
 
-namespace {
+namespace
+{
 
 int g_failures = 0;
 
-void Check(bool cond, const char *what) {
-    if (!cond) {
-        std::cerr << "  FAIL: " << what << std::endl;
-        ++g_failures;
-    } else {
-        std::cout << "  ok:   " << what << std::endl;
-    }
+void
+Check(bool cond, const char *what)
+{
+    if (!cond)
+        {
+            std::cerr << "  FAIL: " << what << std::endl;
+            ++g_failures;
+        }
+    else
+        {
+            std::cout << "  ok:   " << what << std::endl;
+        }
 }
 
 template <typename P>
-auto lane(const P &v, size_t i) { return v[i]; }
+auto
+lane(const P &v, size_t i)
+{
+    return v[i];
+}
 
-constexpr uint32_t kTransmit =
-    uint32_t(BSDFType::DiffuseTransmission) |
-    uint32_t(BSDFType::GlossyTransmission);
+constexpr uint32_t kTransmit = uint32_t(BSDFType::DiffuseTransmission)
+                               | uint32_t(BSDFType::GlossyTransmission);
 
 // -----------------------------------------------------------------------
 // Stub BSDFs: one reflection-only, one with a diffuse transmission lobe.
 // Only flags() matters; the rest of the interface is inert.
 // -----------------------------------------------------------------------
 
-struct ReflOnly : public BSDF {
-    uint32_t flags() const override {
-        return uint32_t(BSDFType::DiffuseReflection) |
-               uint32_t(BSDFType::FrontSide) | uint32_t(BSDFType::BackSide);
+struct ReflOnly : public BSDF
+{
+    uint32_t
+    flags() const override
+    {
+        return uint32_t(BSDFType::DiffuseReflection)
+               | uint32_t(BSDFType::FrontSide) | uint32_t(BSDFType::BackSide);
     }
-    void SampleF(const SpectrumWavelengthsP &, const Vector3fP &,
-                 const DifferentialGeometryP &, const FloatP &, const FloatP &,
-                 const FloatP &, BSDFSampleP *, TransportMode, uint32_t,
-                 MaskP) const override {}
-    FloatP Pdf(const SpectrumWavelengthsP &, const Vector3fP &, const Vector3fP &,
-               const DifferentialGeometryP &, uint32_t, TransportMode,
-               MaskP a) const override {
+    void
+    SampleF(const SpectrumWavelengthsP &, const Vector3fP &,
+            const DifferentialGeometryP &, const FloatP &, const FloatP &,
+            const FloatP &, BSDFSampleP *, TransportMode, uint32_t,
+            MaskP) const override
+    {
+    }
+    FloatP
+    Pdf(const SpectrumWavelengthsP &, const Vector3fP &, const Vector3fP &,
+        const DifferentialGeometryP &, uint32_t, TransportMode,
+        MaskP a) const override
+    {
         return select(a, FloatP(1.f), FloatP(0.f));
     }
-    void Eval(const SpectrumWavelengthsP &, const Vector3fP &, const Vector3fP &,
-              const DifferentialGeometryP &, TransportMode, BSDFEvalP *o,
-              uint32_t, MaskP a) const override {
+    void
+    Eval(const SpectrumWavelengthsP &, const Vector3fP &, const Vector3fP &,
+         const DifferentialGeometryP &, TransportMode, BSDFEvalP *o, uint32_t,
+         MaskP a) const override
+    {
         enoki::masked(o->f, a) = SWCSpectrumP(0.f);
         enoki::masked(o->pdf, a) = FloatP(0.f);
         enoki::masked(o->pdfRev, a) = FloatP(0.f);
     }
 };
 
-struct Transmissive : public BSDF {
-    uint32_t flags() const override {
-        return uint32_t(BSDFType::DiffuseReflection) |
-               uint32_t(BSDFType::DiffuseTransmission) |
-               uint32_t(BSDFType::FrontSide) | uint32_t(BSDFType::BackSide);
+struct Transmissive : public BSDF
+{
+    uint32_t
+    flags() const override
+    {
+        return uint32_t(BSDFType::DiffuseReflection)
+               | uint32_t(BSDFType::DiffuseTransmission)
+               | uint32_t(BSDFType::FrontSide) | uint32_t(BSDFType::BackSide);
     }
-    void SampleF(const SpectrumWavelengthsP &, const Vector3fP &,
-                 const DifferentialGeometryP &, const FloatP &, const FloatP &,
-                 const FloatP &, BSDFSampleP *, TransportMode, uint32_t,
-                 MaskP) const override {}
-    FloatP Pdf(const SpectrumWavelengthsP &, const Vector3fP &, const Vector3fP &,
-               const DifferentialGeometryP &, uint32_t, TransportMode,
-               MaskP a) const override {
+    void
+    SampleF(const SpectrumWavelengthsP &, const Vector3fP &,
+            const DifferentialGeometryP &, const FloatP &, const FloatP &,
+            const FloatP &, BSDFSampleP *, TransportMode, uint32_t,
+            MaskP) const override
+    {
+    }
+    FloatP
+    Pdf(const SpectrumWavelengthsP &, const Vector3fP &, const Vector3fP &,
+        const DifferentialGeometryP &, uint32_t, TransportMode,
+        MaskP a) const override
+    {
         return select(a, FloatP(1.f), FloatP(0.f));
     }
-    void Eval(const SpectrumWavelengthsP &, const Vector3fP &, const Vector3fP &,
-              const DifferentialGeometryP &, TransportMode, BSDFEvalP *o,
-              uint32_t, MaskP a) const override {
+    void
+    Eval(const SpectrumWavelengthsP &, const Vector3fP &, const Vector3fP &,
+         const DifferentialGeometryP &, TransportMode, BSDFEvalP *o, uint32_t,
+         MaskP a) const override
+    {
         enoki::masked(o->f, a) = SWCSpectrumP(0.f);
         enoki::masked(o->pdf, a) = FloatP(0.f);
         enoki::masked(o->pdfRev, a) = FloatP(0.f);
@@ -117,39 +146,51 @@ struct Transmissive : public BSDF {
 // -----------------------------------------------------------------------
 // 1. Tripwire over the registered materials.
 // -----------------------------------------------------------------------
-void CheckTripwire() {
+void
+CheckTripwire()
+{
     auto &reg = DynamicLoader::registeredMaterials();
     Check(!reg.empty(), "material registry is populated");
 
     bool offender = false;
-    for (auto &kv : reg) {
-        const std::string &name = kv.first;
-        // Default parameters: every material guards a null ParamSet.
-        PluginContext ctx;
-        std::shared_ptr<Material> m;
-        try {
-            m = kv.second(ctx);
-        } catch (...) {
-            m.reset();
+    for (auto &kv : reg)
+        {
+            const std::string &name = kv.first;
+            // Default parameters: every material guards a null ParamSet.
+            PluginContext ctx;
+            std::shared_ptr<Material> m;
+            try
+                {
+                    m = kv.second(ctx);
+                }
+            catch (...)
+                {
+                    m.reset();
+                }
+            if (!m)
+                {
+                    std::cerr << "  note: " << name
+                              << " could not be built with default parameters"
+                              << std::endl;
+                    continue;
+                }
+            const uint32_t f = m->flags();
+            if ((f & kTransmit) != 0u)
+                {
+                    std::cerr << "  FAIL: " << name << " reports a non-delta"
+                              << " transmission lobe (flags 0x" << std::hex << f
+                              << std::dec
+                              << ") -- add the transmission oracle fixture"
+                              << std::endl;
+                    offender = true;
+                }
+            else
+                {
+                    std::cout << "  ok:   " << name
+                              << " has no non-delta transmission lobe"
+                              << std::endl;
+                }
         }
-        if (!m) {
-            std::cerr << "  note: " << name
-                      << " could not be built with default parameters"
-                      << std::endl;
-            continue;
-        }
-        const uint32_t f = m->flags();
-        if ((f & kTransmit) != 0u) {
-            std::cerr << "  FAIL: " << name << " reports a non-delta"
-                      << " transmission lobe (flags 0x" << std::hex << f
-                      << std::dec << ") -- add the transmission oracle fixture"
-                      << std::endl;
-            offender = true;
-        } else {
-            std::cout << "  ok:   " << name
-                      << " has no non-delta transmission lobe" << std::endl;
-        }
-    }
     if (offender)
         ++g_failures;
 }
@@ -157,7 +198,9 @@ void CheckTripwire() {
 // -----------------------------------------------------------------------
 // 2. ShadowOrigin.
 // -----------------------------------------------------------------------
-void CheckShadowOrigin() {
+void
+CheckShadowOrigin()
+{
     const FloatP eps(EPS_RAY);
 
     VertexP v;
@@ -170,7 +213,8 @@ void CheckShadowOrigin() {
     {
         const Vector3fP wi(FloatP(0.f), FloatP(0.f), FloatP(1.f));
         const Point3fP o = ShadowOrigin(v, wi);
-        Check(lane(o.z(), 0) > 3.f, "ShadowOrigin: front-side leave pushes along +ng");
+        Check(lane(o.z(), 0) > 3.f,
+              "ShadowOrigin: front-side leave pushes along +ng");
         Check(lane(o.x(), 0) == 1.f && lane(o.y(), 0) == 2.f,
               "ShadowOrigin: tangential position unchanged");
     }
@@ -178,7 +222,8 @@ void CheckShadowOrigin() {
     {
         const Vector3fP wi(FloatP(0.f), FloatP(0.f), FloatP(-1.f));
         const Point3fP o = ShadowOrigin(v, wi);
-        Check(lane(o.z(), 0) < 3.f, "ShadowOrigin: back-side leave pushes along -ng");
+        Check(lane(o.z(), 0) < 3.f,
+              "ShadowOrigin: back-side leave pushes along -ng");
     }
     // A medium vertex carries ng == 0: dot is never > 0, so the select picks
     // -ng, which is still zero. The scatter point must not move.
@@ -188,8 +233,8 @@ void CheckShadowOrigin() {
         mv.dg.ng = Normal3fP(FloatP(0.f), FloatP(0.f), FloatP(0.f));
         const Vector3fP wi(FloatP(0.4f), FloatP(-0.3f), FloatP(0.5f));
         const Point3fP o = ShadowOrigin(mv, wi);
-        Check(lane(o.x(), 0) == 1.f && lane(o.y(), 0) == 2.f &&
-                  lane(o.z(), 0) == 3.f,
+        Check(lane(o.x(), 0) == 1.f && lane(o.y(), 0) == 2.f
+                  && lane(o.z(), 0) == 3.f,
               "ShadowOrigin: zero ng leaves the scatter point put");
     }
     // Offset magnitude is EPS_RAY. Measured from the origin so the subtraction
@@ -207,11 +252,13 @@ void CheckShadowOrigin() {
 // -----------------------------------------------------------------------
 // 3. RecvHasNormal.
 // -----------------------------------------------------------------------
-void CheckRecvHasNormal() {
+void
+CheckRecvHasNormal()
+{
     ReflOnly refl;
     Transmissive trans;
     BsdfPtrTable table;
-    table.ptrs = {&refl, &trans};
+    table.ptrs = { &refl, &trans };
 
     // Lane 0: reflection-only surface. Lane 1: transmitting surface.
     UInt32P id;
@@ -247,17 +294,20 @@ void CheckRecvHasNormal() {
 
 } // namespace
 
-int main() {
+int
+main()
+{
     std::cout << "lux2 NEE layer check (transmission tripwire, ShadowOrigin, "
                  "RecvHasNormal)\n";
     CheckTripwire();
     CheckShadowOrigin();
     CheckRecvHasNormal();
 
-    if (g_failures == 0) {
-        std::cout << "ALL NEE LAYER CHECKS PASSED\n";
-        return 0;
-    }
+    if (g_failures == 0)
+        {
+            std::cout << "ALL NEE LAYER CHECKS PASSED\n";
+            return 0;
+        }
     std::cout << g_failures << " NEE LAYER CHECK(S) FAILED\n";
     return 1;
 }

@@ -30,35 +30,35 @@
 namespace lux2
 {
 
-    class Film;
-    class RenderStatistics;
+class Film;
+class RenderStatistics;
 
-    // Periodic display refresh and output.
-    class DisplayTimer
-    {
-    public:
-        DisplayTimer(Film &film, RenderStatistics *stats);
-        ~DisplayTimer();
+// Periodic display refresh and output.
+class DisplayTimer
+{
+  public:
+    DisplayTimer(Film &film, RenderStatistics *stats);
+    ~DisplayTimer();
 
-        DisplayTimer(const DisplayTimer &) = delete;
-        DisplayTimer &operator=(const DisplayTimer &) = delete;
+    DisplayTimer(const DisplayTimer &) = delete;
+    DisplayTimer &operator=(const DisplayTimer &) = delete;
 
-        void Start();
-        // Signals the thread and joins it.
-        void Stop();
+    void Start();
+    // Signals the thread and joins it.
+    void Stop();
 
-    private:
-        void Run();
+  private:
+    void Run();
 
-        Film &m_film;
-        RenderStatistics *m_stats;
+    Film &m_film;
+    RenderStatistics *m_stats;
 
-        std::thread m_thread;
-        std::atomic<bool> m_stop{false};
-        bool m_joined = false;
-        std::mutex m_mutex;
-        std::condition_variable m_cv;
-    };
+    std::thread m_thread;
+    std::atomic<bool> m_stop{ false };
+    bool m_joined = false;
+    std::mutex m_mutex;
+    std::condition_variable m_cv;
+};
 
 } // namespace lux2
 

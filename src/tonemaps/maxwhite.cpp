@@ -27,29 +27,31 @@
 
 namespace lux2
 {
-    void MaxWhiteOp::Map(std::vector<XYZColor> &xyz,
-                         int xRes, int yRes, float maxDisplayY) const
-    {
-        (void)maxDisplayY;
-        const size_t numPixels = size_t(xRes) * size_t(yRes);
+void
+MaxWhiteOp::Map(std::vector<XYZColor> &xyz, int xRes, int yRes,
+                float maxDisplayY) const
+{
+    (void)maxDisplayY;
+    const size_t numPixels = size_t(xRes) * size_t(yRes);
 
-        // Maximum luminance of all pixels.
-        float maxY = 0.f;
-        for (size_t i = 0; i < numPixels; ++i)
-            maxY = std::max(maxY, xyz[i].Y());
-        if (maxY <= 0.f)
-            return;
+    // Maximum luminance of all pixels.
+    float maxY = 0.f;
+    for (size_t i = 0; i < numPixels; ++i)
+        maxY = std::max(maxY, xyz[i].Y());
+    if (maxY <= 0.f)
+        return;
 
-        const float s = 1.f / maxY;
-        for (size_t i = 0; i < numPixels; ++i)
-            xyz[i] *= s;
-    }
+    const float s = 1.f / maxY;
+    for (size_t i = 0; i < numPixels; ++i)
+        xyz[i] *= s;
+}
 
-    std::unique_ptr<ToneMap> MaxWhiteOp::CreateToneMap(const ParamSet &ps)
-    {
-        return std::make_unique<MaxWhiteOp>();
-    }
+std::unique_ptr<ToneMap>
+MaxWhiteOp::CreateToneMap(const ParamSet &ps)
+{
+    return std::make_unique<MaxWhiteOp>();
+}
 
-    LUX2_REGISTER_TONEMAP(MaxWhiteOp, "maxwhite");
+LUX2_REGISTER_TONEMAP(MaxWhiteOp, "maxwhite");
 
 } // namespace lux2

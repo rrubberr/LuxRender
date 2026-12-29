@@ -34,84 +34,110 @@
 namespace lux2
 {
 
-    class Scene;
-    class Film;
+class Scene;
+class Film;
 
-    // ---------------------------------------------------------------------------
-    // IntegratorWorkerState
-    // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// IntegratorWorkerState
+// ---------------------------------------------------------------------------
 
-    struct IntegratorWorkerState
+struct IntegratorWorkerState
+{
+    virtual ~IntegratorWorkerState() = default;
+};
+
+// ---------------------------------------------------------------------------
+// SurfaceIntegrator
+// ---------------------------------------------------------------------------
+
+// Abstract surface integrator.
+class SurfaceIntegrator
+{
+  public:
+    virtual ~SurfaceIntegrator() = default;
+
+    // Number of rendering passes this integrator requires. Default 1.
+    virtual int
+    PassCount() const
     {
-        virtual ~IntegratorWorkerState() = default;
-    };
+        return 1;
+    }
 
-    // ---------------------------------------------------------------------------
-    // SurfaceIntegrator
-    // ---------------------------------------------------------------------------
-
-    // Abstract surface integrator.
-    class SurfaceIntegrator
+    // Photons emitted per pass for photon-based integrators (SPPM)..
+    virtual uint64_t
+    PhotonsPerPass() const
     {
-    public:
-        virtual ~SurfaceIntegrator() = default;
+        return 0;
+    }
 
-        // Number of rendering passes this integrator requires. Default 1.
-        virtual int PassCount() const { return 1; }
-
-        // Photons emitted per pass for photon-based integrators (SPPM)..
-        virtual uint64_t PhotonsPerPass() const { return 0; }
-
-        // Called once before the first pass.
-        virtual void Start(const Scene &scene) { (void)scene; }
-
-        // Full frame integrators drive their own pass loop.
-        virtual bool WholeFrame() const { return false; }
-
-        // One iteration.
-        virtual void RenderPass(const Scene & /*scene*/, Film & /*dest*/,
-                                Sampler & /*sampler*/, uint32_t /*passIndex*/,
-                                uint64_t /*sampleBasis*/)
-        {
-        }
-
-        // True if this integrator advances rays through media.
-        virtual bool SupportsMedia() const { return false; }
-
-        // Build this worker's persistent state.
-        virtual std::unique_ptr<IntegratorWorkerState> NewWorkerState() const
-        {
-            return nullptr;
-        }
-
-        // Render spp samples for each pixel.
-        virtual void RenderPixels(const Scene &scene, PixelBlockSource &src,
-                                  Film &dest, Sampler &sampler,
-                                  IntegratorWorkerState *ws,
-                                  uint64_t sampleBasis, uint32_t spp) = 0;
-
-        // Called once after the last pass. Flush pass buffers.
-        virtual void End(const Scene &scene) { (void)scene; }
-    };
-
-    // ---------------------------------------------------------------------------
-    // VolumeIntegrator
-    // ---------------------------------------------------------------------------
-
-    // Abstract volume integrator.
-    class VolumeIntegrator
+    // Called once before the first pass.
+    virtual void
+    Start(const Scene &scene)
     {
-    public:
-        virtual ~VolumeIntegrator() = default;
+        (void)scene;
+    }
 
-        // Radiance accumulated along the ray segment.
-        virtual SWCSpectrumP Li(const RayP &ray, MaskP active = MaskP(true)) const
-        {
-            (void)ray;
-            (void)active;
-            return SWCSpectrumP(0.f);
-        }
-    };
+    // Full frame integrators drive their own pass loop.
+    virtual bool
+    WholeFrame() const
+    {
+        return false;
+    }
+
+    // One iteration.
+    virtual void
+    RenderPass(const Scene & /*scene*/, Film & /*dest*/, Sampler & /*sampler*/,
+               uint32_t /*passIndex*/, uint64_t /*sampleBasis*/)
+    {
+    }
+
+    // True if this integrator advances rays through media.
+    virtual bool
+    SupportsMedia() const
+    {
+        return false;
+    }
+
+    // Build this worker's persistent state.
+    virtual std::unique_ptr<IntegratorWorkerState>
+    NewWorkerState() const
+    {
+        return nullptr;
+    }
+
+    // Render spp samples for each pixel.
+    virtual void RenderPixels(const Scene &scene, PixelBlockSource &src,
+                              Film &dest, Sampler &sampler,
+                              IntegratorWorkerState *ws, uint64_t sampleBasis,
+                              uint32_t spp) = 0;
+
+    // Called once after the last pass. Flush pass buffers.
+    virtual void
+    End(const Scene &scene)
+    {
+        (void)scene;
+    }
+};
+
+// ---------------------------------------------------------------------------
+// VolumeIntegrator
+// ---------------------------------------------------------------------------
+
+// Abstract volume integrator.
+class VolumeIntegrator
+{
+  public:
+    virtual ~VolumeIntegrator() = default;
+
+    // Radiance accumulated along the ray segment.
+    virtual SWCSpectrumP
+    Li(const RayP &ray, MaskP active = MaskP(true)) const
+    {
+        (void)ray;
+        (void)active;
+        return SWCSpectrumP(0.f);
+    }
+};
 
 } // namespace lux2
 

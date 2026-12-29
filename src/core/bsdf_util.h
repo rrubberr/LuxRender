@@ -29,55 +29,56 @@
 namespace lux2
 {
 
-    // BSDF ng side test where Dot(wi, ng) / Dot(wo, ng) and zeroed when
-    // |Dot(wo, ng)| is grazing so the lane can be rejected.
-    inline FloatP sideTest(const Vector3fP &wo, const Vector3fP &wi,
-                           const DifferentialGeometryP &dg)
-    {
-        const FloatP cosWo = dot(wo, dg.ng);
-        // Legacy MultiBSDF/SingleBSDF sideTest rejects with MachineEpsilon::E(1.f).
-        return select(abs(cosWo) < EPS_ONE, FloatP(0.f),
-                      dot(wi, dg.ng) / cosWo);
-    }
+// BSDF ng side test where Dot(wi, ng) / Dot(wo, ng) and zeroed when
+// |Dot(wo, ng)| is grazing so the lane can be rejected.
+inline FloatP
+sideTest(const Vector3fP &wo, const Vector3fP &wi,
+         const DifferentialGeometryP &dg)
+{
+    const FloatP cosWo = dot(wo, dg.ng);
+    // Legacy MultiBSDF/SingleBSDF sideTest rejects with MachineEpsilon::E(1.f).
+    return select(abs(cosWo) < EPS_ONE, FloatP(0.f), dot(wi, dg.ng) / cosWo);
+}
 
-    // The eye path (Radiance == reverse=true) must not apply the ng Jacobian
-    // because this would double count the shading normal correction.
-    inline FloatP modeJacobian(TransportMode mode, const FloatP &st)
-    {
-        // Mode is scalar, so a plain branch is ok.
-        return mode == TransportMode::Importance ? abs(st) : FloatP(1.f);
-    }
+// The eye path (Radiance == reverse=true) must not apply the ng Jacobian
+// because this would double count the shading normal correction.
+inline FloatP
+modeJacobian(TransportMode mode, const FloatP &st)
+{
+    // Mode is scalar, so a plain branch is ok.
+    return mode == TransportMode::Importance ? abs(st) : FloatP(1.f);
+}
 
-    // Thin film interference multiplier on a specular reflection where
-    // f *= cos^2(4*pi*film/lambda * sqrt(filmindex^2 - sin^2 theta) + pi).
-    inline FloatP filmPhase(const FloatP &film, const FloatP &filmindex,
-                            const FloatP &sinTheta2, const FloatP &lambdaNm)
-    {
-        const FloatP s =
-            sqrt(max(filmindex * filmindex - sinTheta2, FloatP(0.f)));
-        const FloatP pd =
-            fmadd(FloatP(4.f) * PI * film / lambdaNm, s, FloatP(PI));
-        const FloatP c = cos(pd);
-        return c * c;
-    }
+// Thin film interference multiplier on a specular reflection where
+// f *= cos^2(4*pi*film/lambda * sqrt(filmindex^2 - sin^2 theta) + pi).
+inline FloatP
+filmPhase(const FloatP &film, const FloatP &filmindex, const FloatP &sinTheta2,
+          const FloatP &lambdaNm)
+{
+    const FloatP s = sqrt(max(filmindex * filmindex - sinTheta2, FloatP(0.f)));
+    const FloatP pd = fmadd(FloatP(4.f) * PI * film / lambdaNm, s, FloatP(PI));
+    const FloatP c = cos(pd);
+    return c * c;
+}
 
-    // Cauchy dispersion IOR eta(lambda) = index + cb / lambda^2.
-    inline FloatP cauchyIor(const FloatP &index, const FloatP &cb,
-                            const FloatP &lambdaNm)
-    {
-        return index + cb / (lambdaNm * lambdaNm);
-    }
+// Cauchy dispersion IOR eta(lambda) = index + cb / lambda^2.
+inline FloatP
+cauchyIor(const FloatP &index, const FloatP &cb, const FloatP &lambdaNm)
+{
+    return index + cb / (lambdaNm * lambdaNm);
+}
 
-    // Legacy FresnelCauchy dielectric reflectance at signed cosi (>0 entering,
-    // <0 exiting) with the Cauchy IOR.
-    inline FloatP cauchyFresnel(const FloatP &ior, const FloatP &cosi)
-    {
-        FresnelGeneralP fg;
-        fg.eta = ior;
-        fg.k = FloatP(0.f);
-        fg.model = FresnelModel::Dielectric;
-        return FresnelGeneralEvaluate(fg, cosi);
-    }
+// Legacy FresnelCauchy dielectric reflectance at signed cosi (>0 entering,
+// <0 exiting) with the Cauchy IOR.
+inline FloatP
+cauchyFresnel(const FloatP &ior, const FloatP &cosi)
+{
+    FresnelGeneralP fg;
+    fg.eta = ior;
+    fg.k = FloatP(0.f);
+    fg.model = FresnelModel::Dielectric;
+    return FresnelGeneralEvaluate(fg, cosi);
+}
 
 } // namespace lux2
 

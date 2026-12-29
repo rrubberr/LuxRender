@@ -27,25 +27,35 @@
 
 using namespace lux2;
 
-namespace {
+namespace
+{
 
 int g_failures = 0;
 
-void Check(bool cond, const char *what) {
-    if (!cond) {
-        std::cerr << "  FAIL: " << what << std::endl;
-        ++g_failures;
-    } else {
-        std::cout << "  ok:   " << what << std::endl;
-    }
+void
+Check(bool cond, const char *what)
+{
+    if (!cond)
+        {
+            std::cerr << "  FAIL: " << what << std::endl;
+            ++g_failures;
+        }
+    else
+        {
+            std::cout << "  ok:   " << what << std::endl;
+        }
 }
 
-bool Close(float a, float b, float eps = 1e-3f) {
+bool
+Close(float a, float b, float eps = 1e-3f)
+{
     return std::fabs(a - b) <= eps * (1.f + std::fabs(a) + std::fabs(b));
 }
 
-std::shared_ptr<Shape> Make(const char *plugin, const ParamSet &params,
-                            const Transform &xform = Transform()) {
+std::shared_ptr<Shape>
+Make(const char *plugin, const ParamSet &params,
+     const Transform &xform = Transform())
+{
     auto &reg = DynamicLoader::registeredShapes();
     auto it = reg.find(plugin);
     if (it == reg.end())
@@ -57,11 +67,14 @@ std::shared_ptr<Shape> Make(const char *plugin, const ParamSet &params,
 }
 
 // Sphere: default 64x32 grid -> 2*(63)*(31) = 3906 triangles.
-void CheckSphere() {
+void
+CheckSphere()
+{
     std::cout << "[sphere]" << std::endl;
     std::shared_ptr<Shape> s = Make("sphere", ParamSet());
     Check(s != nullptr, "sphere plugin registered");
-    if (!s) return;
+    if (!s)
+        return;
 
     std::vector<TriangleDesc> tris;
     s->Tessellate(Transform(), tris);
@@ -69,12 +82,16 @@ void CheckSphere() {
 
     // All shading normals unit length.
     bool unit = true;
-    for (const auto &t : tris) {
-        for (const Normal3f *n : {&t.n0, &t.n1, &t.n2}) {
-            const float l2 = n->x() * n->x() + n->y() * n->y() + n->z() * n->z();
-            if (!Close(l2, 1.f, 1e-3f)) unit = false;
+    for (const auto &t : tris)
+        {
+            for (const Normal3f *n : { &t.n0, &t.n1, &t.n2 })
+                {
+                    const float l2
+                        = n->x() * n->x() + n->y() * n->y() + n->z() * n->z();
+                    if (!Close(l2, 1.f, 1e-3f))
+                        unit = false;
+                }
         }
-    }
     Check(unit, "sphere normals unit length");
 
     // Unit sphere bound ~ [-1,1]^3.
@@ -94,13 +111,16 @@ void CheckSphere() {
 }
 
 // PlyMesh from a real file: floor is 4 verts / 1 quad -> 2 triangles.
-void CheckPlyMesh(const std::string &plyPath) {
+void
+CheckPlyMesh(const std::string &plyPath)
+{
     std::cout << "[plymesh]" << std::endl;
     ParamSet p;
     p.AddString("filename", &plyPath, 1);
     std::shared_ptr<Shape> s = Make("plymesh", p);
     Check(s != nullptr, "plymesh plugin registered + file read");
-    if (!s) return;
+    if (!s)
+        return;
 
     std::vector<TriangleDesc> tris;
     s->Tessellate(Transform(), tris);
@@ -111,7 +131,9 @@ void CheckPlyMesh(const std::string &plyPath) {
 }
 
 // Scene::Commit over {sphere, plymesh}: meshes, triangleCount, Embree build.
-void CheckCommit(const std::string &plyPath) {
+void
+CheckCommit(const std::string &plyPath)
+{
     std::cout << "[commit]" << std::endl;
     SceneDescription desc;
     {
@@ -142,23 +164,29 @@ void CheckCommit(const std::string &plyPath) {
 
 } // namespace
 
-int main(int argc, char **argv) {
+int
+main(int argc, char **argv)
+{
     std::string plyPath = argc > 1 ? argv[1] : "";
     std::cout << "lux2 shape_check" << std::endl;
 
     CheckSphere();
-    if (!plyPath.empty()) {
-        CheckPlyMesh(plyPath);
-        CheckCommit(plyPath);
-    } else {
-        std::cerr << "  (no .ply path argument; skipping plymesh/commit)"
-                  << std::endl;
-    }
+    if (!plyPath.empty())
+        {
+            CheckPlyMesh(plyPath);
+            CheckCommit(plyPath);
+        }
+    else
+        {
+            std::cerr << "  (no .ply path argument; skipping plymesh/commit)"
+                      << std::endl;
+        }
 
-    if (g_failures == 0) {
-        std::cout << "ALL SHAPE CHECKS PASSED" << std::endl;
-        return 0;
-    }
+    if (g_failures == 0)
+        {
+            std::cout << "ALL SHAPE CHECKS PASSED" << std::endl;
+            return 0;
+        }
     std::cerr << g_failures << " shape check(s) FAILED" << std::endl;
     return 1;
 }

@@ -27,24 +27,25 @@
 namespace lux2
 {
 
-    std::map<std::string, CreateFilmEffect> &RegisteredFilmEffects()
-    {
-        static std::map<std::string, CreateFilmEffect> registry;
-        return registry;
-    }
+std::map<std::string, CreateFilmEffect> &
+RegisteredFilmEffects()
+{
+    static std::map<std::string, CreateFilmEffect> registry;
+    return registry;
+}
 
-    std::unique_ptr<FilmEffect> MakeFilmEffect(const std::string &name,
-                                               const ParamSet &ps)
-    {
-        auto &registry = RegisteredFilmEffects();
-        auto i = registry.find(name);
-        if (i == registry.end())
+std::unique_ptr<FilmEffect>
+MakeFilmEffect(const std::string &name, const ParamSet &ps)
+{
+    auto &registry = RegisteredFilmEffects();
+    auto i = registry.find(name);
+    if (i == registry.end())
         {
             LOG(LUX_WARNING, LUX_BADTOKEN)
                 << "Film effect [" << name << "] not found";
             return nullptr;
         }
-        return std::unique_ptr<FilmEffect>(i->second(ps));
-    }
+    return std::unique_ptr<FilmEffect>(i->second(ps));
+}
 
 } // namespace lux2

@@ -28,17 +28,17 @@
 namespace lux2
 {
 
-    // Create an anonymous shared memory object of the given size.
-    int ShmCreate(std::size_t bytes);
+// Create an anonymous shared memory object of the given size.
+int ShmCreate(std::size_t bytes);
 
-    // Map a shared fd read/write; nullptr on failure.
-    void *ShmMap(int fd, std::size_t bytes);
+// Map a shared fd read/write; nullptr on failure.
+void *ShmMap(int fd, std::size_t bytes);
 
-    // Map a slice of a shared fd at a page aligned byte offset.
-    // The offset must be a multiple of the system page size.
-    void *ShmMapAt(int fd, std::size_t bytes, std::size_t offset);
+// Map a slice of a shared fd at a page aligned byte offset.
+// The offset must be a multiple of the system page size.
+void *ShmMapAt(int fd, std::size_t bytes, std::size_t offset);
 
-    void ShmUnmap(void *ptr, std::size_t bytes);
+void ShmUnmap(void *ptr, std::size_t bytes);
 
 } // namespace lux2
 

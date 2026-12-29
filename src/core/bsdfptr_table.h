@@ -34,21 +34,22 @@
 namespace lux2
 {
 
-    struct BsdfPtrTable
-    {
-        // Indexed by material id.
-        HugeVector<const BSDF *> ptrs;
+struct BsdfPtrTable
+{
+    // Indexed by material id.
+    HugeVector<const BSDF *> ptrs;
 
-        // Gather a BSDFPtr for the given material ids. Out of range = null.
-        BSDFPtr Gather(const UInt32P &matID, MaskP active) const
-        {
-            const MaskP inRange =
-                active && (matID < UInt32P(uint32_t(ptrs.size())));
-            assert(!enoki::any(active && !inRange) &&
-                   "BsdfPtrTable::Gather: material id out of range");
-            return enoki::gather<BSDFPtr>(ptrs.data(), matID, inRange);
-        }
-    };
+    // Gather a BSDFPtr for the given material ids. Out of range = null.
+    BSDFPtr
+    Gather(const UInt32P &matID, MaskP active) const
+    {
+        const MaskP inRange
+            = active && (matID < UInt32P(uint32_t(ptrs.size())));
+        assert(!enoki::any(active && !inRange)
+               && "BsdfPtrTable::Gather: material id out of range");
+        return enoki::gather<BSDFPtr>(ptrs.data(), matID, inRange);
+    }
+};
 
 } // namespace lux2
 

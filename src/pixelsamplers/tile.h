@@ -31,55 +31,57 @@
 namespace lux2
 {
 
-    // Raster order within square blocks of the tile.
-    class TilePixelSampler : public PixelSampler
+// Raster order within square blocks of the tile.
+class TilePixelSampler : public PixelSampler
+{
+  public:
+    explicit TilePixelSampler(int blockSize = 32)
+        : m_blockSize(blockSize > 0 ? blockSize : 32)
     {
-    public:
-        explicit TilePixelSampler(int blockSize = 32)
-            : m_blockSize(blockSize > 0 ? blockSize : 32)
-        {
-        }
+    }
 
-        std::unique_ptr<PixelSampler> Clone() const override
-        {
-            return std::make_unique<TilePixelSampler>(*this);
-        }
+    std::unique_ptr<PixelSampler>
+    Clone() const override
+    {
+        return std::make_unique<TilePixelSampler>(*this);
+    }
 
-        uint32_t TotalPixels(const Tile &tile) const override
-        {
-            return uint32_t((tile.x1 - tile.x0) * (tile.y1 - tile.y0));
-        }
+    uint32_t
+    TotalPixels(const Tile &tile) const override
+    {
+        return uint32_t((tile.x1 - tile.x0) * (tile.y1 - tile.y0));
+    }
 
-        void GetPixel(uint32_t pos, const Tile &tile,
-                      int *x, int *y) const override
-        {
-            const int w = tile.x1 - tile.x0;
-            const int h = tile.y1 - tile.y0;
-            const int b = m_blockSize;
-            // Blocks are laid out row-major across the tile.
-            const int bxCount = (w + b - 1) / b;
-            int remaining = int(pos);
-            for (int bi = 0;; ++bi)
+    void
+    GetPixel(uint32_t pos, const Tile &tile, int *x, int *y) const override
+    {
+        const int w = tile.x1 - tile.x0;
+        const int h = tile.y1 - tile.y0;
+        const int b = m_blockSize;
+        // Blocks are laid out row-major across the tile.
+        const int bxCount = (w + b - 1) / b;
+        int remaining = int(pos);
+        for (int bi = 0;; ++bi)
             {
                 const int bx = bi % bxCount, by = bi / bxCount;
                 const int cw = std::min(b, w - bx * b);
                 const int ch = std::min(b, h - by * b);
                 if (remaining < cw * ch)
-                {
-                    *x = tile.x0 + bx * b + remaining % cw;
-                    *y = tile.y0 + by * b + remaining / cw;
-                    return;
-                }
+                    {
+                        *x = tile.x0 + bx * b + remaining % cw;
+                        *y = tile.y0 + by * b + remaining / cw;
+                        return;
+                    }
                 remaining -= cw * ch;
             }
-        }
+    }
 
-        static std::shared_ptr<PixelSampler> CreatePixelSampler(
-            const PluginContext &ctx);
+    static std::shared_ptr<PixelSampler>
+    CreatePixelSampler(const PluginContext &ctx);
 
-    private:
-        int m_blockSize;
-    };
+  private:
+    int m_blockSize;
+};
 
 } // namespace lux2
 

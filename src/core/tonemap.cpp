@@ -24,20 +24,21 @@
 namespace lux2
 {
 
-    std::map<std::string, CreateToneMap> &RegisteredToneMaps()
-    {
-        static std::map<std::string, CreateToneMap> registry;
-        return registry;
-    }
+std::map<std::string, CreateToneMap> &
+RegisteredToneMaps()
+{
+    static std::map<std::string, CreateToneMap> registry;
+    return registry;
+}
 
-    std::unique_ptr<ToneMap> MakeToneMap(const std::string &name,
-                                         const ParamSet &ps)
-    {
-        auto &registry = RegisteredToneMaps();
-        auto i = registry.find(name);
-        if (i == registry.end())
-            return nullptr;
-        return std::unique_ptr<ToneMap>(i->second(ps));
-    }
+std::unique_ptr<ToneMap>
+MakeToneMap(const std::string &name, const ParamSet &ps)
+{
+    auto &registry = RegisteredToneMaps();
+    auto i = registry.find(name);
+    if (i == registry.end())
+        return nullptr;
+    return std::unique_ptr<ToneMap>(i->second(ps));
+}
 
 } // namespace lux2

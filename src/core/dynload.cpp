@@ -28,115 +28,131 @@
 namespace lux2
 {
 
-    const ParamSet &PluginContext::Params() const
-    {
-        static const ParamSet s_empty;
-        return params ? *params : s_empty;
-    }
+const ParamSet &
+PluginContext::Params() const
+{
+    static const ParamSet s_empty;
+    return params ? *params : s_empty;
+}
 
-    std::map<std::string, DynamicLoader::CreateShape> &DynamicLoader::registeredShapes()
-    {
-        static std::map<std::string, DynamicLoader::CreateShape> *m =
-            new std::map<std::string, DynamicLoader::CreateShape>;
-        return *m;
-    }
+std::map<std::string, DynamicLoader::CreateShape> &
+DynamicLoader::registeredShapes()
+{
+    static std::map<std::string, DynamicLoader::CreateShape> *m
+        = new std::map<std::string, DynamicLoader::CreateShape>;
+    return *m;
+}
 
-    std::map<std::string, DynamicLoader::CreateMaterial> &DynamicLoader::registeredMaterials()
-    {
-        static std::map<std::string, DynamicLoader::CreateMaterial> *m =
-            new std::map<std::string, DynamicLoader::CreateMaterial>;
-        return *m;
-    }
+std::map<std::string, DynamicLoader::CreateMaterial> &
+DynamicLoader::registeredMaterials()
+{
+    static std::map<std::string, DynamicLoader::CreateMaterial> *m
+        = new std::map<std::string, DynamicLoader::CreateMaterial>;
+    return *m;
+}
 
-    std::map<std::string, DynamicLoader::CreateMedium> &DynamicLoader::registeredMediums()
-    {
-        static std::map<std::string, DynamicLoader::CreateMedium> *m =
-            new std::map<std::string, DynamicLoader::CreateMedium>;
-        return *m;
-    }
+std::map<std::string, DynamicLoader::CreateMedium> &
+DynamicLoader::registeredMediums()
+{
+    static std::map<std::string, DynamicLoader::CreateMedium> *m
+        = new std::map<std::string, DynamicLoader::CreateMedium>;
+    return *m;
+}
 
-    std::map<std::string, DynamicLoader::CreateLight> &DynamicLoader::registeredLights()
-    {
-        static std::map<std::string, DynamicLoader::CreateLight> *m =
-            new std::map<std::string, DynamicLoader::CreateLight>;
-        return *m;
-    }
+std::map<std::string, DynamicLoader::CreateLight> &
+DynamicLoader::registeredLights()
+{
+    static std::map<std::string, DynamicLoader::CreateLight> *m
+        = new std::map<std::string, DynamicLoader::CreateLight>;
+    return *m;
+}
 
-    std::map<std::string, DynamicLoader::CreateFloatTexture> &DynamicLoader::registeredFloatTextures()
-    {
-        static std::map<std::string, DynamicLoader::CreateFloatTexture> *m =
-            new std::map<std::string, DynamicLoader::CreateFloatTexture>;
-        return *m;
-    }
+std::map<std::string, DynamicLoader::CreateFloatTexture> &
+DynamicLoader::registeredFloatTextures()
+{
+    static std::map<std::string, DynamicLoader::CreateFloatTexture> *m
+        = new std::map<std::string, DynamicLoader::CreateFloatTexture>;
+    return *m;
+}
 
-    std::map<std::string, DynamicLoader::CreateColorTexture> &DynamicLoader::registeredColorTextures()
-    {
-        static std::map<std::string, DynamicLoader::CreateColorTexture> *m =
-            new std::map<std::string, DynamicLoader::CreateColorTexture>;
-        return *m;
-    }
+std::map<std::string, DynamicLoader::CreateColorTexture> &
+DynamicLoader::registeredColorTextures()
+{
+    static std::map<std::string, DynamicLoader::CreateColorTexture> *m
+        = new std::map<std::string, DynamicLoader::CreateColorTexture>;
+    return *m;
+}
 
-    std::map<std::string, DynamicLoader::CreateFresnelTexture> &DynamicLoader::registeredFresnelTextures()
-    {
-        static std::map<std::string, DynamicLoader::CreateFresnelTexture> *m =
-            new std::map<std::string, DynamicLoader::CreateFresnelTexture>;
-        return *m;
-    }
+std::map<std::string, DynamicLoader::CreateFresnelTexture> &
+DynamicLoader::registeredFresnelTextures()
+{
+    static std::map<std::string, DynamicLoader::CreateFresnelTexture> *m
+        = new std::map<std::string, DynamicLoader::CreateFresnelTexture>;
+    return *m;
+}
 
-    std::map<std::string, DynamicLoader::CreateCamera> &DynamicLoader::registeredCameras()
-    {
-        static std::map<std::string, DynamicLoader::CreateCamera> *m =
-            new std::map<std::string, DynamicLoader::CreateCamera>;
-        return *m;
-    }
+std::map<std::string, DynamicLoader::CreateCamera> &
+DynamicLoader::registeredCameras()
+{
+    static std::map<std::string, DynamicLoader::CreateCamera> *m
+        = new std::map<std::string, DynamicLoader::CreateCamera>;
+    return *m;
+}
 
-    std::map<std::string, DynamicLoader::CreateSampler> &DynamicLoader::registeredSamplers()
-    {
-        static std::map<std::string, DynamicLoader::CreateSampler> *m =
-            new std::map<std::string, DynamicLoader::CreateSampler>;
-        return *m;
-    }
+std::map<std::string, DynamicLoader::CreateSampler> &
+DynamicLoader::registeredSamplers()
+{
+    static std::map<std::string, DynamicLoader::CreateSampler> *m
+        = new std::map<std::string, DynamicLoader::CreateSampler>;
+    return *m;
+}
 
-    std::map<std::string, DynamicLoader::CreatePixelSampler> &DynamicLoader::registeredPixelSamplers()
-    {
-        static std::map<std::string, DynamicLoader::CreatePixelSampler> *m =
-            new std::map<std::string, DynamicLoader::CreatePixelSampler>;
-        return *m;
-    }
+std::map<std::string, DynamicLoader::CreatePixelSampler> &
+DynamicLoader::registeredPixelSamplers()
+{
+    static std::map<std::string, DynamicLoader::CreatePixelSampler> *m
+        = new std::map<std::string, DynamicLoader::CreatePixelSampler>;
+    return *m;
+}
 
-    std::map<std::string, DynamicLoader::CreateFilter> &DynamicLoader::registeredFilters()
-    {
-        static std::map<std::string, DynamicLoader::CreateFilter> *m =
-            new std::map<std::string, DynamicLoader::CreateFilter>;
-        return *m;
-    }
+std::map<std::string, DynamicLoader::CreateFilter> &
+DynamicLoader::registeredFilters()
+{
+    static std::map<std::string, DynamicLoader::CreateFilter> *m
+        = new std::map<std::string, DynamicLoader::CreateFilter>;
+    return *m;
+}
 
-    std::map<std::string, DynamicLoader::CreateFilm> &DynamicLoader::registeredFilms()
-    {
-        static std::map<std::string, DynamicLoader::CreateFilm> *m =
-            new std::map<std::string, DynamicLoader::CreateFilm>;
-        return *m;
-    }
+std::map<std::string, DynamicLoader::CreateFilm> &
+DynamicLoader::registeredFilms()
+{
+    static std::map<std::string, DynamicLoader::CreateFilm> *m
+        = new std::map<std::string, DynamicLoader::CreateFilm>;
+    return *m;
+}
 
-    std::map<std::string, DynamicLoader::CreateSurfaceIntegrator> &DynamicLoader::registeredSurfaceIntegrators()
-    {
-        static std::map<std::string, DynamicLoader::CreateSurfaceIntegrator> *m =
-            new std::map<std::string, DynamicLoader::CreateSurfaceIntegrator>;
-        return *m;
-    }
+std::map<std::string, DynamicLoader::CreateSurfaceIntegrator> &
+DynamicLoader::registeredSurfaceIntegrators()
+{
+    static std::map<std::string, DynamicLoader::CreateSurfaceIntegrator> *m
+        = new std::map<std::string, DynamicLoader::CreateSurfaceIntegrator>;
+    return *m;
+}
 
-    std::map<std::string, DynamicLoader::CreateVolumeIntegrator> &DynamicLoader::registeredVolumeIntegrators()
-    {
-        static std::map<std::string, DynamicLoader::CreateVolumeIntegrator> *m =
-            new std::map<std::string, DynamicLoader::CreateVolumeIntegrator>;
-        return *m;
-    }
+std::map<std::string, DynamicLoader::CreateVolumeIntegrator> &
+DynamicLoader::registeredVolumeIntegrators()
+{
+    static std::map<std::string, DynamicLoader::CreateVolumeIntegrator> *m
+        = new std::map<std::string, DynamicLoader::CreateVolumeIntegrator>;
+    return *m;
+}
 
-    std::map<std::string, DynamicLoader::CreateRenderer> &DynamicLoader::registeredRenderers()
-    {
-        static std::map<std::string, DynamicLoader::CreateRenderer> *m =
-            new std::map<std::string, DynamicLoader::CreateRenderer>;
-        return *m;
-    }
+std::map<std::string, DynamicLoader::CreateRenderer> &
+DynamicLoader::registeredRenderers()
+{
+    static std::map<std::string, DynamicLoader::CreateRenderer> *m
+        = new std::map<std::string, DynamicLoader::CreateRenderer>;
+    return *m;
+}
 
 } // namespace lux2

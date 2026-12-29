@@ -30,21 +30,29 @@
 
 using namespace lux2;
 
-namespace {
+namespace
+{
 
 int g_failures = 0;
 
-void Check(bool cond, const char *what) {
-    if (!cond) {
-        std::cerr << "  FAIL: " << what << std::endl;
-        ++g_failures;
-    } else {
-        std::cout << "  ok:   " << what << std::endl;
-    }
+void
+Check(bool cond, const char *what)
+{
+    if (!cond)
+        {
+            std::cerr << "  FAIL: " << what << std::endl;
+            ++g_failures;
+        }
+    else
+        {
+            std::cout << "  ok:   " << what << std::endl;
+        }
 }
 
 // A constant white environment (no map), identity orientation.
-std::shared_ptr<InfiniteLight> MakeLight(float gain = 1.f) {
+std::shared_ptr<InfiniteLight>
+MakeLight(float gain = 1.f)
+{
     const RGBColorP white(FloatP(1.f), FloatP(1.f), FloatP(1.f));
     return std::make_shared<InfiniteLight>(white, /*map=*/nullptr, gain,
                                            /*gamma=*/1.f, Transform());
@@ -52,7 +60,9 @@ std::shared_ptr<InfiniteLight> MakeLight(float gain = 1.f) {
 
 // A small latlong HDR map: mostly dim with one bright cell, so importance
 // sampling has something to concentrate on.
-std::shared_ptr<MIPMap> MakeBrightSpotMap(int nu = 16, int nv = 8) {
+std::shared_ptr<MIPMap>
+MakeBrightSpotMap(int nu = 16, int nv = 8)
+{
     std::vector<float> data(size_t(nu) * nv * 3, 0.01f);
     const int bu = nu / 2, bv = nv / 2;
     for (int c = 0; c < 3; ++c)
@@ -63,8 +73,9 @@ std::shared_ptr<MIPMap> MakeBrightSpotMap(int nu = 16, int nv = 8) {
 
 // An environment light over `map`; when importanceSample, build and attach the
 // luminance distribution (the "infinitesample" path).
-std::shared_ptr<InfiniteLight> MakeMapLight(const std::shared_ptr<MIPMap> &map,
-                                            bool importanceSample) {
+std::shared_ptr<InfiniteLight>
+MakeMapLight(const std::shared_ptr<MIPMap> &map, bool importanceSample)
+{
     const RGBColorP white(FloatP(1.f), FloatP(1.f), FloatP(1.f));
     std::shared_ptr<const Distribution2D> distrib;
     if (importanceSample)
@@ -76,7 +87,9 @@ std::shared_ptr<InfiniteLight> MakeMapLight(const std::shared_ptr<MIPMap> &map,
 
 } // namespace
 
-int main() {
+int
+main()
+{
     std::cout << "lux2 infinite_light_check" << std::endl;
 
     // ---- 1. flags / infinite --------------------------------------------
@@ -98,21 +111,31 @@ int main() {
 
         bool anyPosZ = false, anyNegZ = false, anyPosX = false, anyNegX = false;
         bool allUnit = true, allPdf = true;
-        for (int i = 0; i < 64; ++i) {
-            FloatP u0(FloatP((i + 0.5f) / 64.f));
-            FloatP u1(FloatP(std::fmod(i * 0.6180339887f, 1.f)));
-            Point3fP lightP; Vector3fP wi; Normal3fP lightN; FloatP pdf;
-            SWCSpectrumP Le;
-            light->Sample_Li(sw, p, n, u0, u1, FloatP(0.f), &lightP, &wi,
-                             &lightN, &pdf, &Le);
-            const FloatP len = enoki::sqrt(enoki::dot(wi, wi));
-            if (std::abs(len[0] - 1.f) > 1e-4f) allUnit = false;
-            if (std::abs(pdf[0] - INV_FOURPI) > 1e-6f) allPdf = false;
-            if (wi.z()[0] > 0.1f) anyPosZ = true;
-            if (wi.z()[0] < -0.1f) anyNegZ = true;
-            if (wi.x()[0] > 0.1f) anyPosX = true;
-            if (wi.x()[0] < -0.1f) anyNegX = true;
-        }
+        for (int i = 0; i < 64; ++i)
+            {
+                FloatP u0(FloatP((i + 0.5f) / 64.f));
+                FloatP u1(FloatP(std::fmod(i * 0.6180339887f, 1.f)));
+                Point3fP lightP;
+                Vector3fP wi;
+                Normal3fP lightN;
+                FloatP pdf;
+                SWCSpectrumP Le;
+                light->Sample_Li(sw, p, n, u0, u1, FloatP(0.f), &lightP, &wi,
+                                 &lightN, &pdf, &Le);
+                const FloatP len = enoki::sqrt(enoki::dot(wi, wi));
+                if (std::abs(len[0] - 1.f) > 1e-4f)
+                    allUnit = false;
+                if (std::abs(pdf[0] - INV_FOURPI) > 1e-6f)
+                    allPdf = false;
+                if (wi.z()[0] > 0.1f)
+                    anyPosZ = true;
+                if (wi.z()[0] < -0.1f)
+                    anyNegZ = true;
+                if (wi.x()[0] > 0.1f)
+                    anyPosX = true;
+                if (wi.x()[0] < -0.1f)
+                    anyNegX = true;
+            }
         Check(allUnit, "Sample_Li directions are unit length");
         Check(allPdf, "Sample_Li pdf == 1/(4*PI)");
         Check(anyPosZ && anyNegZ && anyPosX && anyNegX,
@@ -170,19 +193,20 @@ int main() {
     // ---- 6. Latlong round-trip and pdf consistency ----------------------
     {
         bool ok = true, pdfOk = true;
-        for (int i = 0; i < 32; ++i) {
-            const float s = (i + 0.5f) / 32.f;
-            const float t = 0.05f + 0.9f * (i + 0.5f) / 32.f; // avoid poles
-            FloatP ps(s), pt(t);
-            FloatP pdfFwd;
-            const Vector3fP w = FromLatLong(ps, pt, &pdfFwd);
-            FloatP s2, t2, pdfBack;
-            ToLatLong(w, &s2, &t2, &pdfBack);
-            if (std::abs(s2[0] - s) > 1e-4f || std::abs(t2[0] - t) > 1e-4f)
-                ok = false;
-            if (std::abs(pdfFwd[0] - pdfBack[0]) > 1e-4f)
-                pdfOk = false;
-        }
+        for (int i = 0; i < 32; ++i)
+            {
+                const float s = (i + 0.5f) / 32.f;
+                const float t = 0.05f + 0.9f * (i + 0.5f) / 32.f; // avoid poles
+                FloatP ps(s), pt(t);
+                FloatP pdfFwd;
+                const Vector3fP w = FromLatLong(ps, pt, &pdfFwd);
+                FloatP s2, t2, pdfBack;
+                ToLatLong(w, &s2, &t2, &pdfBack);
+                if (std::abs(s2[0] - s) > 1e-4f || std::abs(t2[0] - t) > 1e-4f)
+                    ok = false;
+                if (std::abs(pdfFwd[0] - pdfBack[0]) > 1e-4f)
+                    pdfOk = false;
+            }
         Check(ok, "FromLatLong/ToLatLong round-trip away from poles");
         Check(pdfOk, "Latlong pdf agrees in both directions");
     }
@@ -208,18 +232,22 @@ int main() {
 
         const int N = 20000;
         double sumInvPdf = 0.0;
-        for (int i = 0; i < N; ++i) {
-            // Double-precision sequence: float(i * k) loses most fractional
-            // bits as i grows, biasing the low-discrepancy sample.
-            FloatP u0(FloatP(float(std::fmod(i * 0.7548776662, 1.0))));
-            FloatP u1(FloatP(float(std::fmod(i * 0.5698402910, 1.0))));
-            Point3fP lightP; Vector3fP wi; Normal3fP lightN; FloatP pdf;
-            SWCSpectrumP Le;
-            light->Sample_Li(sw, p, n, u0, u1, FloatP(0.f), &lightP, &wi,
-                             &lightN, &pdf, &Le);
-            if (pdf[0] > 0.f)
-                sumInvPdf += 1.0 / double(pdf[0]);
-        }
+        for (int i = 0; i < N; ++i)
+            {
+                // Double-precision sequence: float(i * k) loses most fractional
+                // bits as i grows, biasing the low-discrepancy sample.
+                FloatP u0(FloatP(float(std::fmod(i * 0.7548776662, 1.0))));
+                FloatP u1(FloatP(float(std::fmod(i * 0.5698402910, 1.0))));
+                Point3fP lightP;
+                Vector3fP wi;
+                Normal3fP lightN;
+                FloatP pdf;
+                SWCSpectrumP Le;
+                light->Sample_Li(sw, p, n, u0, u1, FloatP(0.f), &lightP, &wi,
+                                 &lightN, &pdf, &Le);
+                if (pdf[0] > 0.f)
+                    sumInvPdf += 1.0 / double(pdf[0]);
+            }
         const double meanInvPdf = sumInvPdf / double(N);
         const double fourPi = 4.0 * PI;
         Check(std::abs(meanInvPdf - fourPi) < 0.05 * fourPi,
@@ -240,23 +268,30 @@ int main() {
 
         const int N = 40000;
         double sumIS = 0.0, sumUni = 0.0;
-        for (int i = 0; i < N; ++i) {
-            FloatP u0(FloatP(float(std::fmod(i * 0.7548776662, 1.0))));
-            FloatP u1(FloatP(float(std::fmod(i * 0.5698402910, 1.0))));
-            Point3fP lightP; Vector3fP wi; Normal3fP lightN; FloatP pdf;
-            SWCSpectrumP Le;
-            isLight->Sample_Li(sw, p, n, u0, u1, FloatP(0.f), &lightP, &wi,
-                               &lightN, &pdf, &Le);
-            if (pdf[0] > 0.f)
-                sumIS += double(Le[0]) / double(pdf[0]);
+        for (int i = 0; i < N; ++i)
+            {
+                FloatP u0(FloatP(float(std::fmod(i * 0.7548776662, 1.0))));
+                FloatP u1(FloatP(float(std::fmod(i * 0.5698402910, 1.0))));
+                Point3fP lightP;
+                Vector3fP wi;
+                Normal3fP lightN;
+                FloatP pdf;
+                SWCSpectrumP Le;
+                isLight->Sample_Li(sw, p, n, u0, u1, FloatP(0.f), &lightP, &wi,
+                                   &lightN, &pdf, &Le);
+                if (pdf[0] > 0.f)
+                    sumIS += double(Le[0]) / double(pdf[0]);
 
-            Point3fP lightP2; Vector3fP wi2; Normal3fP lightN2; FloatP pdf2;
-            SWCSpectrumP Le2;
-            uniLight->Sample_Li(sw, p, n, u0, u1, FloatP(0.f), &lightP2, &wi2,
-                                &lightN2, &pdf2, &Le2);
-            if (pdf2[0] > 0.f)
-                sumUni += double(Le2[0]) / double(pdf2[0]);
-        }
+                Point3fP lightP2;
+                Vector3fP wi2;
+                Normal3fP lightN2;
+                FloatP pdf2;
+                SWCSpectrumP Le2;
+                uniLight->Sample_Li(sw, p, n, u0, u1, FloatP(0.f), &lightP2,
+                                    &wi2, &lightN2, &pdf2, &Le2);
+                if (pdf2[0] > 0.f)
+                    sumUni += double(Le2[0]) / double(pdf2[0]);
+            }
         const double meanIS = sumIS / double(N);
         const double meanUni = sumUni / double(N);
         Check(meanIS > 0.0 && meanUni > 0.0, "Integral estimators non-zero");
@@ -278,26 +313,37 @@ int main() {
 
         const int N = 40000;
         double s1IS = 0.0, s2IS = 0.0, s1Uni = 0.0, s2Uni = 0.0;
-        for (int i = 0; i < N; ++i) {
-            FloatP u0(FloatP(float(std::fmod(i * 0.7548776662, 1.0))));
-            FloatP u1(FloatP(float(std::fmod(i * 0.5698402910, 1.0))));
-            Point3fP lightP; Vector3fP wi; Normal3fP lightN; FloatP pdf;
-            SWCSpectrumP Le;
-            isLight->Sample_Li(sw, p, n, u0, u1, FloatP(0.f), &lightP, &wi,
-                               &lightN, &pdf, &Le);
-            if (pdf[0] > 0.f) {
-                const double v = double(Le[0]) / double(pdf[0]);
-                s1IS += v; s2IS += v * v;
+        for (int i = 0; i < N; ++i)
+            {
+                FloatP u0(FloatP(float(std::fmod(i * 0.7548776662, 1.0))));
+                FloatP u1(FloatP(float(std::fmod(i * 0.5698402910, 1.0))));
+                Point3fP lightP;
+                Vector3fP wi;
+                Normal3fP lightN;
+                FloatP pdf;
+                SWCSpectrumP Le;
+                isLight->Sample_Li(sw, p, n, u0, u1, FloatP(0.f), &lightP, &wi,
+                                   &lightN, &pdf, &Le);
+                if (pdf[0] > 0.f)
+                    {
+                        const double v = double(Le[0]) / double(pdf[0]);
+                        s1IS += v;
+                        s2IS += v * v;
+                    }
+                Point3fP lightP2;
+                Vector3fP wi2;
+                Normal3fP lightN2;
+                FloatP pdf2;
+                SWCSpectrumP Le2;
+                uniLight->Sample_Li(sw, p, n, u0, u1, FloatP(0.f), &lightP2,
+                                    &wi2, &lightN2, &pdf2, &Le2);
+                if (pdf2[0] > 0.f)
+                    {
+                        const double v = double(Le2[0]) / double(pdf2[0]);
+                        s1Uni += v;
+                        s2Uni += v * v;
+                    }
             }
-            Point3fP lightP2; Vector3fP wi2; Normal3fP lightN2; FloatP pdf2;
-            SWCSpectrumP Le2;
-            uniLight->Sample_Li(sw, p, n, u0, u1, FloatP(0.f), &lightP2, &wi2,
-                                &lightN2, &pdf2, &Le2);
-            if (pdf2[0] > 0.f) {
-                const double v = double(Le2[0]) / double(pdf2[0]);
-                s1Uni += v; s2Uni += v * v;
-            }
-        }
         const double mIS = s1IS / N, varIS = s2IS / N - mIS * mIS;
         const double mUni = s1Uni / N, varUni = s2Uni / N - mUni * mUni;
         Check(varIS < varUni, "IS variance < uniform variance (bright spot)");
@@ -318,29 +364,33 @@ int main() {
 
         bool ok = true;
         int tested = 0;
-        for (int i = 0; i < 512; ++i) {
-            FloatP u0(FloatP(float(std::fmod(i * 0.7548776662, 1.0))));
-            FloatP u1(FloatP(float(std::fmod(i * 0.5698402910, 1.0))));
-            Point3fP lightP; Vector3fP wi; Normal3fP lightN; FloatP pdf;
-            SWCSpectrumP Le;
-            light->Sample_Li(sw, p, n, u0, u1, FloatP(0.f), &lightP, &wi,
-                             &lightN, &pdf, &Le);
-            if (!(pdf[0] > 0.f))
-                continue;
-            // core.d points toward the environment == wi from Sample_Li.
-            FloatP pdfE =
-                light->Pdf_Escape(p, n, wi, MaskP(true), MaskP(true));
-            const double rel =
-                std::abs(double(pdfE[0]) - double(pdf[0])) / double(pdf[0]);
-            if (rel > 1e-4)
-                ok = false;
-            ++tested;
-        }
+        for (int i = 0; i < 512; ++i)
+            {
+                FloatP u0(FloatP(float(std::fmod(i * 0.7548776662, 1.0))));
+                FloatP u1(FloatP(float(std::fmod(i * 0.5698402910, 1.0))));
+                Point3fP lightP;
+                Vector3fP wi;
+                Normal3fP lightN;
+                FloatP pdf;
+                SWCSpectrumP Le;
+                light->Sample_Li(sw, p, n, u0, u1, FloatP(0.f), &lightP, &wi,
+                                 &lightN, &pdf, &Le);
+                if (!(pdf[0] > 0.f))
+                    continue;
+                // core.d points toward the environment == wi from Sample_Li.
+                FloatP pdfE
+                    = light->Pdf_Escape(p, n, wi, MaskP(true), MaskP(true));
+                const double rel = std::abs(double(pdfE[0]) - double(pdf[0]))
+                                   / double(pdf[0]);
+                if (rel > 1e-4)
+                    ok = false;
+                ++tested;
+            }
         Check(tested > 256, "Pdf_Escape consistency: enough samples tested");
         Check(ok, "Pdf_Escape(wi) == Sample_Li pdf (IS light, no sign flip)");
     }
 
-    std::cout << (g_failures == 0 ? "ALL PASS" : "FAILURES")
-              << " (" << g_failures << ")" << std::endl;
+    std::cout << (g_failures == 0 ? "ALL PASS" : "FAILURES") << " ("
+              << g_failures << ")" << std::endl;
     return g_failures == 0 ? 0 : 1;
 }

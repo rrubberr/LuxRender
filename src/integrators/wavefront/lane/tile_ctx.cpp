@@ -32,66 +32,67 @@
 namespace lux2
 {
 
-    void BuildTileCtx(const Scene &scene, const TileCtxOptions &opts, TileCtx &out)
-    {
-        out.embree = scene.GetEmbree();
-        out.table = &scene.GetBsdfTable();
-        out.mediumTable = &scene.GetMediumTable();
-        out.hasMedia = scene.HasMedia();
-        out.shadow.embree = out.embree;
-        out.shadow.table = out.table;
-        out.shadow.mediumTable = out.mediumTable;
-        out.shadow.hasMedia = out.hasMedia;
-        out.shadow.hasNull = scene.HasNull();
+void
+BuildTileCtx(const Scene &scene, const TileCtxOptions &opts, TileCtx &out)
+{
+    out.embree = scene.GetEmbree();
+    out.table = &scene.GetBsdfTable();
+    out.mediumTable = &scene.GetMediumTable();
+    out.hasMedia = scene.HasMedia();
+    out.shadow.embree = out.embree;
+    out.shadow.table = out.table;
+    out.shadow.mediumTable = out.mediumTable;
+    out.shadow.hasMedia = out.hasMedia;
+    out.shadow.hasNull = scene.HasNull();
 
-        // Active lightgroup filtering.
-        out.activeGroup = scene.GetActiveGroup();
-        out.multiGroup = scene.LightGroupCount() > 1;
-        out.lightPtrs = scene.GroupLights(out.activeGroup);
-        out.lightInf = scene.GroupLightInf(out.activeGroup);
-        out.nLights = static_cast<int>(out.lightPtrs.size());
+    // Active lightgroup filtering.
+    out.activeGroup = scene.GetActiveGroup();
+    out.multiGroup = scene.LightGroupCount() > 1;
+    out.lightPtrs = scene.GroupLights(out.activeGroup);
+    out.lightInf = scene.GroupLightInf(out.activeGroup);
+    out.nLights = static_cast<int>(out.lightPtrs.size());
 
-        // Origin medium per light.
-        out.lightMedium.assign(size_t(std::max(0, out.nLights)),
-                               LUX2_MEDIUM_CLEAR);
-        for (int i = 0; i < out.nLights; ++i)
-            out.lightMedium[size_t(i)] =
-                scene.LightMediumID(out.lightPtrs[size_t(i)]);
+    // Origin medium per light.
+    out.lightMedium.assign(size_t(std::max(0, out.nLights)), LUX2_MEDIUM_CLEAR);
+    for (int i = 0; i < out.nLights; ++i)
+        out.lightMedium[size_t(i)]
+            = scene.LightMediumID(out.lightPtrs[size_t(i)]);
 
-        // Sampling tables indexed by the active light group.
-        out.lsD = &(*opts.prebuiltD)[size_t(out.activeGroup)];
+    // Sampling tables indexed by the active light group.
+    out.lsD = &(*opts.prebuiltD)[size_t(out.activeGroup)];
 
-        // The light subpath table is only built for integrators that ask for it.
-        if (opts.prebuiltP)
-            out.lsP = &(*opts.prebuiltP)[size_t(out.activeGroup)];
+    // The light subpath table is only built for integrators that ask for it.
+    if (opts.prebuiltP)
+        out.lsP = &(*opts.prebuiltP)[size_t(out.activeGroup)];
 
-        // Area lights by id, and the area of each selected light by its index.
-        const int nArea = scene.AreaLightCount();
-        out.areaPtrs.clear();
-        out.areaPtrs.reserve(size_t(nArea));
-        out.areaByLightId.assign(size_t(std::max(0, nArea)), 0.f);
-        for (int a = 0; a < nArea; ++a)
+    // Area lights by id, and the area of each selected light by its index.
+    const int nArea = scene.AreaLightCount();
+    out.areaPtrs.clear();
+    out.areaPtrs.reserve(size_t(nArea));
+    out.areaByLightId.assign(size_t(std::max(0, nArea)), 0.f);
+    for (int a = 0; a < nArea; ++a)
         {
             const Light *al = scene.GetAreaLight(a);
             out.areaPtrs.push_back(al);
             out.areaByLightId[size_t(a)] = al ? al->TotalArea() : 0.f;
         }
-        if (out.multiGroup)
+    if (out.multiGroup)
         {
             out.areaGroup.resize(size_t(nArea));
             for (int a = 0; a < nArea; ++a)
                 out.areaGroup[a] = scene.AreaLightGroup(a);
         }
-        out.areaByLightIdx.assign(size_t(std::max(0, out.nLights)), 0.f);
-        out.originKindByIdx.assign(size_t(std::max(0, out.nLights)), 0.f);
-        for (int i = 0; i < out.nLights; ++i)
+    out.areaByLightIdx.assign(size_t(std::max(0, out.nLights)), 0.f);
+    out.originKindByIdx.assign(size_t(std::max(0, out.nLights)), 0.f);
+    for (int i = 0; i < out.nLights; ++i)
         {
             const Light *l = out.lightPtrs[size_t(i)];
-            out.areaByLightIdx[size_t(i)] = (l && !l->IsInfinite()) ? l->TotalArea() : 0.f;
+            out.areaByLightIdx[size_t(i)]
+                = (l && !l->IsInfinite()) ? l->TotalArea() : 0.f;
             // 1.0 for a positional delta point/spot.
-            out.originKindByIdx[size_t(i)] =
-                (l && l->IsDeltaPosition()) ? 1.f : 0.f;
+            out.originKindByIdx[size_t(i)]
+                = (l && l->IsDeltaPosition()) ? 1.f : 0.f;
         }
-    }
+}
 
 } // namespace lux2

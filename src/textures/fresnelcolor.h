@@ -30,33 +30,40 @@
 namespace lux2
 {
 
-    class PluginContext;
+class PluginContext;
 
-    class FresnelColorTexture : public FresnelTexture
+class FresnelColorTexture : public FresnelTexture
+{
+  public:
+    explicit FresnelColorTexture(std::shared_ptr<ColorTexture> color)
+        : m_color(std::move(color))
     {
-    public:
-        explicit FresnelColorTexture(std::shared_ptr<ColorTexture> color)
-            : m_color(std::move(color)) {}
+    }
 
-        FresnelGeneralP Evaluate(const DifferentialGeometryP &dg,
-                                 const SpectrumWavelengthsP &sw,
-                                 MaskP active) const override
-        {
-            const SWCSpectrumP c = m_color->Evaluate(dg, sw, active);
-            FresnelGeneralP f;
-            f.eta = FresnelApproxEta(c);
-            f.k = FresnelApproxK(c);
-            f.model = FresnelModel::Full;
-            return f;
-        }
+    FresnelGeneralP
+    Evaluate(const DifferentialGeometryP &dg, const SpectrumWavelengthsP &sw,
+             MaskP active) const override
+    {
+        const SWCSpectrumP c = m_color->Evaluate(dg, sw, active);
+        FresnelGeneralP f;
+        f.eta = FresnelApproxEta(c);
+        f.k = FresnelApproxK(c);
+        f.model = FresnelModel::Full;
+        return f;
+    }
 
-        const std::shared_ptr<ColorTexture> &GetColorTexture() const { return m_color; }
+    const std::shared_ptr<ColorTexture> &
+    GetColorTexture() const
+    {
+        return m_color;
+    }
 
-        static std::shared_ptr<FresnelTexture> CreateFresnelTexture(const PluginContext &ctx);
+    static std::shared_ptr<FresnelTexture>
+    CreateFresnelTexture(const PluginContext &ctx);
 
-    private:
-        std::shared_ptr<ColorTexture> m_color;
-    };
+  private:
+    std::shared_ptr<ColorTexture> m_color;
+};
 
 } // namespace lux2
 

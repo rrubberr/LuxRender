@@ -28,43 +28,43 @@
 
 namespace lux2
 {
-    class PluginContext;
+class PluginContext;
 
-    // Linear blend of tex1/tex2 driven by a float `amount` texture.
-    class MixTexture : public Texture<FloatP>
+// Linear blend of tex1/tex2 driven by a float `amount` texture.
+class MixTexture : public Texture<FloatP>
+{
+  public:
+    MixTexture(std::shared_ptr<Texture<FloatP>> t1,
+               std::shared_ptr<Texture<FloatP>> t2,
+               std::shared_ptr<Texture<FloatP>> amount)
+        : m_t1(std::move(t1)), m_t2(std::move(t2)), m_amount(std::move(amount))
     {
-    public:
-        MixTexture(std::shared_ptr<Texture<FloatP>> t1,
-                   std::shared_ptr<Texture<FloatP>> t2,
-                   std::shared_ptr<Texture<FloatP>> amount)
-            : m_t1(std::move(t1)), m_t2(std::move(t2)),
-              m_amount(std::move(amount))
-        {
-        }
+    }
 
-        FloatP Evaluate(const DifferentialGeometryP &dg,
-                        const SpectrumWavelengthsP &sw,
-                        MaskP active = MaskP(true)) const override;
+    FloatP Evaluate(const DifferentialGeometryP &dg,
+                    const SpectrumWavelengthsP &sw,
+                    MaskP active = MaskP(true)) const override;
 
-        void GetDuv(const DifferentialGeometryP &dg, FloatP *du,
-                    FloatP *dv) const override;
+    void GetDuv(const DifferentialGeometryP &dg, FloatP *du,
+                FloatP *dv) const override;
 
-        bool IsConstant() const override
-        {
-            return m_t1->IsConstant() && m_t2->IsConstant() &&
-                   m_amount->IsConstant();
-        }
+    bool
+    IsConstant() const override
+    {
+        return m_t1->IsConstant() && m_t2->IsConstant()
+               && m_amount->IsConstant();
+    }
 
-        static std::shared_ptr<FloatTexture> CreateFloatTexture(
-            const PluginContext &ctx);
-        static std::shared_ptr<ColorTexture> CreateColorTexture(
-            const PluginContext &ctx);
+    static std::shared_ptr<FloatTexture>
+    CreateFloatTexture(const PluginContext &ctx);
+    static std::shared_ptr<ColorTexture>
+    CreateColorTexture(const PluginContext &ctx);
 
-    private:
-        std::shared_ptr<Texture<FloatP>> m_t1;
-        std::shared_ptr<Texture<FloatP>> m_t2;
-        std::shared_ptr<Texture<FloatP>> m_amount;
-    };
+  private:
+    std::shared_ptr<Texture<FloatP>> m_t1;
+    std::shared_ptr<Texture<FloatP>> m_t2;
+    std::shared_ptr<Texture<FloatP>> m_amount;
+};
 
 } // namespace lux2
 

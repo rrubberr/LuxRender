@@ -33,72 +33,74 @@
 namespace lux2
 {
 
-    class PluginContext;
+class PluginContext;
 
-    // Scatter is a spherical Schlick phase lobe applied to a surface.
-    class ScatterMaterial : public Material, public BSDF
+// Scatter is a spherical Schlick phase lobe applied to a surface.
+class ScatterMaterial : public Material, public BSDF
+{
+  public:
+    ScatterMaterial(std::shared_ptr<ColorTexture> Kd,
+                    std::shared_ptr<FloatTexture> g,
+                    std::shared_ptr<FloatTexture> bumpMap = nullptr,
+                    float energyCap = 0.f)
+        : m_Kd(std::move(Kd)), m_g(std::move(g)), m_bumpMap(std::move(bumpMap)),
+          m_energyCap(energyCap)
     {
-    public:
-        ScatterMaterial(std::shared_ptr<ColorTexture> Kd,
-                        std::shared_ptr<FloatTexture> g, std::shared_ptr<FloatTexture> bumpMap = nullptr,
-                        float energyCap = 0.f)
-            : m_Kd(std::move(Kd)), m_g(std::move(g)),
-              m_bumpMap(std::move(bumpMap)), m_energyCap(energyCap)
-        {
-        }
+    }
 
-        // Twp sided diffuse.
-        uint32_t flags() const override
-        {
-            return uint32_t(BSDFType::DiffuseReflection) |
-                   uint32_t(BSDFType::FrontSide) |
-                   uint32_t(BSDFType::BackSide);
-        }
+    // Twp sided diffuse.
+    uint32_t
+    flags() const override
+    {
+        return uint32_t(BSDFType::DiffuseReflection)
+               | uint32_t(BSDFType::FrontSide) | uint32_t(BSDFType::BackSide);
+    }
 
-        const BSDF *GetBSDF(const DifferentialGeometryP &) const override
-        {
-            return this;
-        }
+    const BSDF *
+    GetBSDF(const DifferentialGeometryP &) const override
+    {
+        return this;
+    }
 
-        void SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
-                     const DifferentialGeometryP &dg, const FloatP &u0,
-                     const FloatP &u1, const FloatP &u2, BSDFSampleP *sample,
-                     TransportMode mode, uint32_t typeMask,
-                     MaskP active) const override;
+    void SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
+                 const DifferentialGeometryP &dg, const FloatP &u0,
+                 const FloatP &u1, const FloatP &u2, BSDFSampleP *sample,
+                 TransportMode mode, uint32_t typeMask,
+                 MaskP active) const override;
 
-        // Legacy SchlickScatter::Pdf with phase density, symmetric, no side test.
-        FloatP Pdf(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
-                   const Vector3fP &wo, const DifferentialGeometryP &dg,
-                   uint32_t typeMask, TransportMode,
-                   MaskP active) const override;
+    // Legacy SchlickScatter::Pdf with phase density, symmetric, no side test.
+    FloatP Pdf(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
+               const Vector3fP &wo, const DifferentialGeometryP &dg,
+               uint32_t typeMask, TransportMode, MaskP active) const override;
 
-        // Legacy SchlickScatter::F: raw phase value (no |cos|, no Jacobian).
-        void Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
-                  const Vector3fP &wo, const DifferentialGeometryP &dg,
-                  TransportMode mode, BSDFEvalP *out, uint32_t typeMask,
-                  MaskP active) const override;
+    // Legacy SchlickScatter::F: raw phase value (no |cos|, no Jacobian).
+    void Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
+              const Vector3fP &wo, const DifferentialGeometryP &dg,
+              TransportMode mode, BSDFEvalP *out, uint32_t typeMask,
+              MaskP active) const override;
 
-        void ApplyBump(DifferentialGeometryP *dg, MaskP active) const override
-        {
-            applyBump(m_bumpMap.get(), dg, active);
-        }
+    void
+    ApplyBump(DifferentialGeometryP *dg, MaskP active) const override
+    {
+        applyBump(m_bumpMap.get(), dg, active);
+    }
 
 
-        static std::shared_ptr<Material> CreateMaterial(const PluginContext &ctx);
+    static std::shared_ptr<Material> CreateMaterial(const PluginContext &ctx);
 
-    private:
-        // R = Kd (no clamp, matching legacy GetBSDF) and Schlick k from the
-        // [-1,1]-clamped g texture.
-        void coefficients(const DifferentialGeometryP &dg,
-                          const SpectrumWavelengthsP &sw, MaskP active,
-                          SWCSpectrumP *R, FloatP *k) const;
+  private:
+    // R = Kd (no clamp, matching legacy GetBSDF) and Schlick k from the
+    // [-1,1]-clamped g texture.
+    void coefficients(const DifferentialGeometryP &dg,
+                      const SpectrumWavelengthsP &sw, MaskP active,
+                      SWCSpectrumP *R, FloatP *k) const;
 
-        std::shared_ptr<ColorTexture> m_Kd;
-        std::shared_ptr<FloatTexture> m_g;
-        std::shared_ptr<FloatTexture> m_bumpMap;
-        // Biased cap on throughput f (0 = off).
-        float m_energyCap;
-    };
+    std::shared_ptr<ColorTexture> m_Kd;
+    std::shared_ptr<FloatTexture> m_g;
+    std::shared_ptr<FloatTexture> m_bumpMap;
+    // Biased cap on throughput f (0 = off).
+    float m_energyCap;
+};
 
 } // namespace lux2
 

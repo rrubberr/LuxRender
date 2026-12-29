@@ -32,45 +32,45 @@
 
 namespace lux2
 {
-    namespace
-    {
-        // Legacy GAUSS_CACHE_* constants.
-        constexpr float GAUSS_CACHE_START = 380.f;
-        constexpr float GAUSS_CACHE_END = 720.f;
-        constexpr int GAUSS_CACHE_SAMPLES = 512;
-    } // namespace
+namespace
+{
+// Legacy GAUSS_CACHE_* constants.
+constexpr float GAUSS_CACHE_START = 380.f;
+constexpr float GAUSS_CACHE_END = 720.f;
+constexpr int GAUSS_CACHE_SAMPLES = 512;
+} // namespace
 
-    GaussianTexture::GaussianTexture(float mean, float width, float refl)
-    {
-        // Guard a degenerate width so scale2 stays finite.
-        const float w = std::max(width, EPS_DENOM);
-        const float scale2 = -0.5f / (w * w);
+GaussianTexture::GaussianTexture(float mean, float width, float refl)
+{
+    // Guard a degenerate width so scale2 stays finite.
+    const float w = std::max(width, EPS_DENOM);
+    const float scale2 = -0.5f / (w * w);
 
-        // Fill the cache with the Gaussian curve, then clamp to >= 0.
-        std::vector<float> samples(GAUSS_CACHE_SAMPLES);
-        for (int i = 0; i < GAUSS_CACHE_SAMPLES; ++i)
+    // Fill the cache with the Gaussian curve, then clamp to >= 0.
+    std::vector<float> samples(GAUSS_CACHE_SAMPLES);
+    for (int i = 0; i < GAUSS_CACHE_SAMPLES; ++i)
         {
-            const float wl = GAUSS_CACHE_START +
-                             ((GAUSS_CACHE_END - GAUSS_CACHE_START) /
-                              float(GAUSS_CACHE_SAMPLES - 1)) *
-                                 float(i);
+            const float wl = GAUSS_CACHE_START
+                             + ((GAUSS_CACHE_END - GAUSS_CACHE_START)
+                                / float(GAUSS_CACHE_SAMPLES - 1))
+                                   * float(i);
             const float x = wl - mean;
             samples[i] = std::max(0.f, refl * std::exp(x * x * scale2));
         }
-        m_spd = RegularSPDTable(GAUSS_CACHE_START, GAUSS_CACHE_END,
-                                samples.data(), samples.size());
-        m_lum = m_spd.Luminance();
-    }
+    m_spd = RegularSPDTable(GAUSS_CACHE_START, GAUSS_CACHE_END, samples.data(),
+                            samples.size());
+    m_lum = m_spd.Luminance();
+}
 
-    std::shared_ptr<ColorTexture> GaussianTexture::CreateColorTexture(
-        const PluginContext &ctx)
-    {
-        const ParamSet &p = ctx.Params();
-        return std::make_shared<GaussianTexture>(
-            p.FindOneFloat("wavelength", 550.f),
-            p.FindOneFloat("width", 50.f), p.FindOneFloat("energy", 1.f));
-    }
+std::shared_ptr<ColorTexture>
+GaussianTexture::CreateColorTexture(const PluginContext &ctx)
+{
+    const ParamSet &p = ctx.Params();
+    return std::make_shared<GaussianTexture>(
+        p.FindOneFloat("wavelength", 550.f), p.FindOneFloat("width", 50.f),
+        p.FindOneFloat("energy", 1.f));
+}
 
-    LUX2_REGISTER_COLOR_TEXTURE(GaussianTexture, "gaussian");
+LUX2_REGISTER_COLOR_TEXTURE(GaussianTexture, "gaussian");
 
 } // namespace lux2

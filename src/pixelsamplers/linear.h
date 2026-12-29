@@ -30,37 +30,39 @@
 namespace lux2
 {
 
-    // Scanline order within the tile.
-    class LinearPixelSampler : public PixelSampler
+// Scanline order within the tile.
+class LinearPixelSampler : public PixelSampler
+{
+  public:
+    LinearPixelSampler() = default;
+
+    std::unique_ptr<PixelSampler>
+    Clone() const override
     {
-    public:
-        LinearPixelSampler() = default;
+        return std::make_unique<LinearPixelSampler>(*this);
+    }
 
-        std::unique_ptr<PixelSampler> Clone() const override
-        {
-            return std::make_unique<LinearPixelSampler>(*this);
-        }
+    uint32_t
+    TotalPixels(const Tile &tile) const override
+    {
+        return uint32_t((tile.x1 - tile.x0) * (tile.y1 - tile.y0));
+    }
 
-        uint32_t TotalPixels(const Tile &tile) const override
-        {
-            return uint32_t((tile.x1 - tile.x0) * (tile.y1 - tile.y0));
-        }
+    void
+    GetPixel(uint32_t pos, const Tile &tile, int *x, int *y) const override
+    {
+        const int w = tile.x1 - tile.x0;
+        *x = tile.x0 + int(pos) % w;
+        *y = tile.y0 + int(pos) / w;
+    }
 
-        void GetPixel(uint32_t pos, const Tile &tile,
-                      int *x, int *y) const override
-        {
-            const int w = tile.x1 - tile.x0;
-            *x = tile.x0 + int(pos) % w;
-            *y = tile.y0 + int(pos) / w;
-        }
-
-        static std::shared_ptr<PixelSampler> CreatePixelSampler(
-            const PluginContext &ctx)
-        {
-            (void)ctx;
-            return std::make_shared<LinearPixelSampler>();
-        }
-    };
+    static std::shared_ptr<PixelSampler>
+    CreatePixelSampler(const PluginContext &ctx)
+    {
+        (void)ctx;
+        return std::make_shared<LinearPixelSampler>();
+    }
+};
 
 } // namespace lux2
 

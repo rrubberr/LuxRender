@@ -30,32 +30,32 @@
 
 namespace lux2
 {
-    // Legacy Material::Bump perturbs the shading normal dg->n by the height
-    // gradient recovered from a bump texture, masked by active.
-    inline void applyBump(const FloatTexture *bump, DifferentialGeometryP *dg,
-                          MaskP active)
-    {
-        if (!bump || none(active))
-            return;
+// Legacy Material::Bump perturbs the shading normal dg->n by the height
+// gradient recovered from a bump texture, masked by active.
+inline void
+applyBump(const FloatTexture *bump, DifferentialGeometryP *dg, MaskP active)
+{
+    if (!bump || none(active))
+        return;
 
-        FloatP du, dv;
-        bump->GetDuv(*dg, &du, &dv);
+    FloatP du, dv;
+    bump->GetDuv(*dg, &du, &dv);
 
-        // dpdu += du * nn ; dpdv += dv * nn (legacy offsets both by nn).
-        const Vector3fP nn(dg->n.x(), dg->n.y(), dg->n.z());
-        const Vector3fP dpdu = dg->dp_du + du * nn;
-        const Vector3fP dpdv = dg->dp_dv + dv * nn;
+    // dpdu += du * nn ; dpdv += dv * nn (legacy offsets both by nn).
+    const Vector3fP nn(dg->n.x(), dg->n.y(), dg->n.z());
+    const Vector3fP dpdu = dg->dp_du + du * nn;
+    const Vector3fP dpdv = dg->dp_dv + dv * nn;
 
-        Normal3fP nb(enoki::cross(dpdu, dpdv));
-        const FloatP l2 = dot(nb, nb);
-        // Normalize with a degenerate fallback to the original normal.
-        nb = select(l2 > EPS_DENOM,
-                    Normal3fP(nb * rsqrt(max(l2, EPS_DENOM))), dg->n);
-        // Keep in the original hemisphere (legacy indirect-UVN reversal).
-        nb = select(dot(dg->n, nb) < FloatP(0.f), -nb, nb);
+    Normal3fP nb(enoki::cross(dpdu, dpdv));
+    const FloatP l2 = dot(nb, nb);
+    // Normalize with a degenerate fallback to the original normal.
+    nb = select(l2 > EPS_DENOM, Normal3fP(nb * rsqrt(max(l2, EPS_DENOM))),
+                dg->n);
+    // Keep in the original hemisphere (legacy indirect-UVN reversal).
+    nb = select(dot(dg->n, nb) < FloatP(0.f), -nb, nb);
 
-        enoki::masked(dg->n, active) = nb;
-    }
+    enoki::masked(dg->n, active) = nb;
+}
 
 } // namespace lux2
 

@@ -30,7 +30,8 @@
 #include <cmath>
 #include <memory>
 
-namespace colorref {
+namespace colorref
+{
 
 constexpr int WAVELENGTH_SAMPLES = 4;
 constexpr float WAVELENGTH_START = 380.f;
@@ -44,9 +45,9 @@ struct RGBColor
 {
     float c[3];
 
-    RGBColor() : c{0.f, 0.f, 0.f} {}
-    RGBColor(float v) : c{v, v, v} {}
-    RGBColor(float r, float g, float b) : c{r, g, b} {}
+    RGBColor() : c{ 0.f, 0.f, 0.f } {}
+    RGBColor(float v) : c{ v, v, v } {}
+    RGBColor(float r, float g, float b) : c{ r, g, b } {}
 };
 
 // ---------------------------------------------------------------------------
@@ -57,7 +58,7 @@ struct RGBColor
 // interpolation, matching the legacy scalar SPD sampling math.
 class SPD
 {
-public:
+  public:
     SPD() : nSamples(0), lambdaMin(0.f), lambdaMax(0.f), invDelta(0.f) {}
     virtual ~SPD() = default;
 
@@ -65,58 +66,61 @@ public:
     SPD &operator=(const SPD &) = delete;
 
     // Sample at n wavelengths; out-of-range wavelengths yield 0.
-    void Sample(int n, const float lambda[], float *p) const
+    void
+    Sample(int n, const float lambda[], float *p) const
     {
         for (int i = 0; i < n; ++i)
-        {
-            if (nSamples <= 1 || lambda[i] < lambdaMin ||
-                lambda[i] > lambdaMax)
             {
-                p[i] = 0.f;
-                continue;
+                if (nSamples <= 1 || lambda[i] < lambdaMin
+                    || lambda[i] > lambdaMax)
+                    {
+                        p[i] = 0.f;
+                        continue;
+                    }
+                const float x = (lambda[i] - lambdaMin) * invDelta;
+                const unsigned b0 = Floor2UInt(x);
+                const unsigned b1 = Min(b0 + 1, nSamples - 1);
+                const float dx = x - float(b0);
+                p[i] = Lerp(dx, samples[b0], samples[b1]);
             }
-            const float x = (lambda[i] - lambdaMin) * invDelta;
-            const unsigned b0 = Floor2UInt(x);
-            const unsigned b1 = Min(b0 + 1, nSamples - 1);
-            const float dx = x - float(b0);
-            p[i] = Lerp(dx, samples[b0], samples[b1]);
-        }
     }
 
     // Precompute bins/offsets for fast repeat sampling.
-    void Offsets(int n, const float lambda[], int *bins, float *offsets) const
+    void
+    Offsets(int n, const float lambda[], int *bins, float *offsets) const
     {
         for (int i = 0; i < n; ++i)
-        {
-            if (nSamples <= 1 || lambda[i] < lambdaMin ||
-                lambda[i] > lambdaMax)
             {
-                bins[i] = -1;
-                continue;
+                if (nSamples <= 1 || lambda[i] < lambdaMin
+                    || lambda[i] > lambdaMax)
+                    {
+                        bins[i] = -1;
+                        continue;
+                    }
+                const float x = (lambda[i] - lambdaMin) * invDelta;
+                bins[i] = int(Floor2UInt(x));
+                offsets[i] = x - float(bins[i]);
             }
-            const float x = (lambda[i] - lambdaMin) * invDelta;
-            bins[i] = int(Floor2UInt(x));
-            offsets[i] = x - float(bins[i]);
-        }
     }
 
     // Fast sampling from precomputed bins/offsets.
-    void Sample(int n, const int bins[], const float offsets[], float *p) const
+    void
+    Sample(int n, const int bins[], const float offsets[], float *p) const
     {
         for (int i = 0; i < n; ++i)
-        {
-            if (bins[i] < 0 ||
-                bins[i] >= static_cast<int>(nSamples - 1))
             {
-                p[i] = 0.f;
-                continue;
+                if (bins[i] < 0 || bins[i] >= static_cast<int>(nSamples - 1))
+                    {
+                        p[i] = 0.f;
+                        continue;
+                    }
+                p[i] = Lerp(offsets[i], samples[bins[i]], samples[bins[i] + 1]);
             }
-            p[i] = Lerp(offsets[i], samples[bins[i]], samples[bins[i] + 1]);
-        }
     }
 
     // Single wavelength sample.
-    float SampleAt(float lambda) const
+    float
+    SampleAt(float lambda) const
     {
         if (nSamples <= 1 || lambda < lambdaMin || lambda > lambdaMax)
             return 0.f;
@@ -127,7 +131,8 @@ public:
         return Lerp(dx, samples[b0], samples[b1]);
     }
 
-    void InitRegular(float lMin, float lMax, const float *s, unsigned n)
+    void
+    InitRegular(float lMin, float lMax, const float *s, unsigned n)
     {
         lambdaMin = lMin;
         lambdaMax = lMax;
@@ -139,25 +144,29 @@ public:
             samples[i] = s[i];
     }
 
-    void ZeroSamples()
+    void
+    ZeroSamples()
     {
         for (unsigned i = 0; i < nSamples; ++i)
             samples[i] = 0.f;
     }
 
-    void AddWeighted(float w, const float *tbl)
+    void
+    AddWeighted(float w, const float *tbl)
     {
         for (unsigned i = 0; i < nSamples; ++i)
             samples[i] += tbl[i] * w;
     }
 
-protected:
-    void Scale(float s)
+  protected:
+    void
+    Scale(float s)
     {
         for (unsigned i = 0; i < nSamples; ++i)
             samples[i] *= s;
     }
-    void Clamp()
+    void
+    Clamp()
     {
         for (unsigned i = 0; i < nSamples; ++i)
             if (!(samples[i] > 0.f))
@@ -169,13 +178,19 @@ protected:
     float invDelta;
     std::unique_ptr<float[]> samples;
 
-private:
-    static unsigned Floor2UInt(float val)
+  private:
+    static unsigned
+    Floor2UInt(float val)
     {
         return val > 0.f ? static_cast<unsigned>(std::floor(val)) : 0u;
     }
-    static unsigned Min(unsigned a, unsigned b) { return a < b ? a : b; }
-    static float Lerp(float t, float v1, float v2)
+    static unsigned
+    Min(unsigned a, unsigned b)
+    {
+        return a < b ? a : b;
+    }
+    static float
+    Lerp(float t, float v1, float v2)
     {
         return v1 + t * (v2 - v1);
     }
@@ -184,7 +199,7 @@ private:
 // A regularly-sampled SPD built from a constant data table.
 class RegularSPD : public SPD
 {
-public:
+  public:
     RegularSPD(const float *s, float lMin, float lMax, unsigned n)
     {
         InitRegular(lMin, lMax, s, n);
@@ -205,13 +220,13 @@ public:
 // the CIE matching functions over the full table and scales by 683.
 class BlackbodySPD : public SPD
 {
-public:
+  public:
     explicit BlackbodySPD(float t);
 
     // XYZ of the (unnormalized) blackbody, matching legacy SPD::ToXYZ.
     void ToXYZ(float out[3]) const;
 
-private:
+  private:
     void Init(float t);
 };
 
@@ -221,13 +236,13 @@ private:
 
 class RGBReflSPD : public SPD
 {
-public:
+  public:
     explicit RGBReflSPD(const RGBColor &s);
 };
 
 class RGBIllumSPD : public SPD
 {
-public:
+  public:
     explicit RGBIllumSPD(const RGBColor &s);
 };
 
@@ -237,10 +252,11 @@ public:
 
 class SpectrumWavelengths
 {
-public:
+  public:
     SpectrumWavelengths() : single_w(0), single(false) {}
 
-    void Sample(float u1)
+    void
+    Sample(float u1)
     {
         single = false;
         u1 *= WAVELENGTH_SAMPLES;
@@ -248,19 +264,20 @@ public:
         u1 -= float(single_w);
 
         // Sample new stratified wavelengths and precompute RGB/XYZ data.
-        const float offset =
-            (WAVELENGTH_END - WAVELENGTH_START) / WAVELENGTH_SAMPLES;
+        const float offset
+            = (WAVELENGTH_END - WAVELENGTH_START) / WAVELENGTH_SAMPLES;
         float waveln = WAVELENGTH_START + u1 * offset;
         for (int i = 0; i < WAVELENGTH_SAMPLES; ++i)
-        {
-            w[i] = waveln;
-            waveln += offset;
-        }
+            {
+                w[i] = waveln;
+                waveln += offset;
+            }
         spd_w.Offsets(WAVELENGTH_SAMPLES, w, binsRGB, offsetsRGB);
         spd_ciex.Offsets(WAVELENGTH_SAMPLES, w, binsXYZ, offsetsXYZ);
     }
 
-    float SampleSingle() const
+    float
+    SampleSingle() const
     {
         single = true;
         return w[single_w];
@@ -268,14 +285,14 @@ public:
 
     float w[WAVELENGTH_SAMPLES]; // Wavelengths in nm
 
-    unsigned single_w; // Chosen single wavelength bin
+    unsigned single_w;   // Chosen single wavelength bin
     mutable bool single; // Split to single
 
     int binsRGB[WAVELENGTH_SAMPLES], binsXYZ[WAVELENGTH_SAMPLES];
     float offsetsRGB[WAVELENGTH_SAMPLES], offsetsXYZ[WAVELENGTH_SAMPLES];
 
-    static const RegularSPD spd_w, spd_c, spd_m, spd_y,
-        spd_r, spd_g, spd_b, spd_ciex, spd_ciey, spd_ciez;
+    static const RegularSPD spd_w, spd_c, spd_m, spd_y, spd_r, spd_g, spd_b,
+        spd_ciex, spd_ciey, spd_ciez;
 };
 
 // ---------------------------------------------------------------------------
@@ -284,7 +301,7 @@ public:
 
 class SWCSpectrum
 {
-public:
+  public:
     float c[WAVELENGTH_SAMPLES];
 
     SWCSpectrum(float v = 0.f)
@@ -308,7 +325,7 @@ public:
 
 class XYZColor
 {
-public:
+  public:
     float c[3];
 
     XYZColor(const SpectrumWavelengths &sw, const SWCSpectrum &s);

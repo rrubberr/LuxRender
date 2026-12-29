@@ -37,62 +37,63 @@
 namespace lux2
 {
 
-    // One retired sample.
-    struct RetireRecord
+// One retired sample.
+struct RetireRecord
+{
+    FloatP x, y;
+    FloatP alpha, camWeight;
+    FloatP L; // SWCSpectrumP is FloatP
+    FloatP w; // sw.w
+    FloatP z; // first-hit depth (INF_F = background)
+};
+
+// Batche retired samples so Push can compact with enoki::compress.
+class RetireBuffer
+{
+  public:
+    // compress() writes packet granularly with n <= 2W-1 pending
+    // and up to W new entries.
+    static constexpr size_t CAP = 3 * PACKET_WIDTH;
+
+    void
+    Push(const RetireRecord &r, const MaskP &finished)
     {
-        FloatP x, y;
-        FloatP alpha, camWeight;
-        FloatP L; // SWCSpectrumP is FloatP
-        FloatP w; // sw.w
-        FloatP z; // first-hit depth (INF_F = background)
-    };
+        float *px = bx + n, *py = by + n, *pL = bL + n;
+        float *pwl = bwl + n, *pa = ba + n, *pwt = bwt + n;
+        float *pz = bz + n;
+        const size_t c = enoki::compress(px, r.x, finished);
+        enoki::compress(py, r.y, finished);
+        enoki::compress(pL, r.L, finished);
+        enoki::compress(pwl, r.w, finished);
+        enoki::compress(pa, r.alpha, finished);
+        enoki::compress(pwt, r.camWeight, finished);
+        enoki::compress(pz, r.z, finished);
+        n += c;
+    }
 
-    // Batche retired samples so Push can compact with enoki::compress.
-    class RetireBuffer
+    // Emit whole packets while they accumulate.
+    void
+    Flush(Film &dest, bool force)
     {
-    public:
-        // compress() writes packet granularly with n <= 2W-1 pending
-        // and up to W new entries.
-        static constexpr size_t CAP = 3 * PACKET_WIDTH;
-
-        void Push(const RetireRecord &r, const MaskP &finished)
-        {
-            float *px = bx + n, *py = by + n, *pL = bL + n;
-            float *pwl = bwl + n, *pa = ba + n, *pwt = bwt + n;
-            float *pz = bz + n;
-            const size_t c = enoki::compress(px, r.x, finished);
-            enoki::compress(py, r.y, finished);
-            enoki::compress(pL, r.L, finished);
-            enoki::compress(pwl, r.w, finished);
-            enoki::compress(pa, r.alpha, finished);
-            enoki::compress(pwt, r.camWeight, finished);
-            enoki::compress(pz, r.z, finished);
-            n += c;
-        }
-
-        // Emit whole packets while they accumulate.
-        void Flush(Film &dest, bool force)
-        {
-            while (n >= PACKET_WIDTH || (force && n > 0))
+        while (n >= PACKET_WIDTH || (force && n > 0))
             {
-                const size_t take =
-                    n < PACKET_WIDTH ? n : size_t(PACKET_WIDTH);
+                const size_t take = n < PACKET_WIDTH ? n : size_t(PACKET_WIDTH);
                 // Tail lanes contribute nothing.
-                const MaskP real =
-                    enoki::arange<FloatP>() < FloatP(float(take));
+                const MaskP real
+                    = enoki::arange<FloatP>() < FloatP(float(take));
                 auto loadMasked = [&](const float *b)
-                {
-                    return select(real, enoki::load_unaligned<FloatP>(b),
-                                  FloatP(0.f));
-                };
+                    {
+                        return select(real, enoki::load_unaligned<FloatP>(b),
+                                      FloatP(0.f));
+                    };
                 SpectrumWavelengthsP sw;
                 sw.FromWavelength(loadMasked(bwl));
                 // Background lanes carry INF_F and the film skips them.
                 const FloatP z = select(real, enoki::load_unaligned<FloatP>(bz),
                                         FloatP(INF_F));
                 dest.Splat(loadMasked(bx), loadMasked(by),
-                           SWCSpectrumP(loadMasked(bL)), sw,
-                           loadMasked(ba), loadMasked(bwt), z);
+                           SWCSpectrumP(loadMasked(bL)), sw, loadMasked(ba),
+                           loadMasked(bwt), z);
                 // Compact the remainder to the front.
                 const size_t rem = n - take;
                 std::memmove(bx, bx + take, rem * sizeof(float));
@@ -104,12 +105,12 @@ namespace lux2
                 std::memmove(bz, bz + take, rem * sizeof(float));
                 n = rem;
             }
-        }
+    }
 
-    private:
-        float bx[CAP], by[CAP], bL[CAP], bwl[CAP], ba[CAP], bwt[CAP], bz[CAP];
-        size_t n = 0;
-    };
+  private:
+    float bx[CAP], by[CAP], bL[CAP], bwl[CAP], ba[CAP], bwt[CAP], bz[CAP];
+    size_t n = 0;
+};
 } // namespace lux2
 
 #endif

@@ -29,27 +29,27 @@
 namespace lux2
 {
 
-    constexpr float PI = 3.14159265358979323846f;
-    constexpr float TWOPI = 6.28318530717958647692f;
-    constexpr float INVPI = 0.31830988618379067154f;
-    constexpr float INV_TWOPI = 0.15915494309189533577f;
-    constexpr float INV_FOURPI = 0.07957747154594766788f;
+constexpr float PI = 3.14159265358979323846f;
+constexpr float TWOPI = 6.28318530717958647692f;
+constexpr float INVPI = 0.31830988618379067154f;
+constexpr float INV_TWOPI = 0.15915494309189533577f;
+constexpr float INV_FOURPI = 0.07957747154594766788f;
 
-    // Guard against division by near zero.
-    constexpr float EPS_DENOM = 1e-8f;
-    // LuxRender's MachineEpsilon::E(1.f).
-    constexpr float EPS_ONE = 128.f * std::numeric_limits<float>::epsilon();
-    // Ray offset / geometric degeneracy thresholds.
-    constexpr float EPS_RAY = 1e-4f;
-    // Stop this close to a finite emitter to prevent double counting.
-    constexpr float EPS_SHADOW_GAP = 1e-3f;
+// Guard against division by near zero.
+constexpr float EPS_DENOM = 1e-8f;
+// LuxRender's MachineEpsilon::E(1.f).
+constexpr float EPS_ONE = 128.f * std::numeric_limits<float>::epsilon();
+// Ray offset / geometric degeneracy thresholds.
+constexpr float EPS_RAY = 1e-4f;
+// Stop this close to a finite emitter to prevent double counting.
+constexpr float EPS_SHADOW_GAP = 1e-3f;
 
-    // Positive infinity.
-    constexpr float INF_F = std::numeric_limits<float>::infinity();
-    // Ray traversal / integrator constants.
-    constexpr int MAX_NULL_CROSSINGS = 16;   // passthrough boundary cap
-    constexpr int MAX_SHADOW_CROSSINGS = 16; // shadow ray boundary crossings
-    constexpr int RR_START = 3;              // Russian roulette begins after this depth
+// Positive infinity.
+constexpr float INF_F = std::numeric_limits<float>::infinity();
+// Ray traversal / integrator constants.
+constexpr int MAX_NULL_CROSSINGS = 16;   // passthrough boundary cap
+constexpr int MAX_SHADOW_CROSSINGS = 16; // shadow ray boundary crossings
+constexpr int RR_START = 3; // Russian roulette begins after this depth
 
 } // namespace lux2
 

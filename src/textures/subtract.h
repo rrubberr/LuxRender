@@ -28,50 +28,51 @@
 
 namespace lux2
 {
-    class PluginContext;
+class PluginContext;
 
-    // tex1 - tex2 "subtract" texture.
-    class SubtractTexture : public Texture<FloatP>
+// tex1 - tex2 "subtract" texture.
+class SubtractTexture : public Texture<FloatP>
+{
+  public:
+    SubtractTexture(std::shared_ptr<Texture<FloatP>> t1,
+                    std::shared_ptr<Texture<FloatP>> t2)
+        : m_t1(std::move(t1)), m_t2(std::move(t2))
     {
-    public:
-        SubtractTexture(std::shared_ptr<Texture<FloatP>> t1,
-                        std::shared_ptr<Texture<FloatP>> t2)
-            : m_t1(std::move(t1)), m_t2(std::move(t2))
-        {
-        }
+    }
 
-        FloatP Evaluate(const DifferentialGeometryP &dg,
-                        const SpectrumWavelengthsP &sw,
-                        MaskP active = MaskP(true)) const override
-        {
-            return m_t1->Evaluate(dg, sw, active) -
-                   m_t2->Evaluate(dg, sw, active);
-        }
+    FloatP
+    Evaluate(const DifferentialGeometryP &dg, const SpectrumWavelengthsP &sw,
+             MaskP active = MaskP(true)) const override
+    {
+        return m_t1->Evaluate(dg, sw, active) - m_t2->Evaluate(dg, sw, active);
+    }
 
-        void GetDuv(const DifferentialGeometryP &dg, FloatP *du,
-                    FloatP *dv) const override
-        {
-            FloatP du1, dv1, du2, dv2;
-            m_t1->GetDuv(dg, &du1, &dv1);
-            m_t2->GetDuv(dg, &du2, &dv2);
-            *du = du1 - du2;
-            *dv = dv1 - dv2;
-        }
+    void
+    GetDuv(const DifferentialGeometryP &dg, FloatP *du,
+           FloatP *dv) const override
+    {
+        FloatP du1, dv1, du2, dv2;
+        m_t1->GetDuv(dg, &du1, &dv1);
+        m_t2->GetDuv(dg, &du2, &dv2);
+        *du = du1 - du2;
+        *dv = dv1 - dv2;
+    }
 
-        bool IsConstant() const override
-        {
-            return m_t1->IsConstant() && m_t2->IsConstant();
-        }
+    bool
+    IsConstant() const override
+    {
+        return m_t1->IsConstant() && m_t2->IsConstant();
+    }
 
-        static std::shared_ptr<FloatTexture> CreateFloatTexture(
-            const PluginContext &ctx);
-        static std::shared_ptr<ColorTexture> CreateColorTexture(
-            const PluginContext &ctx);
+    static std::shared_ptr<FloatTexture>
+    CreateFloatTexture(const PluginContext &ctx);
+    static std::shared_ptr<ColorTexture>
+    CreateColorTexture(const PluginContext &ctx);
 
-    private:
-        std::shared_ptr<Texture<FloatP>> m_t1;
-        std::shared_ptr<Texture<FloatP>> m_t2;
-    };
+  private:
+    std::shared_ptr<Texture<FloatP>> m_t1;
+    std::shared_ptr<Texture<FloatP>> m_t2;
+};
 
 } // namespace lux2
 

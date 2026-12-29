@@ -30,42 +30,53 @@
 namespace lux2
 {
 
-    struct PluginContext;
+struct PluginContext;
 
-    // Linear tent kernel, transcribed from legacy TriangleFilter::Evaluate.
-    class TriangleFilter : public Filter
+// Linear tent kernel, transcribed from legacy TriangleFilter::Evaluate.
+class TriangleFilter : public Filter
+{
+  public:
+    TriangleFilter(float xw, float yw) : m_xWidth(xw), m_yWidth(yw) {}
+
+    float
+    GetXWidth() const override
     {
-    public:
-        TriangleFilter(float xw, float yw)
-            : m_xWidth(xw), m_yWidth(yw) {}
+        return m_xWidth;
+    }
+    float
+    GetYWidth() const override
+    {
+        return m_yWidth;
+    }
 
-        float GetXWidth() const override { return m_xWidth; }
-        float GetYWidth() const override { return m_yWidth; }
+    // Separable 1D kernels.
+    float
+    EvaluateX(float dx) const override
+    {
+        return std::max(0.f, m_xWidth - std::abs(dx));
+    }
+    float
+    EvaluateY(float dy) const override
+    {
+        return std::max(0.f, m_yWidth - std::abs(dy));
+    }
 
-        // Separable 1D kernels.
-        float EvaluateX(float dx) const override
-        {
-            return std::max(0.f, m_xWidth - std::abs(dx));
-        }
-        float EvaluateY(float dy) const override
-        {
-            return std::max(0.f, m_yWidth - std::abs(dy));
-        }
+    FloatP
+    EvaluateXP(const FloatP &dx) const override
+    {
+        return enoki::max(FloatP(0.f), FloatP(m_xWidth) - enoki::abs(dx));
+    }
+    FloatP
+    EvaluateYP(const FloatP &dy) const override
+    {
+        return enoki::max(FloatP(0.f), FloatP(m_yWidth) - enoki::abs(dy));
+    }
 
-        FloatP EvaluateXP(const FloatP &dx) const override
-        {
-            return enoki::max(FloatP(0.f), FloatP(m_xWidth) - enoki::abs(dx));
-        }
-        FloatP EvaluateYP(const FloatP &dy) const override
-        {
-            return enoki::max(FloatP(0.f), FloatP(m_yWidth) - enoki::abs(dy));
-        }
+    static std::shared_ptr<Filter> CreateFilter(const PluginContext &ctx);
 
-        static std::shared_ptr<Filter> CreateFilter(const PluginContext &ctx);
-
-    private:
-        float m_xWidth, m_yWidth;
-    };
+  private:
+    float m_xWidth, m_yWidth;
+};
 
 } // namespace lux2
 

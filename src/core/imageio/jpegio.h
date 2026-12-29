@@ -31,17 +31,16 @@
 namespace lux2
 {
 
-    // JPEG is 8-bit with no alpha channel.
-    bool WriteJpegImage(int channeltype, int quality, bool subsampling,
-                        const std::string &name,
-                        const std::vector<RGBColor> &pixels,
-                        const std::vector<float> &alpha,
-                        int xPixelCount, int yPixelCount,
-                        int xResolution, int yResolution,
-                        int xPixelStart, int yPixelStart);
+// JPEG is 8-bit with no alpha channel.
+bool WriteJpegImage(int channeltype, int quality, bool subsampling,
+                    const std::string &name,
+                    const std::vector<RGBColor> &pixels,
+                    const std::vector<float> &alpha, int xPixelCount,
+                    int yPixelCount, int xResolution, int yResolution,
+                    int xPixelStart, int yPixelStart);
 
-    // Always returns 3-channel UNSIGNED_CHAR data.
-    bool ReadJpegImage(const std::string &name, ImageData *out);
+// Always returns 3-channel UNSIGNED_CHAR data.
+bool ReadJpegImage(const std::string &name, ImageData *out);
 
 } // namespace lux2
 

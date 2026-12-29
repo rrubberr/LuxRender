@@ -27,41 +27,41 @@
 
 namespace lux2
 {
-    class PluginContext;
+class PluginContext;
 
-    // Marble texture is sin(scaled-y + variation*FBm) for a 9 point Bezier
-    // color spline.
-    class MarbleTexture : public ColorTexture
+// Marble texture is sin(scaled-y + variation*FBm) for a 9 point Bezier
+// color spline.
+class MarbleTexture : public ColorTexture
+{
+  public:
+    MarbleTexture(int octaves, float omega, float scale, float variation,
+                  const TextureMapping3D &map)
+        : m_octaves(octaves), m_omega(omega), m_scale(scale),
+          m_variation(variation), m_map(map)
     {
-    public:
-        MarbleTexture(int octaves, float omega, float scale, float variation,
-                      const TextureMapping3D &map)
-            : m_octaves(octaves), m_omega(omega), m_scale(scale),
-              m_variation(variation), m_map(map)
-        {
-        }
+    }
 
-        SWCSpectrumP Evaluate(const DifferentialGeometryP &dg,
-                              const SpectrumWavelengthsP &sw,
-                              MaskP active = MaskP(true)) const override;
+    SWCSpectrumP Evaluate(const DifferentialGeometryP &dg,
+                          const SpectrumWavelengthsP &sw,
+                          MaskP active = MaskP(true)) const override;
 
-        void GetDuv(const DifferentialGeometryP &dg, FloatP *du,
-                    FloatP *dv) const override;
+    void GetDuv(const DifferentialGeometryP &dg, FloatP *du,
+                FloatP *dv) const override;
 
-        static std::shared_ptr<ColorTexture> CreateColorTexture(
-            const PluginContext &ctx);
+    static std::shared_ptr<ColorTexture>
+    CreateColorTexture(const PluginContext &ctx);
 
-    private:
-        // The scalar marble height (legacy EvalFloat): t in [0,1] from the
-        // sine of the turbulence displaced y coordinate.
-        FloatP MarbleHeight(const DifferentialGeometryP &dg, MaskP active) const;
+  private:
+    // The scalar marble height (legacy EvalFloat): t in [0,1] from the
+    // sine of the turbulence displaced y coordinate.
+    FloatP MarbleHeight(const DifferentialGeometryP &dg, MaskP active) const;
 
-        int m_octaves;
-        float m_omega;
-        float m_scale;
-        float m_variation;
-        TextureMapping3D m_map;
-    };
+    int m_octaves;
+    float m_omega;
+    float m_scale;
+    float m_variation;
+    TextureMapping3D m_map;
+};
 
 } // namespace lux2
 

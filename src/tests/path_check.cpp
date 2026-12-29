@@ -35,20 +35,28 @@
 
 using namespace lux2;
 
-namespace {
+namespace
+{
 
 int g_failures = 0;
 
-void Check(bool cond, const char *what) {
-    if (!cond) {
-        std::cerr << "  FAIL: " << what << std::endl;
-        ++g_failures;
-    } else {
-        std::cout << "  ok:   " << what << std::endl;
-    }
+void
+Check(bool cond, const char *what)
+{
+    if (!cond)
+        {
+            std::cerr << "  FAIL: " << what << std::endl;
+            ++g_failures;
+        }
+    else
+        {
+            std::cout << "  ok:   " << what << std::endl;
+        }
 }
 
-bool Close(double a, double b, double tol) {
+bool
+Close(double a, double b, double tol)
+{
     const double d = std::fabs(a - b);
     const double m = std::max(1e-9, std::max(std::fabs(a), std::fabs(b)));
     return d <= tol * m;
@@ -56,9 +64,11 @@ bool Close(double a, double b, double tol) {
 
 // Numeric check that always prints actual vs. expected (and their ratio) so a
 // failure can be diagnosed from the numbers rather than guessed at.
-void CheckNum(const char *what, double actual, double expected, bool pass) {
-    const double ratio = expected != 0.0 ? actual / expected
-                                         : (actual == 0.0 ? 1.0 : 0.0);
+void
+CheckNum(const char *what, double actual, double expected, bool pass)
+{
+    const double ratio
+        = expected != 0.0 ? actual / expected : (actual == 0.0 ? 1.0 : 0.0);
     std::cout << (pass ? "  ok:   " : "  FAIL: ") << what
               << "  [actual=" << actual << " expected=" << expected
               << " ratio=" << ratio << "]" << std::endl;
@@ -67,7 +77,9 @@ void CheckNum(const char *what, double actual, double expected, bool pass) {
 }
 
 // Read lane 0 of a broadcast packet.
-double First(const FloatP &p) {
+double
+First(const FloatP &p)
+{
     Float buf[PACKET_WIDTH];
     enoki::store_unaligned(buf, p);
     return double(buf[0]);
@@ -77,16 +89,27 @@ double First(const FloatP &p) {
 // luminance sum at its own wavelength. This is the former library NullFilm,
 // dropped from the tree once FlexImageFilm covered production needs; the
 // statistical checks below still want pixel-free luminance accounting.
-class LuminanceProbe : public Film {
-public:
+class LuminanceProbe : public Film
+{
+  public:
     LuminanceProbe(int xres, int yres) : m_xres(xres), m_yres(yres) {}
 
-    int XRes() const override { return m_xres; }
-    int YRes() const override { return m_yres; }
+    int
+    XRes() const override
+    {
+        return m_xres;
+    }
+    int
+    YRes() const override
+    {
+        return m_yres;
+    }
 
-    void Splat(const FloatP &, const FloatP &, const SWCSpectrumP &L,
-               const SpectrumWavelengthsP &sw, const FloatP &alpha,
-               const FloatP &weight, const FloatP &) override {
+    void
+    Splat(const FloatP &, const FloatP &, const SWCSpectrumP &L,
+          const SpectrumWavelengthsP &sw, const FloatP &alpha,
+          const FloatP &weight, const FloatP &) override
+    {
         const FloatP lum = SWCY(L, sw) * weight;
         const MaskP active = alpha > FloatP(0.f);
 
@@ -97,15 +120,19 @@ public:
         enoki::store_unaligned(actArr,
                                enoki::select(active, UInt32P(1u), UInt32P(0u)));
 
-        for (size_t i = 0; i < PACKET_WIDTH; ++i) {
-            if (actArr[i] != 0u && enoki::isfinite(lumArr[i])) {
-                m_sumLuminance += double(lumArr[i]);
-                m_count += 1.0;
+        for (size_t i = 0; i < PACKET_WIDTH; ++i)
+            {
+                if (actArr[i] != 0u && enoki::isfinite(lumArr[i]))
+                    {
+                        m_sumLuminance += double(lumArr[i]);
+                        m_count += 1.0;
+                    }
             }
-        }
     }
 
-    void Merge(Film *other) override {
+    void
+    Merge(Film *other) override
+    {
         LuminanceProbe *o = dynamic_cast<LuminanceProbe *>(other);
         if (!o)
             return;
@@ -114,16 +141,30 @@ public:
         m_sampleCount += o->m_sampleCount;
     }
 
-    bool WriteImage(ImageType) override { return true; }
+    bool
+    WriteImage(ImageType) override
+    {
+        return true;
+    }
 
-    void AddSampleCount(double n) override { m_sampleCount += n; }
-    double SampleCount() const override { return m_sampleCount; }
+    void
+    AddSampleCount(double n) override
+    {
+        m_sampleCount += n;
+    }
+    double
+    SampleCount() const override
+    {
+        return m_sampleCount;
+    }
 
-    double MeanLuminance() const {
+    double
+    MeanLuminance() const
+    {
         return m_count > 0.0 ? m_sumLuminance / m_count : 0.0;
     }
 
-private:
+  private:
     int m_xres, m_yres;
     double m_sumLuminance = 0.0;
     double m_count = 0.0;
@@ -133,21 +174,25 @@ private:
 // Mean luminance of a white (1,1,1) emitter of radiance `Le`, averaged over
 // the wavelength range — the same normalization LuminanceProbe applies per
 // lane.
-double WhiteLeMeanLum(double Le) {
+double
+WhiteLeMeanLum(double Le)
+{
     double sum = 0.0;
     int n = 0;
     // SWCY now weights by 683/pdf_IS. A uniform wavelength grid must multiply
     // each term by pdf_IS*(END-START) to recover the uniform-weighted integral
     // the LuminanceProbe measures (the renderer samples lambda from pdf_IS).
-    for (double wl = 380.0; wl < 720.0; wl += 1.0) {
-        SpectrumWavelengthsP sw;
-        sw.FromWavelength(FloatP(float(wl)));
-        const RGBColorP white(FloatP(1.f), FloatP(1.f), FloatP(1.f));
-        const SWCSpectrumP spd = RGBToSmitsSPD(white, sw, true);
-        const double pdfIS = double(WavelengthPdf(FloatP(float(wl)))[0]);
-        sum += First(SWCY(spd * FloatP(float(Le)), sw)) * pdfIS * (720.0 - 380.0);
-        ++n;
-    }
+    for (double wl = 380.0; wl < 720.0; wl += 1.0)
+        {
+            SpectrumWavelengthsP sw;
+            sw.FromWavelength(FloatP(float(wl)));
+            const RGBColorP white(FloatP(1.f), FloatP(1.f), FloatP(1.f));
+            const SWCSpectrumP spd = RGBToSmitsSPD(white, sw, true);
+            const double pdfIS = double(WavelengthPdf(FloatP(float(wl)))[0]);
+            sum += First(SWCY(spd * FloatP(float(Le)), sw)) * pdfIS
+                   * (720.0 - 380.0);
+            ++n;
+        }
     return sum / double(n);
 }
 
@@ -155,10 +200,10 @@ double WhiteLeMeanLum(double Le) {
 // `radius` at the origin. If `emissive`, the sphere is a white area light of
 // radiance `le`. `target` must differ from `camPos` or look_at degenerates
 // (normalize(0)).
-std::unique_ptr<Scene> MakeScene(const Point3f &camPos, const Point3f &target,
-                                 float radius,
-                                 const std::string &mat, bool emissive,
-                                 double le, int spp) {
+std::unique_ptr<Scene>
+MakeScene(const Point3f &camPos, const Point3f &target, float radius,
+          const std::string &mat, bool emissive, double le, int spp)
+{
     SceneDescription d;
     const int xr = 16, yr = 16;
     d.filmParams.AddInt("xresolution", &xr, 1);
@@ -166,42 +211,45 @@ std::unique_ptr<Scene> MakeScene(const Point3f &camPos, const Point3f &target,
     d.samplerParams.AddInt("pixelsamples", &spp, 1);
 
     d.cameraName = "perspective";
-    d.cameraTransform =
-        Transform::look_at(camPos, target, Vector3f(0.f, 1.f, 0.f));
+    d.cameraTransform
+        = Transform::look_at(camPos, target, Vector3f(0.f, 1.f, 0.f));
 
-    if (!mat.empty()) {
-        ParamSet matte;
-        const std::string mt = "matte";
-        matte.AddString("type", &mt, 1);
-        const RGBColor kd(float(mat == "matte1" ? 1.f : 0.5f),
-                          float(mat == "matte1" ? 1.f : 0.5f),
-                          float(mat == "matte1" ? 1.f : 0.5f));
-        matte.AddRGBColor("Kd", &kd, 1);
-        d.namedMaterials["m"] = matte;
-    }
+    if (!mat.empty())
+        {
+            ParamSet matte;
+            const std::string mt = "matte";
+            matte.AddString("type", &mt, 1);
+            const RGBColor kd(float(mat == "matte1" ? 1.f : 0.5f),
+                              float(mat == "matte1" ? 1.f : 0.5f),
+                              float(mat == "matte1" ? 1.f : 0.5f));
+            matte.AddRGBColor("Kd", &kd, 1);
+            d.namedMaterials["m"] = matte;
+        }
 
     ShapeDesc sd;
     sd.name = "sphere";
     sd.toWorld = Transform();
     float r = radius;
     sd.params.AddFloat("radius", &r, 1);
-    if (!mat.empty()) {
-        sd.material.isNamed = true;
-        sd.material.namedRef = "m";
-    }
-    if (emissive) {
-        sd.isAreaLight = true;
-        sd.areaLightName = "area";
-        const RGBColor leRGB = RGBColor(Float(le), Float(le), Float(le));
-        // The area-light plugin reads the radiance parameter as "L"; a
-        // misspelled key falls back silently to RGBColor(1.f).
-        sd.areaLightParams.AddRGBColor("L", &leRGB, 1);
-        // Opt out of power/efficacy normalization: these tests assert the
-        // authored radiance directly (mean == Le), so gain must stay 1.
-        const float zero = 0.f;
-        sd.areaLightParams.AddFloat("power", &zero, 1);
-        sd.areaLightParams.AddFloat("efficacy", &zero, 1);
-    }
+    if (!mat.empty())
+        {
+            sd.material.isNamed = true;
+            sd.material.namedRef = "m";
+        }
+    if (emissive)
+        {
+            sd.isAreaLight = true;
+            sd.areaLightName = "area";
+            const RGBColor leRGB = RGBColor(Float(le), Float(le), Float(le));
+            // The area-light plugin reads the radiance parameter as "L"; a
+            // misspelled key falls back silently to RGBColor(1.f).
+            sd.areaLightParams.AddRGBColor("L", &leRGB, 1);
+            // Opt out of power/efficacy normalization: these tests assert the
+            // authored radiance directly (mean == Le), so gain must stay 1.
+            const float zero = 0.f;
+            sd.areaLightParams.AddFloat("power", &zero, 1);
+            sd.areaLightParams.AddFloat("efficacy", &zero, 1);
+        }
     d.shapes.push_back(sd);
 
     auto scene = std::make_unique<Scene>();
@@ -212,10 +260,15 @@ std::unique_ptr<Scene> MakeScene(const Point3f &camPos, const Point3f &target,
 // Render one frame tile into a fresh luminance probe. Drives the pixel-block
 // interface single-threaded: a scanline block source (null PixelSampler) hands
 // out every pixel of the tile once.
-double RunPass(SurfaceIntegrator &integ, Scene &scene) {
+double
+RunPass(SurfaceIntegrator &integ, Scene &scene)
+{
     integ.Start(scene);
     Tile t;
-    t.x0 = 0; t.y0 = 0; t.x1 = 16; t.y1 = 16;
+    t.x0 = 0;
+    t.y0 = 0;
+    t.x1 = 16;
+    t.y1 = 16;
     LuminanceProbe probe(16, 16);
     auto sampler = scene.GetSampler().Clone();
     PixelBlockShared sh;
@@ -233,8 +286,9 @@ double RunPass(SurfaceIntegrator &integ, Scene &scene) {
 // pass with group g active sees only emitter g. With singleGroup, both
 // emitters share group 0 so one render is the combined reference (the
 // sequential design has no all-groups pass).
-std::unique_ptr<Scene> MakeTwoGroupScene(double leA, double leB, int spp,
-                                         bool singleGroup = false) {
+std::unique_ptr<Scene>
+MakeTwoGroupScene(double leA, double leB, int spp, bool singleGroup = false)
+{
     SceneDescription d;
     const int xr = 16, yr = 16;
     d.filmParams.AddInt("xresolution", &xr, 1);
@@ -242,36 +296,37 @@ std::unique_ptr<Scene> MakeTwoGroupScene(double leA, double leB, int spp,
     d.samplerParams.AddInt("pixelsamples", &spp, 1);
 
     d.cameraName = "perspective";
-    d.cameraTransform =
-        Transform::look_at(Point3f(0.f, 0.f, 8.f), Point3f(0.f, 0.f, 0.f),
-                           Vector3f(0.f, 1.f, 0.f));
+    d.cameraTransform
+        = Transform::look_at(Point3f(0.f, 0.f, 8.f), Point3f(0.f, 0.f, 0.f),
+                             Vector3f(0.f, 1.f, 0.f));
 
     // Groups are normally resolved at parse time (Context2::ResolveLightGroup).
     // This test builds the description directly, so assign indices and the
     // ordered name list by hand: group 0 = "A", group 1 = "B".
-    auto emitter = [&](float x, double radiance, std::uint32_t groupIndex) {
-        ShapeDesc sd;
-        sd.name = "sphere";
-        sd.toWorld = Transform::translate(Vector3f(x, 0.f, 0.f));
-        float r = 1.f;
-        sd.params.AddFloat("radius", &r, 1);
-        sd.isAreaLight = true;
-        sd.areaLightName = "area";
-        const RGBColor leRGB =
-            RGBColor(Float(radiance), Float(radiance), Float(radiance));
-        // Radiance parameter key is "L" (see MakeScene); "Le" is ignored.
-        sd.areaLightParams.AddRGBColor("L", &leRGB, 1);
-        // Opt out of normalization: group-filtering asserts authored Le.
-        const float zero = 0.f;
-        sd.areaLightParams.AddFloat("power", &zero, 1);
-        sd.areaLightParams.AddFloat("efficacy", &zero, 1);
-        sd.lightGroupIndex = groupIndex;
-        d.shapes.push_back(sd);
-    };
+    auto emitter = [&](float x, double radiance, std::uint32_t groupIndex)
+        {
+            ShapeDesc sd;
+            sd.name = "sphere";
+            sd.toWorld = Transform::translate(Vector3f(x, 0.f, 0.f));
+            float r = 1.f;
+            sd.params.AddFloat("radius", &r, 1);
+            sd.isAreaLight = true;
+            sd.areaLightName = "area";
+            const RGBColor leRGB
+                = RGBColor(Float(radiance), Float(radiance), Float(radiance));
+            // Radiance parameter key is "L" (see MakeScene); "Le" is ignored.
+            sd.areaLightParams.AddRGBColor("L", &leRGB, 1);
+            // Opt out of normalization: group-filtering asserts authored Le.
+            const float zero = 0.f;
+            sd.areaLightParams.AddFloat("power", &zero, 1);
+            sd.areaLightParams.AddFloat("efficacy", &zero, 1);
+            sd.lightGroupIndex = groupIndex;
+            d.shapes.push_back(sd);
+        };
     emitter(-3.f, leA, 0u);
     emitter(3.f, leB, singleGroup ? 0u : 1u);
-    d.lightGroups = singleGroup ? std::vector<std::string>{"A"}
-                                : std::vector<std::string>{"A", "B"};
+    d.lightGroups = singleGroup ? std::vector<std::string>{ "A" }
+                                : std::vector<std::string>{ "A", "B" };
 
     auto scene = std::make_unique<Scene>();
     scene->Commit(d);
@@ -282,7 +337,9 @@ std::unique_ptr<Scene> MakeTwoGroupScene(double leA, double leB, int spp,
 // InfiniteLight of radiance `le`. No area light, so with NEE off the only
 // contribution is escape-to-environment after a surface bounce. Used to check
 // that the env escape path is wired and gated by includeenvironment.
-std::unique_ptr<Scene> MakeEnvScene(double le, float kd, int spp) {
+std::unique_ptr<Scene>
+MakeEnvScene(double le, float kd, int spp)
+{
     SceneDescription d;
     const int xr = 16, yr = 16;
     d.filmParams.AddInt("xresolution", &xr, 1);
@@ -290,9 +347,9 @@ std::unique_ptr<Scene> MakeEnvScene(double le, float kd, int spp) {
     d.samplerParams.AddInt("pixelsamples", &spp, 1);
 
     d.cameraName = "perspective";
-    d.cameraTransform =
-        Transform::look_at(Point3f(0.f, 0.f, 4.f), Point3f(0.f, 0.f, 0.f),
-                           Vector3f(0.f, 1.f, 0.f));
+    d.cameraTransform
+        = Transform::look_at(Point3f(0.f, 0.f, 4.f), Point3f(0.f, 0.f, 0.f),
+                             Vector3f(0.f, 1.f, 0.f));
 
     ParamSet matte;
     const std::string mt = "matte";
@@ -323,8 +380,9 @@ std::unique_ptr<Scene> MakeEnvScene(double le, float kd, int spp) {
     return scene;
 }
 
-std::shared_ptr<SurfaceIntegrator> MakeIntegrator(int maxdepth, bool nee,
-                                                  bool includeEnv) {
+std::shared_ptr<SurfaceIntegrator>
+MakeIntegrator(int maxdepth, bool nee, bool includeEnv)
+{
     auto &siReg = DynamicLoader::registeredSurfaceIntegrators();
     auto it = siReg.find("path");
     if (it == siReg.end())
@@ -340,7 +398,9 @@ std::shared_ptr<SurfaceIntegrator> MakeIntegrator(int maxdepth, bool nee,
 
 } // namespace
 
-int main() {
+int
+main()
+{
     std::cout << "lux2 path_check (Stage 2)" << std::endl;
 
     // ---- 1. registration + construction ------------------------------
@@ -349,18 +409,19 @@ int main() {
         Check(siReg.count("path") == 1, "PathIntegrator registered as 'path'");
         auto integ = MakeIntegrator(6, true, true);
         Check(integ != nullptr, "PathIntegrator constructed via registry");
-        if (integ) {
-            Check(integ->PassCount() == 1, "PassCount() == 1");
-            auto *path = dynamic_cast<PathIntegrator *>(integ.get());
-            Check(path && path->MaxDepth() == 6, "maxdepth param parsed (6)");
-        }
+        if (integ)
+            {
+                Check(integ->PassCount() == 1, "PassCount() == 1");
+                auto *path = dynamic_cast<PathIntegrator *>(integ.get());
+                Check(path && path->MaxDepth() == 6,
+                      "maxdepth param parsed (6)");
+            }
     }
 
     // ---- 2. black scene: no lights -> L == 0 --------------------------
     {
         auto scene = MakeScene(Point3f(0.f, 0.f, 4.f), Point3f(0.f, 0.f, 0.f),
-                               1.f, "matte",
-                               false, 0.0, 64);
+                               1.f, "matte", false, 0.0, 64);
         auto integ = MakeIntegrator(6, true, true);
         const double mean = RunPass(*integ, *scene);
         Check(std::isfinite(mean), "black scene: finite");
@@ -374,8 +435,7 @@ int main() {
         // emitter, so the probe mean is the authored Le with no background
         // (L=0) lanes diluting it.
         auto scene = MakeScene(Point3f(0.f, 0.f, 4.f), Point3f(0.f, 0.f, 0.f),
-                               3.f, "",
-                               true, Le, 64);
+                               3.f, "", true, Le, 64);
         auto integ = MakeIntegrator(0, true, true);
         const double mean = RunPass(*integ, *scene);
         const double expected = WhiteLeMeanLum(Le);
@@ -391,8 +451,7 @@ int main() {
     // Le == 1 level and this check fails, catching the silent fallback.
     {
         auto scene = MakeScene(Point3f(0.f, 0.f, 4.f), Point3f(0.f, 0.f, 0.f),
-                               3.f, "",
-                               true, 2.0, 64);
+                               3.f, "", true, 2.0, 64);
         auto integ = MakeIntegrator(0, true, true);
         const double mean2 = RunPass(*integ, *scene);
         const double expected2 = WhiteLeMeanLum(2.0);
@@ -477,7 +536,7 @@ int main() {
                  Close(meanA + meanB, meanAll, 0.1));
     }
 
-    std::cout << (g_failures == 0 ? "ALL PASS" : "FAILURES")
-              << " (" << g_failures << ")" << std::endl;
+    std::cout << (g_failures == 0 ? "ALL PASS" : "FAILURES") << " ("
+              << g_failures << ")" << std::endl;
     return g_failures == 0 ? 0 : 1;
 }

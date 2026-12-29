@@ -32,86 +32,91 @@
 
 namespace lux2
 {
-    class ParamSet;
+class ParamSet;
 
-    // Where an effect sits in the display pipeline.
-    enum class FilmEffectStage
+// Where an effect sits in the display pipeline.
+enum class FilmEffectStage
+{
+    kPreFilterXYZ,  // linear XYZ pixel means, before filter convolution
+    kPreToneMapXYZ, // linear XYZ, after filter convolution
+    kPostRGB        // display RGB, after tonemap/camera response
+};
+
+// Frame geometry for display build.
+struct FilmEffectContext
+{
+    int xRes, yRes;     // full frame in pixels
+    int xStart, yStart; // crop origin in full frame pixels
+    int xCount, yCount; // buffer dimensions
+};
+
+// A post processing effect applied on top of the rendered image.
+class FilmEffect
+{
+  public:
+    virtual ~FilmEffect() = default;
+
+    virtual FilmEffectStage Stage() const = 0;
+
+    // Transforms where at most one matches Stage().
+    virtual void
+    ApplyXYZ(std::vector<XYZColor> &, const FilmEffectContext &)
     {
-        kPreFilterXYZ,  // linear XYZ pixel means, before filter convolution
-        kPreToneMapXYZ, // linear XYZ, after filter convolution
-        kPostRGB        // display RGB, after tonemap/camera response
-    };
-
-    // Frame geometry for display build.
-    struct FilmEffectContext
+    }
+    virtual void
+    ApplyRGB(std::vector<RGBColor> &, const FilmEffectContext &)
     {
-        int xRes, yRes;     // full frame in pixels
-        int xStart, yStart; // crop origin in full frame pixels
-        int xCount, yCount; // buffer dimensions
-    };
+    }
 
-    // A post processing effect applied on top of the rendered image.
-    class FilmEffect
+    // Runtime parameter updates.
+    virtual void
+    SetParameterValue(luxComponentParameters, double)
     {
-    public:
-        virtual ~FilmEffect() = default;
+    }
 
-        virtual FilmEffectStage Stage() const = 0;
-
-        // Transforms where at most one matches Stage().
-        virtual void ApplyXYZ(std::vector<XYZColor> &,
-                              const FilmEffectContext &)
-        {
-        }
-        virtual void ApplyRGB(std::vector<RGBColor> &,
-                              const FilmEffectContext &)
-        {
-        }
-
-        // Runtime parameter updates.
-        virtual void SetParameterValue(luxComponentParameters, double) {}
-
-        // Runtime parameter queries.
-        virtual bool TryGetParameterValue(luxComponentParameters,
-                                          double &) const
-        {
-            return false;
-        }
-
-        // String parameters (pupil/lashes map filenames).
-        virtual void SetStringParameterValue(luxComponentParameters,
-                                             const std::string &)
-        {
-        }
-        virtual std::string GetStringParameterValue(
-            luxComponentParameters) const
-        {
-            return std::string();
-        }
-
-        // Force a layer refresh before the last write.
-        virtual void ForceUpdate() {}
-    };
-
-    // Registry.
-    typedef std::unique_ptr<FilmEffect> (*CreateFilmEffect)(const ParamSet &);
-    std::map<std::string, CreateFilmEffect> &RegisteredFilmEffects();
-    std::unique_ptr<FilmEffect> MakeFilmEffect(const std::string &name,
-                                               const ParamSet &ps);
-
-    template <class T>
-    struct RegisterFilmEffectLoader
+    // Runtime parameter queries.
+    virtual bool
+    TryGetParameterValue(luxComponentParameters, double &) const
     {
-        RegisterFilmEffectLoader(const std::string &name, CreateFilmEffect fn)
-        {
-            RegisteredFilmEffects()[name] = fn;
-        }
-    };
+        return false;
+    }
+
+    // String parameters (pupil/lashes map filenames).
+    virtual void
+    SetStringParameterValue(luxComponentParameters, const std::string &)
+    {
+    }
+    virtual std::string
+    GetStringParameterValue(luxComponentParameters) const
+    {
+        return std::string();
+    }
+
+    // Force a layer refresh before the last write.
+    virtual void
+    ForceUpdate()
+    {
+    }
+};
+
+// Registry.
+typedef std::unique_ptr<FilmEffect> (*CreateFilmEffect)(const ParamSet &);
+std::map<std::string, CreateFilmEffect> &RegisteredFilmEffects();
+std::unique_ptr<FilmEffect> MakeFilmEffect(const std::string &name,
+                                           const ParamSet &ps);
+
+template <class T> struct RegisterFilmEffectLoader
+{
+    RegisterFilmEffectLoader(const std::string &name, CreateFilmEffect fn)
+    {
+        RegisteredFilmEffects()[name] = fn;
+    }
+};
 
 } // namespace lux2
 
-#define LUX2_REGISTER_FILM_EFFECT(T, name)                             \
-    static ::lux2::RegisterFilmEffectLoader<T> __attribute__((used))   \
-        r_lux2_filmeffect_##T(name, &T::CreateFilmEffect)
+#define LUX2_REGISTER_FILM_EFFECT(T, name)                                     \
+    static ::lux2::RegisterFilmEffectLoader<T> __attribute__((used))           \
+    r_lux2_filmeffect_##T(name, &T::CreateFilmEffect)
 
 #endif // LUX2_FILM_EFFECT_H

@@ -26,24 +26,24 @@
 
 namespace lux2
 {
-    // Reinhard tonemap.
-    class ReinhardOp : public ToneMap
+// Reinhard tonemap.
+class ReinhardOp : public ToneMap
+{
+  public:
+    ReinhardOp(float preScale, float postScale, float burn)
+        : m_preScale(preScale), m_postScale(postScale), m_burn(burn)
     {
-    public:
-        ReinhardOp(float preScale, float postScale, float burn)
-            : m_preScale(preScale), m_postScale(postScale), m_burn(burn)
-        {
-        }
-        virtual ~ReinhardOp() {}
+    }
+    virtual ~ReinhardOp() {}
 
-        virtual void Map(std::vector<XYZColor> &xyz,
-                         int xRes, int yRes, float maxDisplayY) const;
+    virtual void Map(std::vector<XYZColor> &xyz, int xRes, int yRes,
+                     float maxDisplayY) const;
 
-        static std::unique_ptr<ToneMap> CreateToneMap(const ParamSet &ps);
+    static std::unique_ptr<ToneMap> CreateToneMap(const ParamSet &ps);
 
-    private:
-        const float m_preScale, m_postScale, m_burn;
-    };
+  private:
+    const float m_preScale, m_postScale, m_burn;
+};
 } // namespace lux2
 
 #endif // LUX2_TONEMAPS_REINHARD_H

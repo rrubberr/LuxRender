@@ -32,36 +32,35 @@
 namespace lux2
 {
 
-    class ParamSet;
+class ParamSet;
 
-    // In place XYZ tonemap.
-    class ToneMap
+// In place XYZ tonemap.
+class ToneMap
+{
+  public:
+    virtual ~ToneMap() = default;
+    virtual void Map(std::vector<XYZColor> &xyz, int xRes, int yRes,
+                     float maxDisplayY) const = 0;
+};
+
+// Registry.
+typedef std::unique_ptr<ToneMap> (*CreateToneMap)(const ParamSet &);
+std::map<std::string, CreateToneMap> &RegisteredToneMaps();
+std::unique_ptr<ToneMap> MakeToneMap(const std::string &name,
+                                     const ParamSet &ps);
+
+template <class T> struct RegisterToneMapLoader
+{
+    RegisterToneMapLoader(const std::string &name, CreateToneMap fn)
     {
-    public:
-        virtual ~ToneMap() = default;
-        virtual void Map(std::vector<XYZColor> &xyz,
-                         int xRes, int yRes, float maxDisplayY) const = 0;
-    };
-
-    // Registry.
-    typedef std::unique_ptr<ToneMap> (*CreateToneMap)(const ParamSet &);
-    std::map<std::string, CreateToneMap> &RegisteredToneMaps();
-    std::unique_ptr<ToneMap> MakeToneMap(const std::string &name,
-                                         const ParamSet &ps);
-
-    template <class T>
-    struct RegisterToneMapLoader
-    {
-        RegisterToneMapLoader(const std::string &name, CreateToneMap fn)
-        {
-            RegisteredToneMaps()[name] = fn;
-        }
-    };
+        RegisteredToneMaps()[name] = fn;
+    }
+};
 
 } // namespace lux2
 
-#define LUX2_REGISTER_TONEMAP(T, name)                                                \
-    static ::lux2::RegisterToneMapLoader<T> __attribute__((used)) r_lux2_tonemap_##T( \
-        name, &T::CreateToneMap)
+#define LUX2_REGISTER_TONEMAP(T, name)                                         \
+    static ::lux2::RegisterToneMapLoader<T> __attribute__((used))              \
+    r_lux2_tonemap_##T(name, &T::CreateToneMap)
 
 #endif // LUX2_TONEMAP_H

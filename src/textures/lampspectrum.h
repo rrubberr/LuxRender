@@ -29,14 +29,15 @@
 namespace lux2
 {
 
-    class PluginContext;
+class PluginContext;
 
-    // A named measured lamp SPD.
-    class LampSpectrumTexture
-    {
-    public:
-        static std::shared_ptr<ColorTexture> CreateColorTexture(const PluginContext &ctx);
-    };
+// A named measured lamp SPD.
+class LampSpectrumTexture
+{
+  public:
+    static std::shared_ptr<ColorTexture>
+    CreateColorTexture(const PluginContext &ctx);
+};
 
 } // namespace lux2
 

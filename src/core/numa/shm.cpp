@@ -29,44 +29,46 @@
 namespace lux2
 {
 
-    int ShmCreate(std::size_t bytes)
-    {
-        const int fd =
-            ::memfd_create("lux2shm", MFD_CLOEXEC | MFD_ALLOW_SEALING);
-        if (fd < 0)
-            return -1;
-        if (::ftruncate(fd, bytes) != 0)
+int
+ShmCreate(std::size_t bytes)
+{
+    const int fd = ::memfd_create("lux2shm", MFD_CLOEXEC | MFD_ALLOW_SEALING);
+    if (fd < 0)
+        return -1;
+    if (::ftruncate(fd, bytes) != 0)
         {
             const int e = errno;
             ::close(fd);
             errno = e;
             return -1;
         }
-        return fd;
-    }
+    return fd;
+}
 
-    void *ShmMap(int fd, std::size_t bytes)
-    {
-        void *p = ::mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_SHARED,
-                         fd, 0);
-        if (p == MAP_FAILED)
-            return nullptr;
-        return p;
-    }
+void *
+ShmMap(int fd, std::size_t bytes)
+{
+    void *p = ::mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    if (p == MAP_FAILED)
+        return nullptr;
+    return p;
+}
 
-    void *ShmMapAt(int fd, std::size_t bytes, std::size_t offset)
-    {
-        void *p = ::mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_SHARED,
-                         fd, static_cast<off_t>(offset));
-        if (p == MAP_FAILED)
-            return nullptr;
-        return p;
-    }
+void *
+ShmMapAt(int fd, std::size_t bytes, std::size_t offset)
+{
+    void *p = ::mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd,
+                     static_cast<off_t>(offset));
+    if (p == MAP_FAILED)
+        return nullptr;
+    return p;
+}
 
-    void ShmUnmap(void *ptr, std::size_t bytes)
-    {
-        if (ptr)
-            ::munmap(ptr, bytes);
-    }
+void
+ShmUnmap(void *ptr, std::size_t bytes)
+{
+    if (ptr)
+        ::munmap(ptr, bytes);
+}
 
 } // namespace lux2

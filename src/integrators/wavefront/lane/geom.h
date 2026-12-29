@@ -32,41 +32,42 @@
 namespace lux2
 {
 
-    // Push a shadow or continuation origin toward the side
-    // direction d leaves through.
-    inline Point3fP OffsetRay(const Point3fP &p, const Normal3fP &ng,
-                              const Vector3fP &d, FloatP k)
-    {
-        const Normal3fP s = select(dot(d, ng) > FloatP(0.f), ng, -ng);
-        return p + Vector3fP(s.x(), s.y(), s.z()) * k;
-    }
+// Push a shadow or continuation origin toward the side
+// direction d leaves through.
+inline Point3fP
+OffsetRay(const Point3fP &p, const Normal3fP &ng, const Vector3fP &d, FloatP k)
+{
+    const Normal3fP s = select(dot(d, ng) > FloatP(0.f), ng, -ng);
+    return p + Vector3fP(s.x(), s.y(), s.z()) * k;
+}
 
-    // Medium on the side direction leaves a boundary hit.
-    inline UInt32P SwapMedium(const HitP &hit, const Vector3fP &dir)
-    {
-        const MaskP leavesFront = dot(dir, hit.ngeo) > FloatP(0.f);
-        return select(leavesFront, hit.mediumFrontID, hit.mediumBackID);
-    }
+// Medium on the side direction leaves a boundary hit.
+inline UInt32P
+SwapMedium(const HitP &hit, const Vector3fP &dir)
+{
+    const MaskP leavesFront = dot(dir, hit.ngeo) > FloatP(0.f);
+    return select(leavesFront, hit.mediumFrontID, hit.mediumBackID);
+}
 
-    // Shading frame from a closest hit result.
-    inline DifferentialGeometryP MakeDG(const HitP &hit, const Vector3fP &rayD,
-                                        const MaskP &m)
-    {
-        DifferentialGeometryP dg;
-        dg.p = hit.p;
-        dg.n = select(m, hit.sh_n, Normal3fP(0.f));
-        dg.ng = select(m, hit.ngeo, Normal3fP(0.f));
-        dg.entering = dot(rayD, hit.ngeo) < FloatP(0.f);
-        dg.uv_u = hit.uv.x();
-        dg.uv_v = hit.uv.y();
-        dg.dp_du = hit.dp_du;
-        dg.dp_dv = hit.dp_dv;
-        dg.dp_ds = hit.dp_ds;
-        dg.dp_dt = hit.dp_dt;
-        // GeomXformTable slot.
-        dg.xformSlot = select(m, hit.geomID + UInt32P(1u), UInt32P(0u));
-        return dg;
-    }
+// Shading frame from a closest hit result.
+inline DifferentialGeometryP
+MakeDG(const HitP &hit, const Vector3fP &rayD, const MaskP &m)
+{
+    DifferentialGeometryP dg;
+    dg.p = hit.p;
+    dg.n = select(m, hit.sh_n, Normal3fP(0.f));
+    dg.ng = select(m, hit.ngeo, Normal3fP(0.f));
+    dg.entering = dot(rayD, hit.ngeo) < FloatP(0.f);
+    dg.uv_u = hit.uv.x();
+    dg.uv_v = hit.uv.y();
+    dg.dp_du = hit.dp_du;
+    dg.dp_dv = hit.dp_dv;
+    dg.dp_ds = hit.dp_ds;
+    dg.dp_dt = hit.dp_dt;
+    // GeomXformTable slot.
+    dg.xformSlot = select(m, hit.geomID + UInt32P(1u), UInt32P(0u));
+    return dg;
+}
 
 } // namespace lux2
 

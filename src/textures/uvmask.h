@@ -29,35 +29,34 @@
 
 namespace lux2
 {
-    class PluginContext;
+class PluginContext;
 
-    // Selects between an inner and outer float texture.
-    class UVMaskFloatTexture : public FloatTexture
+// Selects between an inner and outer float texture.
+class UVMaskFloatTexture : public FloatTexture
+{
+  public:
+    UVMaskFloatTexture(const TextureMapping2D &map,
+                       std::shared_ptr<Texture<FloatP>> innerTex,
+                       std::shared_ptr<Texture<FloatP>> outerTex)
+        : m_map(map), m_inner(std::move(innerTex)), m_outer(std::move(outerTex))
     {
-    public:
-        UVMaskFloatTexture(const TextureMapping2D &map,
-                           std::shared_ptr<Texture<FloatP>> innerTex,
-                           std::shared_ptr<Texture<FloatP>> outerTex)
-            : m_map(map), m_inner(std::move(innerTex)),
-              m_outer(std::move(outerTex))
-        {
-        }
+    }
 
-        FloatP Evaluate(const DifferentialGeometryP &dg,
-                        const SpectrumWavelengthsP &sw,
-                        MaskP active = MaskP(true)) const override;
+    FloatP Evaluate(const DifferentialGeometryP &dg,
+                    const SpectrumWavelengthsP &sw,
+                    MaskP active = MaskP(true)) const override;
 
-        void GetDuv(const DifferentialGeometryP &dg, FloatP *du,
-                    FloatP *dv) const override;
+    void GetDuv(const DifferentialGeometryP &dg, FloatP *du,
+                FloatP *dv) const override;
 
-        static std::shared_ptr<FloatTexture> CreateFloatTexture(
-            const PluginContext &ctx);
+    static std::shared_ptr<FloatTexture>
+    CreateFloatTexture(const PluginContext &ctx);
 
-    private:
-        TextureMapping2D m_map;
-        std::shared_ptr<Texture<FloatP>> m_inner;
-        std::shared_ptr<Texture<FloatP>> m_outer;
-    };
+  private:
+    TextureMapping2D m_map;
+    std::shared_ptr<Texture<FloatP>> m_inner;
+    std::shared_ptr<Texture<FloatP>> m_outer;
+};
 
 } // namespace lux2
 

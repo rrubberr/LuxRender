@@ -34,29 +34,29 @@
 namespace lux2
 {
 
-    class PluginContext;
+class PluginContext;
 
-    // Inline triangle mesh.
-    class TriangleMeshShape : public Shape
-    {
-    public:
-        TriangleMeshShape(const Transform &toWorld, std::vector<Point3f> P,
-                          std::vector<Normal3f> N, std::vector<UV> uv,
-                          std::vector<std::array<int, 3>> tris);
+// Inline triangle mesh.
+class TriangleMeshShape : public Shape
+{
+  public:
+    TriangleMeshShape(const Transform &toWorld, std::vector<Point3f> P,
+                      std::vector<Normal3f> N, std::vector<UV> uv,
+                      std::vector<std::array<int, 3>> tris);
 
-        void Tessellate(const Transform &worldToCamera,
-                        std::vector<TriangleDesc> &out) const override;
-        BBox WorldBound() const override;
+    void Tessellate(const Transform &worldToCamera,
+                    std::vector<TriangleDesc> &out) const override;
+    BBox WorldBound() const override;
 
-        static std::shared_ptr<Shape> CreateShape(const PluginContext &ctx);
+    static std::shared_ptr<Shape> CreateShape(const PluginContext &ctx);
 
-    private:
-        Transform m_toWorld;
-        std::vector<Point3f> m_P;
-        std::vector<Normal3f> m_N; // empty -> flat face normals
-        std::vector<UV> m_uv;      // empty -> (0,0)
-        std::vector<std::array<int, 3>> m_tris;
-    };
+  private:
+    Transform m_toWorld;
+    std::vector<Point3f> m_P;
+    std::vector<Normal3f> m_N; // empty -> flat face normals
+    std::vector<UV> m_uv;      // empty -> (0,0)
+    std::vector<std::array<int, 3>> m_tris;
+};
 
 } // namespace lux2
 

@@ -26,62 +26,66 @@
 namespace lux2
 {
 
-    // EVOp Method Definitions.
-    void EVOp::Map(std::vector<XYZColor> &xyz,
-                   int xRes, int yRes, float maxDisplayY) const
-    {
-        (void)maxDisplayY;
+// EVOp Method Definitions.
+void
+EVOp::Map(std::vector<XYZColor> &xyz, int xRes, int yRes,
+          float maxDisplayY) const
+{
+    (void)maxDisplayY;
 
-        const int numPixels = xRes * yRes;
+    const int numPixels = xRes * yRes;
 
-        float Y = 0.f;
-        int nPixels = 0;
-        for (int i = 0; i < numPixels; ++i)
+    float Y = 0.f;
+    int nPixels = 0;
+    for (int i = 0; i < numPixels; ++i)
         {
             if (xyz[i].Y() <= 0.f)
                 continue;
             Y += xyz[i].Y();
             ++nPixels;
         }
-        Y = Y / float(std::max(1, nPixels));
+    Y = Y / float(std::max(1, nPixels));
 
-        if (Y <= 0.f)
-            return;
+    if (Y <= 0.f)
+        return;
 
-        const float factor = (1.25f / Y) * std::pow(118.f / 255.f, m_gamma);
+    const float factor = (1.25f / Y) * std::pow(118.f / 255.f, m_gamma);
 
-        for (int i = 0; i < numPixels; ++i)
-            xyz[i] *= factor;
-    }
+    for (int i = 0; i < numPixels; ++i)
+        xyz[i] *= factor;
+}
 
-    std::unique_ptr<ToneMap> EVOp::CreateToneMap(const ParamSet &ps)
-    {
-        const float gamma = ps.FindOneFloat("gamma", 2.2f);
-        return std::unique_ptr<ToneMap>(new EVOp(gamma));
-    }
+std::unique_ptr<ToneMap>
+EVOp::CreateToneMap(const ParamSet &ps)
+{
+    const float gamma = ps.FindOneFloat("gamma", 2.2f);
+    return std::unique_ptr<ToneMap>(new EVOp(gamma));
+}
 
-    // LinearOp Method Definitions.
-    void LinearOp::Map(std::vector<XYZColor> &xyz,
-                       int xRes, int yRes, float maxDisplayY) const
-    {
-        (void)maxDisplayY;
+// LinearOp Method Definitions.
+void
+LinearOp::Map(std::vector<XYZColor> &xyz, int xRes, int yRes,
+              float maxDisplayY) const
+{
+    (void)maxDisplayY;
 
-        const int numPixels = xRes * yRes;
-        for (int i = 0; i < numPixels; ++i)
-            xyz[i] *= factor;
-    }
+    const int numPixels = xRes * yRes;
+    for (int i = 0; i < numPixels; ++i)
+        xyz[i] *= factor;
+}
 
-    std::unique_ptr<ToneMap> LinearOp::CreateToneMap(const ParamSet &ps)
-    {
-        const float sensitivity = ps.FindOneFloat("sensitivity", 100.f);
-        const float exposure = ps.FindOneFloat("exposure", 1.f / 1000.f);
-        const float fstop = ps.FindOneFloat("fstop", 2.8f);
-        const float gamma = ps.FindOneFloat("gamma", 2.2f);
-        return std::unique_ptr<ToneMap>(
-            new LinearOp(sensitivity, exposure, fstop, gamma));
-    }
+std::unique_ptr<ToneMap>
+LinearOp::CreateToneMap(const ParamSet &ps)
+{
+    const float sensitivity = ps.FindOneFloat("sensitivity", 100.f);
+    const float exposure = ps.FindOneFloat("exposure", 1.f / 1000.f);
+    const float fstop = ps.FindOneFloat("fstop", 2.8f);
+    const float gamma = ps.FindOneFloat("gamma", 2.2f);
+    return std::unique_ptr<ToneMap>(
+        new LinearOp(sensitivity, exposure, fstop, gamma));
+}
 
-    LUX2_REGISTER_TONEMAP(EVOp, "autolinear");
-    LUX2_REGISTER_TONEMAP(LinearOp, "linear");
+LUX2_REGISTER_TONEMAP(EVOp, "autolinear");
+LUX2_REGISTER_TONEMAP(LinearOp, "linear");
 
 } // namespace lux2

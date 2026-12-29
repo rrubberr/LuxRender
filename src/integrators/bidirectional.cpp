@@ -69,29 +69,30 @@
 namespace lux2
 {
 
-    BidirIntegrator::~BidirIntegrator() = default;
+BidirIntegrator::~BidirIntegrator() = default;
 
-    namespace
-    {
-        // wf_minfill: -1 = a full packet, otherwise clamped to [1, width].
-        uint32_t ResolveMinFill(int v)
-        {
-            if (v < 0)
-                return uint32_t(PACKET_WIDTH);
-            return std::min<uint32_t>(uint32_t(std::max(v, 1)),
-                                      uint32_t(PACKET_WIDTH));
-        }
-    } // namespace
+namespace
+{
+// wf_minfill: -1 = a full packet, otherwise clamped to [1, width].
+uint32_t
+ResolveMinFill(int v)
+{
+    if (v < 0)
+        return uint32_t(PACKET_WIDTH);
+    return std::min<uint32_t>(uint32_t(std::max(v, 1)), uint32_t(PACKET_WIDTH));
+}
+} // namespace
 
-    void BidirIntegrator::Start(const Scene &scene)
-    {
-        m_scene = &scene;
+void
+BidirIntegrator::Start(const Scene &scene)
+{
+    m_scene = &scene;
 
-        // Build the light sampling tables.
-        m_lsD.clear();
-        m_lsP.clear();
-        const int tableGroups = std::max(1, scene.LightGroupCount());
-        for (int g = 0; g < tableGroups; ++g)
+    // Build the light sampling tables.
+    m_lsD.clear();
+    m_lsP.clear();
+    const int tableGroups = std::max(1, scene.LightGroupCount());
+    for (int g = 0; g < tableGroups; ++g)
         {
             m_lsD.push_back(CreateLightsSamplingStrategy(
                 m_lightStrategy, scene.GroupLights(g), g, scene,
@@ -102,120 +103,125 @@ namespace lux2
         }
 
 #ifdef LUX2_INTEGRATOR_DEBUG
-        if (m_diagCfg.diag && !m_diagStore)
+    if (m_diagCfg.diag && !m_diagStore)
         {
             m_diagStore = std::make_unique<BidirDiagStore>();
             m_diagStore->Init(m_eyeDepth, m_lightDepth);
         }
 #endif
 
-        // TODO: handles finite area lights only.
-        if (!m_warnedLights.exchange(true))
+    // TODO: handles finite area lights only.
+    if (!m_warnedLights.exchange(true))
         {
             const int nGroups = scene.LightGroupCount();
             for (int g = 0; g < nGroups; ++g)
-            {
-                for (const Light *l : scene.GroupLights(g))
                 {
-                    if (!l)
-                        continue;
-                    if (l->IsInfinite())
-                        LOG(LUX_WARNING, LUX_SYSTEM)
-                            << "Bidirectional: environment/infinite lights are "
-                               "unsupported (env eye hits and light subpaths from "
-                               "env are not implemented); results will be biased.";
-                    else if (!l->IsDeltaPosition() && l->TotalArea() <= 0.f)
-                        LOG(LUX_WARNING, LUX_SYSTEM)
-                            << "Bidirectional: zero-area light that is neither a "
-                               "delta nor infinite; light subpaths through it are "
-                               "dropped and its NEE weight is not MIS corrected!";
+                    for (const Light *l : scene.GroupLights(g))
+                        {
+                            if (!l)
+                                continue;
+                            if (l->IsInfinite())
+                                LOG(LUX_WARNING, LUX_SYSTEM)
+                                    << "Bidirectional: environment/infinite lights are "
+                                       "unsupported (env eye hits and light subpaths from "
+                                       "env are not implemented); results will be biased.";
+                            else if (!l->IsDeltaPosition()
+                                     && l->TotalArea() <= 0.f)
+                                LOG(LUX_WARNING, LUX_SYSTEM)
+                                    << "Bidirectional: zero-area light that is neither a "
+                                       "delta nor infinite; light subpaths through it are "
+                                       "dropped and its NEE weight is not MIS corrected!";
+                        }
                 }
-            }
         }
+}
+
+void
+BidirIntegrator::End(const Scene &)
+{
+#ifdef LUX2_INTEGRATOR_DEBUG
+    if (m_diagStore)
+        BidirEndDump(*m_diagStore, m_diagCfg.threshold);
+#endif
+}
+
+namespace
+{
+// Persistent worker wavefront storage.
+struct BidirWorkerState : IntegratorWorkerState
+{
+    wf::BlockArena arenaEye, arenaLight;
+    wf::PathStore psEye, psLight;
+    wf::SampleTable tbl;
+    // Holds references into tbl/psEye/psLight.
+    std::unique_ptr<wf::Scheduler> sched;
+
+    // Scene derived context is only rebuilt when the key changes.
+    WalkCtx ctx;
+    const Scene *ctxScene = nullptr;
+    int ctxGroup = -1;
+
+    struct Key
+    {
+        uint32_t ns, lightPool, nT;
+        int eyeD, lightD, vMax;
+        bool operator==(const Key &) const = default;
+    } key{};
+    bool ready = false;
+
+    // (Re)build the wavefront when pool sizing or task count changed.
+    void
+    Prepare(const Key &k)
+    {
+        if (ready && key == k)
+            {
+                Reset();
+                return;
+            }
+        psEye.Init(&arenaEye, k.ns, k.eyeD);
+        psLight.Init(&arenaLight, k.lightPool, k.lightD);
+        tbl.Init(k.ns, k.nT);
+        sched = std::make_unique<wf::Scheduler>(tbl, psEye, psLight);
+        sched->vMax = uint32_t(k.vMax);
+        key = k;
+        ready = true;
     }
 
-    void BidirIntegrator::End(const Scene &)
+    // A run drains completely before returning.
+    void
+    Reset()
     {
 #ifdef LUX2_INTEGRATOR_DEBUG
-        if (m_diagStore)
-            BidirEndDump(*m_diagStore, m_diagCfg.threshold);
+        assert(tbl.freeList.size() == key.ns);
+        assert(sched->retireQueue.empty());
+        assert(sched->gateSamples == 0u);
 #endif
+        sched->lightReady.clear();
+        sched->retireQueue.clear();
     }
+};
+} // namespace
 
-    namespace
-    {
-        // Persistent worker wavefront storage.
-        struct BidirWorkerState : IntegratorWorkerState
-        {
-            wf::BlockArena arenaEye, arenaLight;
-            wf::PathStore psEye, psLight;
-            wf::SampleTable tbl;
-            // Holds references into tbl/psEye/psLight.
-            std::unique_ptr<wf::Scheduler> sched;
+std::unique_ptr<IntegratorWorkerState>
+BidirIntegrator::NewWorkerState() const
+{
+    return std::make_unique<BidirWorkerState>();
+}
 
-            // Scene derived context is only rebuilt when the key changes.
-            WalkCtx ctx;
-            const Scene *ctxScene = nullptr;
-            int ctxGroup = -1;
+void
+BidirIntegrator::RenderPixels(const Scene &scene, PixelBlockSource &src,
+                              Film &dest, Sampler &sampler,
+                              IntegratorWorkerState *ws, uint64_t sampleBasis,
+                              uint32_t spp)
+{
+    const Camera &camera = scene.GetCamera();
+    OccupancyBegin();
 
-            struct Key
-            {
-                uint32_t ns, lightPool, nT;
-                int eyeD, lightD, vMax;
-                bool operator==(const Key &) const = default;
-            } key{};
-            bool ready = false;
-
-            // (Re)build the wavefront when pool sizing or task count changed.
-            void Prepare(const Key &k)
-            {
-                if (ready && key == k)
-                {
-                    Reset();
-                    return;
-                }
-                psEye.Init(&arenaEye, k.ns, k.eyeD);
-                psLight.Init(&arenaLight, k.lightPool, k.lightD);
-                tbl.Init(k.ns, k.nT);
-                sched = std::make_unique<wf::Scheduler>(tbl, psEye, psLight);
-                sched->vMax = uint32_t(k.vMax);
-                key = k;
-                ready = true;
-            }
-
-            // A run drains completely before returning.
-            void Reset()
-            {
-#ifdef LUX2_INTEGRATOR_DEBUG
-                assert(tbl.freeList.size() == key.ns);
-                assert(sched->retireQueue.empty());
-                assert(sched->gateSamples == 0u);
-#endif
-                sched->lightReady.clear();
-                sched->retireQueue.clear();
-            }
-        };
-    } // namespace
-
-    std::unique_ptr<IntegratorWorkerState>
-    BidirIntegrator::NewWorkerState() const
-    {
-        return std::make_unique<BidirWorkerState>();
-    }
-
-    void BidirIntegrator::RenderPixels(const Scene &scene, PixelBlockSource &src,
-                                      Film &dest, Sampler &sampler,
-                                      IntegratorWorkerState *ws,
-                                      uint64_t sampleBasis, uint32_t spp)
-    {
-        const Camera &camera = scene.GetCamera();
-        OccupancyBegin();
-
-        // Scene derived data is cached per worker until the scene or active
-        // light group changes.
-        BidirWorkerState &state = *static_cast<BidirWorkerState *>(ws);
-        WalkCtx &ctx = state.ctx;
-        if (state.ctxScene != &scene || state.ctxGroup != scene.GetActiveGroup())
+    // Scene derived data is cached per worker until the scene or active
+    // light group changes.
+    BidirWorkerState &state = *static_cast<BidirWorkerState *>(ws);
+    WalkCtx &ctx = state.ctx;
+    if (state.ctxScene != &scene || state.ctxGroup != scene.GetActiveGroup())
         {
             TileCtxOptions opts;
             opts.prebuiltD = &m_lsD;
@@ -224,71 +230,71 @@ namespace lux2
             state.ctxScene = &scene;
             state.ctxGroup = scene.GetActiveGroup();
         }
-        ctx.camera = &camera;
-        // Medium of the camera origin (id 0 = ambient composite when
-        // camera in vacuum).
-        ctx.cameraMediumID = UInt32P(scene.CameraMediumID());
-        // Vmax convention == eyeDepth == Vmax, lightDepth == Vmax - 1.
-        ctx.eyeDepth = m_vMax;
-        ctx.lightDepth = m_vMax - 1;
-        ctx.vMax = m_vMax;
-        ctx.eyeRR = FloatP(m_eyeRRThreshold);
-        ctx.lightRR = FloatP(m_lightRRThreshold);
-        // Accumulators merged into the store at run end.
-        ctx.cfg = m_diagCfg;
+    ctx.camera = &camera;
+    // Medium of the camera origin (id 0 = ambient composite when
+    // camera in vacuum).
+    ctx.cameraMediumID = UInt32P(scene.CameraMediumID());
+    // Vmax convention == eyeDepth == Vmax, lightDepth == Vmax - 1.
+    ctx.eyeDepth = m_vMax;
+    ctx.lightDepth = m_vMax - 1;
+    ctx.vMax = m_vMax;
+    ctx.eyeRR = FloatP(m_eyeRRThreshold);
+    ctx.lightRR = FloatP(m_lightRRThreshold);
+    // Accumulators merged into the store at run end.
+    ctx.cfg = m_diagCfg;
 #ifdef LUX2_INTEGRATOR_DEBUG
-        {
-            // Record the configured depths.
-            static std::atomic<bool> s_depthLogged{false};
-            if (!s_depthLogged.exchange(true))
-                fprintf(stderr,
-                        "[WFSTAT] config eyeDepth=%d lightDepth=%d "
-                        "eyeRR=%.3f lightRR=%.3f wfSamples=%d minFill=%u\n",
-                        m_eyeDepth, m_lightDepth, m_eyeRRThreshold,
-                        m_lightRRThreshold, m_wfSamples,
-                        ResolveMinFill(m_wfMinFill));
-        }
-        // Only the first run performs the density check.
-        ctx.checkDensity = m_debug && !m_densityChecked.exchange(true);
-        BidirDiagLocal dl;
-        if (m_diagStore)
+    {
+        // Record the configured depths.
+        static std::atomic<bool> s_depthLogged{ false };
+        if (!s_depthLogged.exchange(true))
+            fprintf(stderr,
+                    "[WFSTAT] config eyeDepth=%d lightDepth=%d "
+                    "eyeRR=%.3f lightRR=%.3f wfSamples=%d minFill=%u\n",
+                    m_eyeDepth, m_lightDepth, m_eyeRRThreshold,
+                    m_lightRRThreshold, m_wfSamples,
+                    ResolveMinFill(m_wfMinFill));
+    }
+    // Only the first run performs the density check.
+    ctx.checkDensity = m_debug && !m_densityChecked.exchange(true);
+    BidirDiagLocal dl;
+    if (m_diagStore)
         {
             dl.Init(m_eyeDepth, m_lightDepth);
             ctx.diag = &dl;
         }
 #endif
 
-        // Lightpath task count is one under `one`/`auto`, per task under `all`.
-        const uint32_t nT =
-            (ctx.lsP->kind == LightsSamplingStrategy::StrategyKind::All)
-                ? ctx.lsP->TaskCount()
-                : 1u;
+    // Lightpath task count is one under `one`/`auto`, per task under `all`.
+    const uint32_t nT
+        = (ctx.lsP->kind == LightsSamplingStrategy::StrategyKind::All)
+              ? ctx.lsP->TaskCount()
+              : 1u;
 
-        // Sample pool capacity Ns.
-        const uint32_t kNs = uint32_t(m_wfSamples);
-        const uint32_t kLightPool =
-            m_wfLightPool > 0 ? uint32_t(m_wfLightPool) : kNs * nT;
-        const uint32_t highWater =
-            m_wfHighWater > 0 ? uint32_t(m_wfHighWater) : 2u * kNs;
-        const uint32_t minFill = ResolveMinFill(m_wfMinFill);
+    // Sample pool capacity Ns.
+    const uint32_t kNs = uint32_t(m_wfSamples);
+    const uint32_t kLightPool
+        = m_wfLightPool > 0 ? uint32_t(m_wfLightPool) : kNs * nT;
+    const uint32_t highWater
+        = m_wfHighWater > 0 ? uint32_t(m_wfHighWater) : 2u * kNs;
+    const uint32_t minFill = ResolveMinFill(m_wfMinFill);
 
-        // Build the wavefront once per pool/task key and reuse it across
-        // pixels and passes.
-        state.Prepare({kNs, kLightPool, nT, m_vMax, m_vMax - 1, m_vMax});
-        wf::PathStore &psEye = state.psEye;
-        wf::PathStore &psLight = state.psLight;
-        wf::SampleTable &tbl = state.tbl;
-        wf::Scheduler &sched = *state.sched;
+    // Build the wavefront once per pool/task key and reuse it across
+    // pixels and passes.
+    state.Prepare({ kNs, kLightPool, nT, m_vMax, m_vMax - 1, m_vMax });
+    wf::PathStore &psEye = state.psEye;
+    wf::PathStore &psLight = state.psLight;
+    wf::SampleTable &tbl = state.tbl;
+    wf::Scheduler &sched = *state.sched;
 
-        // Starts every lane dead, so the wavefront
-        // ramps up once and only drains when jobs runs dry.
-        wf::BidirEyeConsumer eyeCons(ctx, &psEye, &tbl);
-        wf::BidirLightConsumer lightCons(ctx, &psLight, &tbl, &dest);
+    // Starts every lane dead, so the wavefront
+    // ramps up once and only drains when jobs runs dry.
+    wf::BidirEyeConsumer eyeCons(ctx, &psEye, &tbl);
+    wf::BidirLightConsumer lightCons(ctx, &psLight, &tbl, &dest);
 
-        PixelBlockJobs jobs(src, spp);
+    PixelBlockJobs jobs(src, spp);
 
-        // Drain completed samples.
-        auto flushRetire = [&]()
+    // Drain completed samples.
+    auto flushRetire = [&]()
         {
             WfTimer wt(WF_PH_RETIRE);
             float fx[PACKET_WIDTH], fy[PACKET_WIDTH], fL[PACKET_WIDTH];
@@ -296,57 +302,58 @@ namespace lux2
             float fz[PACKET_WIDTH];
             const size_t n = sched.retireQueue.size();
             for (size_t base = 0; base < n; base += PACKET_WIDTH)
-            {
-                const uint32_t cnt =
-                    static_cast<uint32_t>(std::min<size_t>(PACKET_WIDTH, n - base));
-                for (uint32_t i = 0; i < PACKET_WIDTH; ++i)
                 {
-                    if (i >= cnt)
-                    {
-                        fx[i] = fy[i] = fL[i] = falpha[i] = 0.f;
-                        fw[i] = 0.f; // padding lane
-                        fwt[i] = 650.f;
-                        fz[i] = 0.f;
-                        continue;
-                    }
-                    const uint32_t s = sched.retireQueue[base + i];
-                    const float Lv = tbl.L[s];
-                    fx[i] = tbl.x[s];
-                    fy[i] = tbl.y[s];
-                    fL[i] = enoki::isfinite(Lv) ? Lv : 0.f;
-                    falpha[i] = tbl.alpha[s];
-                    fw[i] = tbl.camWeight[s];
-                    fwt[i] = tbl.w[s];
-                    fz[i] = tbl.zdepth[s];
+                    const uint32_t cnt = static_cast<uint32_t>(
+                        std::min<size_t>(PACKET_WIDTH, n - base));
+                    for (uint32_t i = 0; i < PACKET_WIDTH; ++i)
+                        {
+                            if (i >= cnt)
+                                {
+                                    fx[i] = fy[i] = fL[i] = falpha[i] = 0.f;
+                                    fw[i] = 0.f; // padding lane
+                                    fwt[i] = 650.f;
+                                    fz[i] = 0.f;
+                                    continue;
+                                }
+                            const uint32_t s = sched.retireQueue[base + i];
+                            const float Lv = tbl.L[s];
+                            fx[i] = tbl.x[s];
+                            fy[i] = tbl.y[s];
+                            fL[i] = enoki::isfinite(Lv) ? Lv : 0.f;
+                            falpha[i] = tbl.alpha[s];
+                            fw[i] = tbl.camWeight[s];
+                            fwt[i] = tbl.w[s];
+                            fz[i] = tbl.zdepth[s];
+                        }
+                    SpectrumWavelengthsP sw;
+                    sw.FromWavelength(enoki::load_unaligned<FloatP>(fwt));
+                    dest.Splat(enoki::load_unaligned<FloatP>(fx),
+                               enoki::load_unaligned<FloatP>(fy),
+                               SWCSpectrumP(enoki::load_unaligned<FloatP>(fL)),
+                               sw, enoki::load_unaligned<FloatP>(falpha),
+                               enoki::load_unaligned<FloatP>(fw),
+                               enoki::load_unaligned<FloatP>(fz));
+                    WfStatSplatted(int(cnt));
                 }
-                SpectrumWavelengthsP sw;
-                sw.FromWavelength(enoki::load_unaligned<FloatP>(fwt));
-                dest.Splat(enoki::load_unaligned<FloatP>(fx),
-                           enoki::load_unaligned<FloatP>(fy),
-                           SWCSpectrumP(enoki::load_unaligned<FloatP>(fL)), sw,
-                           enoki::load_unaligned<FloatP>(falpha),
-                           enoki::load_unaligned<FloatP>(fw),
-                           enoki::load_unaligned<FloatP>(fz));
-                WfStatSplatted(int(cnt));
-            }
-            // pending==0 when every connector finished reading this sample's paths.
+            // pending==0 when every connector finished reading this sample's
+            // paths.
             for (uint32_t s : sched.retireQueue)
-            {
-                if (tbl.eyePath[s] != wf::LUX_INVALID_PATH)
-                    psEye.freePaths.push_back(tbl.eyePath[s]);
-                for (uint32_t j = 0; j < nT; ++j)
                 {
-                    const uint32_t lp = tbl.LightPath(s, j);
-                    if (lp != wf::LUX_INVALID_PATH)
-                        psLight.freePaths.push_back(lp);
+                    if (tbl.eyePath[s] != wf::LUX_INVALID_PATH)
+                        psEye.freePaths.push_back(tbl.eyePath[s]);
+                    for (uint32_t j = 0; j < nT; ++j)
+                        {
+                            const uint32_t lp = tbl.LightPath(s, j);
+                            if (lp != wf::LUX_INVALID_PATH)
+                                psLight.freePaths.push_back(lp);
+                        }
+                    tbl.ReleaseSlot(s);
                 }
-                tbl.ReleaseSlot(s);
-            }
             sched.retireQueue.clear();
         };
 
-        // Mask of the first n lanes.
-        auto fillMask = [](uint32_t n)
+    // Mask of the first n lanes.
+    auto fillMask = [](uint32_t n)
         {
             alignas(64) uint32_t a[PACKET_WIDTH];
             for (uint32_t i = 0; i < PACKET_WIDTH; ++i)
@@ -354,8 +361,8 @@ namespace lux2
             return enoki::load_unaligned<UInt32P>(a) < UInt32P(n);
         };
 
-        // Store a packet's sample ids so each lane can settle its token.
-        auto completeItems = [&](const UInt32P &sample, uint32_t n)
+    // Store a packet's sample ids so each lane can settle its token.
+    auto completeItems = [&](const UInt32P &sample, uint32_t n)
         {
             WfTimer st(WF_PH_SCHED);
             alignas(64) uint32_t sA[PACKET_WIDTH];
@@ -364,8 +371,8 @@ namespace lux2
                 sched.CompleteItem(sA[i]);
         };
 
-        // Pop up to a packet of (t,s) items from the FIFO.
-        auto runGen = [&](uint32_t need) -> bool
+    // Pop up to a packet of (t,s) items from the FIFO.
+    auto runGen = [&](uint32_t need) -> bool
         {
             if (sched.gen.Size() < need)
                 return false;
@@ -396,66 +403,68 @@ namespace lux2
             return true;
         };
 
-        // Alternate the walkers so neither starves.
-        bool eyeFirst = true;
-        auto stepWalkers = [&]() -> bool
+    // Alternate the walkers so neither starves.
+    bool eyeFirst = true;
+    auto stepWalkers = [&]() -> bool
         {
             for (int k = 0; k < 2; ++k)
-            {
-                const bool eye = (k == 0) == eyeFirst;
-                const bool ran =
-                    eye ? wf::StepEyeOnce(ctx, psEye, tbl, eyeCons, camera, &dest,
-                                          sampler, jobs, sampleBasis, sched, nT)
-                        : wf::StepLightOnce(ctx, psLight, tbl, lightCons,
-                                            sampler, 0u, sched);
-                if (ran)
                 {
-                    eyeFirst = !eye; // the other walker goes first next time
-                    return true;
+                    const bool eye = (k == 0) == eyeFirst;
+                    const bool ran
+                        = eye ? wf::StepEyeOnce(ctx, psEye, tbl, eyeCons,
+                                                camera, &dest, sampler, jobs,
+                                                sampleBasis, sched, nT)
+                              : wf::StepLightOnce(ctx, psLight, tbl, lightCons,
+                                                  sampler, 0u, sched);
+                    if (ran)
+                        {
+                            eyeFirst
+                                = !eye; // the other walker goes first next time
+                            return true;
+                        }
                 }
-            }
             return false;
         };
 
-        // Drain the single FIFO even when it is not full.
-        auto runLargest = [&]() -> bool { return runGen(1); };
+    // Drain the single FIFO even when it is not full.
+    auto runLargest = [&]() -> bool { return runGen(1); };
 
 #ifdef LUX2_INTEGRATOR_DEBUG
-        // Classify every sample slot by lifecycle state.
-        auto census = [&]()
+    // Classify every sample slot by lifecycle state.
+    auto census = [&]()
         {
             int eyeWalk = 0, waitLight = 0, lightWalk = 0, pendOnly = 0;
             for (uint32_t s = 0; s < kNs; ++s)
-            {
-                if (tbl.pending[s] == 0u)
-                    continue;
-                if (!tbl.eyeDone[s])
                 {
-                    ++eyeWalk;
-                    continue;
+                    if (tbl.pending[s] == 0u)
+                        continue;
+                    if (!tbl.eyeDone[s])
+                        {
+                            ++eyeWalk;
+                            continue;
+                        }
+                    bool lWalk = false;
+                    for (uint32_t j = 0; j < nT; ++j)
+                        if (tbl.LightPath(s, j) != wf::LUX_INVALID_PATH
+                            && !tbl.LightDone(s, j))
+                            lWalk = true;
+                    if (lWalk)
+                        ++lightWalk;
+                    else if (tbl.nextLight[s] < tbl.nT)
+                        ++waitLight;
+                    else
+                        ++pendOnly;
                 }
-                bool lWalk = false;
-                for (uint32_t j = 0; j < nT; ++j)
-                    if (tbl.LightPath(s, j) != wf::LUX_INVALID_PATH &&
-                        !tbl.LightDone(s, j))
-                        lWalk = true;
-                if (lWalk)
-                    ++lightWalk;
-                else if (tbl.nextLight[s] < tbl.nT)
-                    ++waitLight;
-                else
-                    ++pendOnly;
-            }
             WfStatCensus(int(tbl.freeList.size()), eyeWalk, waitLight,
                          lightWalk, pendOnly, int(sched.retireQueue.size()),
                          int(sched.gen.Size()));
         };
-        uint64_t loopIter = 0;
+    uint64_t loopIter = 0;
 #endif
 
-        // Main loop.
-        WfTimer loopTimer(WF_PH_LOOP);
-        for (;;)
+    // Main loop.
+    WfTimer loopTimer(WF_PH_LOOP);
+    for (;;)
         {
 #ifdef LUX2_INTEGRATOR_DEBUG
             if ((loopIter++ & 1023u) == 0u)
@@ -463,80 +472,80 @@ namespace lux2
 #endif
             // Retire a full packet's worth at once.
             if (sched.retireQueue.size() >= size_t(PACKET_WIDTH))
-            {
-                flushRetire();
-                WfStatLoopStep(WF_LOOP_RETIRE);
-                continue;
-            }
+                {
+                    flushRetire();
+                    WfStatLoopStep(WF_LOOP_RETIRE);
+                    continue;
+                }
             // Dispatch once the FIFO holds minFill items.
             if (runGen(minFill))
-            {
-                WfStatLoopStep(WF_LOOP_DISPATCH);
-                continue;
-            }
+                {
+                    WfStatLoopStep(WF_LOOP_DISPATCH);
+                    continue;
+                }
             // Feed the queues.
             const bool admit = sched.gateSamples < highWater;
             if (admit && stepWalkers())
-            {
-                WfStatLoopStep(WF_LOOP_WALKER);
-                continue;
-            }
+                {
+                    WfStatLoopStep(WF_LOOP_WALKER);
+                    continue;
+                }
             // Walkers cannot progress!
             if (runLargest())
-            {
-                WfStatLoopStep(WF_LOOP_FLUSH);
-                continue;
-            }
+                {
+                    WfStatLoopStep(WF_LOOP_FLUSH);
+                    continue;
+                }
             // Nothing else could run! Drain a partial retire batch!
             if (!sched.retireQueue.empty())
-            {
-                flushRetire();
-                WfStatLoopStep(WF_LOOP_RETIRE);
-                continue;
-            }
+                {
+                    flushRetire();
+                    WfStatLoopStep(WF_LOOP_RETIRE);
+                    continue;
+                }
             // 5. Terminate, no live walkers and no pending work!
             const bool eyeLive = any(eyeCons.Tail().core.alive);
             const bool lightLive = any(lightCons.Tail().core.alive);
-            const bool pendingWork =
-                !sched.gen.Empty() || !sched.retireQueue.empty();
+            const bool pendingWork
+                = !sched.gen.Empty() || !sched.retireQueue.empty();
             if (!eyeLive && !lightLive && !pendingWork)
                 break;
             // Step the walkers regardless of `admit`.
             if (stepWalkers())
-            {
-                WfStatLoopStep(WF_LOOP_STARVE);
-                continue;
-            }
+                {
+                    WfStatLoopStep(WF_LOOP_STARVE);
+                    continue;
+                }
             break;
         }
         // The loop only exits once retireQueue is drained.
 #ifdef LUX2_INTEGRATOR_DEBUG
-        // Any slot still pending at exit was stranded by a lost completion.
-        {
-            int leaked = 0;
-            for (uint32_t s = 0; s < kNs; ++s)
-                if (tbl.pending[s] != 0u)
-                    ++leaked;
-            WfStatLeakedSlots(leaked);
-        }
+    // Any slot still pending at exit was stranded by a lost completion.
+    {
+        int leaked = 0;
+        for (uint32_t s = 0; s < kNs; ++s)
+            if (tbl.pending[s] != 0u)
+                ++leaked;
+        WfStatLeakedSlots(leaked);
+    }
 #endif
-        OccupancyRunEnd("bidir", unsigned(PACKET_WIDTH));
+    OccupancyRunEnd("bidir", unsigned(PACKET_WIDTH));
 
 #ifdef LUX2_INTEGRATOR_DEBUG
-        // Merge this run's diagnostics into the shared store.
-        if (m_diagStore)
-            BidirMergeTile(*m_diagStore, dl);
+    // Merge this run's diagnostics into the shared store.
+    if (m_diagStore)
+        BidirMergeTile(*m_diagStore, dl);
 #endif
-    }
+}
 
-    std::shared_ptr<SurfaceIntegrator> BidirIntegrator::CreateSurfaceIntegrator(
-        const PluginContext &ctx)
-    {
-        const ParamSet &params = ctx.Params();
-        int eyeDepth = params.FindOneInt("eyedepth", 8);
-        int lightDepth = params.FindOneInt("lightdepth", 8);
-        // RNG stride and vertex record layout are sized for MAX_DEPTH.
-        if (eyeDepth > MAX_DEPTH || lightDepth > MAX_DEPTH)
+std::shared_ptr<SurfaceIntegrator>
+BidirIntegrator::CreateSurfaceIntegrator(const PluginContext &ctx)
+{
+    const ParamSet &params = ctx.Params();
+    int eyeDepth = params.FindOneInt("eyedepth", 8);
+    int lightDepth = params.FindOneInt("lightdepth", 8);
+    // RNG stride and vertex record layout are sized for MAX_DEPTH.
+    if (eyeDepth > MAX_DEPTH || lightDepth > MAX_DEPTH)
         {
             LOG(LUX_ERROR, LUX_SYNTAX)
                 << "Bidirectional: eyedepth/lightdepth capped at " << MAX_DEPTH
@@ -544,31 +553,31 @@ namespace lux2
             eyeDepth = std::min(eyeDepth, MAX_DEPTH);
             lightDepth = std::min(lightDepth, MAX_DEPTH);
         }
-        const int maxDepth = params.FindOneInt("maxdepth", -1);
-        const float eyeRR = params.FindOneFloat("eyerrthreshold", 0.f);
-        const float lightRR = params.FindOneFloat("lightrrthreshold", 0.f);
-        const bool debug = params.FindOneBool("debug", false);
-        DiagConfig cfg;
-        cfg.noMis = params.FindOneBool("nomis", false);
-        cfg.misPower = params.FindOneFloat("mispower", 2.f);
-        cfg.diag = params.FindOneBool("diag", false);
-        cfg.threshold = params.FindOneFloat("diagthreshold", 0.f);
-        const std::string lightStrategy =
-            params.FindOneString("lightstrategy", "one");
-        const std::string lightPathStrategy =
-            params.FindOneString("lightpathstrategy", "one");
-        // Wavefront pool sizing.
-        const int wfSamples = params.FindOneInt("wf_samples", 128);
-        const int wfLightPool = params.FindOneInt("wf_lightpool", 0);
-        const int wfHighWater = params.FindOneInt("wf_highwater", 0);
-        // -1 = dispatch full packets only.
-        const int wfMinFill = params.FindOneInt("wf_minfill", -1);
-        return std::make_shared<BidirIntegrator>(
-            eyeDepth, lightDepth, maxDepth, eyeRR, lightRR, debug, cfg,
-            lightStrategy, lightPathStrategy, wfSamples, wfLightPool,
-            wfHighWater, wfMinFill);
-    }
+    const int maxDepth = params.FindOneInt("maxdepth", -1);
+    const float eyeRR = params.FindOneFloat("eyerrthreshold", 0.f);
+    const float lightRR = params.FindOneFloat("lightrrthreshold", 0.f);
+    const bool debug = params.FindOneBool("debug", false);
+    DiagConfig cfg;
+    cfg.noMis = params.FindOneBool("nomis", false);
+    cfg.misPower = params.FindOneFloat("mispower", 2.f);
+    cfg.diag = params.FindOneBool("diag", false);
+    cfg.threshold = params.FindOneFloat("diagthreshold", 0.f);
+    const std::string lightStrategy
+        = params.FindOneString("lightstrategy", "one");
+    const std::string lightPathStrategy
+        = params.FindOneString("lightpathstrategy", "one");
+    // Wavefront pool sizing.
+    const int wfSamples = params.FindOneInt("wf_samples", 128);
+    const int wfLightPool = params.FindOneInt("wf_lightpool", 0);
+    const int wfHighWater = params.FindOneInt("wf_highwater", 0);
+    // -1 = dispatch full packets only.
+    const int wfMinFill = params.FindOneInt("wf_minfill", -1);
+    return std::make_shared<BidirIntegrator>(
+        eyeDepth, lightDepth, maxDepth, eyeRR, lightRR, debug, cfg,
+        lightStrategy, lightPathStrategy, wfSamples, wfLightPool, wfHighWater,
+        wfMinFill);
+}
 
-    LUX2_REGISTER_SURFACE_INTEGRATOR(BidirIntegrator, "bidirectional");
+LUX2_REGISTER_SURFACE_INTEGRATOR(BidirIntegrator, "bidirectional");
 
 } // namespace lux2

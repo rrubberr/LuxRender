@@ -27,6 +27,6 @@
 namespace lux2
 {
 
-    LUX2_REGISTER_PIXELSAMPLER(LinearPixelSampler, "linear");
+LUX2_REGISTER_PIXELSAMPLER(LinearPixelSampler, "linear");
 
 } // namespace lux2

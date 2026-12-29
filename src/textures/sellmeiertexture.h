@@ -30,35 +30,39 @@
 namespace lux2
 {
 
-    class PluginContext;
+class PluginContext;
 
-    // Sellmeier dispersion formula for a wavelength dependent dielectric IOR
-    // is eta^2(lambda) = A + sum_i B_i * lambda^2 / (lambda^2 - C_i).
-    class SellmeierTexture : public FresnelTexture
+// Sellmeier dispersion formula for a wavelength dependent dielectric IOR
+// is eta^2(lambda) = A + sum_i B_i * lambda^2 / (lambda^2 - C_i).
+class SellmeierTexture : public FresnelTexture
+{
+  public:
+    SellmeierTexture(float a, const float *b, const float *c, std::size_t n)
+        : m_a(a), m_b(b, b + n), m_c(c, c + n)
     {
-    public:
-        SellmeierTexture(float a, const float *b, const float *c, std::size_t n)
-            : m_a(a), m_b(b, b + n), m_c(c, c + n)
-        {
-            // Legacy "Sellmeier expects wavelength in um but we have it in nm".
-            for (float &ci : m_c)
-                ci *= 1e6f;
-        }
+        // Legacy "Sellmeier expects wavelength in um but we have it in nm".
+        for (float &ci : m_c)
+            ci *= 1e6f;
+    }
 
-        FresnelGeneralP Evaluate(const DifferentialGeometryP &dg,
-                                 const SpectrumWavelengthsP &sw,
-                                 MaskP active = MaskP(true)) const override;
+    FresnelGeneralP Evaluate(const DifferentialGeometryP &dg,
+                             const SpectrumWavelengthsP &sw,
+                             MaskP active = MaskP(true)) const override;
 
-        bool IsConstant() const override { return true; }
+    bool
+    IsConstant() const override
+    {
+        return true;
+    }
 
-        static std::shared_ptr<FresnelTexture> CreateFresnelTexture(
-            const PluginContext &ctx);
+    static std::shared_ptr<FresnelTexture>
+    CreateFresnelTexture(const PluginContext &ctx);
 
-    private:
-        float m_a;
-        std::vector<float> m_b;
-        std::vector<float> m_c; // stored in nm^2
-    };
+  private:
+    float m_a;
+    std::vector<float> m_b;
+    std::vector<float> m_c; // stored in nm^2
+};
 
 } // namespace lux2
 

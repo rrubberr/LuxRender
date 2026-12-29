@@ -30,86 +30,86 @@
 
 namespace lux2
 {
-    class PluginContext;
+class PluginContext;
 
-    enum class MasonryBond : std::uint8_t
+enum class MasonryBond : std::uint8_t
+{
+    Flemish,
+    Running,
+    English,
+    Herringbone,
+    Basket,
+    Ketting
+};
+
+// Shared mapping, dimensions, bond geometry.
+class BrickCore
+{
+  public:
+    BrickCore(const TextureMapping3D &map,
+              std::shared_ptr<Texture<FloatP>> tex1,
+              std::shared_ptr<Texture<FloatP>> tex2,
+              std::shared_ptr<Texture<FloatP>> tex3, float brickWidth,
+              float brickHeight, float brickDepth, float mortarSize, float run,
+              MasonryBond bond, float offX = 0.f, float offY = 0.f,
+              float offZ = 0.f);
+
+  protected:
+    // Evaluate the bond pattern.
+    struct BondResult
     {
-        Flemish,
-        Running,
-        English,
-        Herringbone,
-        Basket,
-        Ketting
+        MaskP isBrick;
+        Point3fP brickIndex;
     };
+    BondResult EvalBond(const Point3fP &P) const;
 
-    // Shared mapping, dimensions, bond geometry.
-    class BrickCore
-    {
-    public:
-        BrickCore(const TextureMapping3D &map,
-                  std::shared_ptr<Texture<FloatP>> tex1,
-                  std::shared_ptr<Texture<FloatP>> tex2,
-                  std::shared_ptr<Texture<FloatP>> tex3,
-                  float brickWidth, float brickHeight, float brickDepth,
-                  float mortarSize, float run, MasonryBond bond,
-                  float offX = 0.f, float offY = 0.f, float offZ = 0.f);
+    TextureMapping3D m_map;
+    std::shared_ptr<Texture<FloatP>> m_tex1; // brick
+    std::shared_ptr<Texture<FloatP>> m_tex2; // mortar
+    std::shared_ptr<Texture<FloatP>> m_tex3; // modulation
+    float m_brickWidth, m_brickHeight, m_brickDepth;
+    float m_mortarSize;
+    float m_run;
+    MasonryBond m_bond;
+    // Normalized mortar/bevel widths.
+    float m_mortarW, m_mortarH, m_mortarD;
+    // Offset applied after normalization.
+    float m_offX, m_offY, m_offZ;
+    // Herringbone/Basket proportion.
+    float m_proportion, m_invProportion;
+};
 
-    protected:
-        // Evaluate the bond pattern.
-        struct BondResult
-        {
-            MaskP isBrick;
-            Point3fP brickIndex;
-        };
-        BondResult EvalBond(const Point3fP &P) const;
+class BrickFloatTexture : public FloatTexture, public BrickCore
+{
+  public:
+    using BrickCore::BrickCore;
 
-        TextureMapping3D m_map;
-        std::shared_ptr<Texture<FloatP>> m_tex1; // brick
-        std::shared_ptr<Texture<FloatP>> m_tex2; // mortar
-        std::shared_ptr<Texture<FloatP>> m_tex3; // modulation
-        float m_brickWidth, m_brickHeight, m_brickDepth;
-        float m_mortarSize;
-        float m_run;
-        MasonryBond m_bond;
-        // Normalized mortar/bevel widths.
-        float m_mortarW, m_mortarH, m_mortarD;
-        // Offset applied after normalization.
-        float m_offX, m_offY, m_offZ;
-        // Herringbone/Basket proportion.
-        float m_proportion, m_invProportion;
-    };
+    FloatP Evaluate(const DifferentialGeometryP &dg,
+                    const SpectrumWavelengthsP &sw,
+                    MaskP active = MaskP(true)) const override;
 
-    class BrickFloatTexture : public FloatTexture, public BrickCore
-    {
-    public:
-        using BrickCore::BrickCore;
+    void GetDuv(const DifferentialGeometryP &dg, FloatP *du,
+                FloatP *dv) const override;
 
-        FloatP Evaluate(const DifferentialGeometryP &dg,
-                        const SpectrumWavelengthsP &sw,
-                        MaskP active = MaskP(true)) const override;
+    static std::shared_ptr<FloatTexture>
+    CreateFloatTexture(const PluginContext &ctx);
+};
 
-        void GetDuv(const DifferentialGeometryP &dg, FloatP *du,
-                    FloatP *dv) const override;
+class BrickColorTexture : public ColorTexture, public BrickCore
+{
+  public:
+    using BrickCore::BrickCore;
 
-        static std::shared_ptr<FloatTexture> CreateFloatTexture(
-            const PluginContext &ctx);
-    };
+    SWCSpectrumP Evaluate(const DifferentialGeometryP &dg,
+                          const SpectrumWavelengthsP &sw,
+                          MaskP active = MaskP(true)) const override;
 
-    class BrickColorTexture : public ColorTexture, public BrickCore
-    {
-    public:
-        using BrickCore::BrickCore;
+    void GetDuv(const DifferentialGeometryP &dg, FloatP *du,
+                FloatP *dv) const override;
 
-        SWCSpectrumP Evaluate(const DifferentialGeometryP &dg,
-                              const SpectrumWavelengthsP &sw,
-                              MaskP active = MaskP(true)) const override;
-
-        void GetDuv(const DifferentialGeometryP &dg, FloatP *du,
-                    FloatP *dv) const override;
-
-        static std::shared_ptr<ColorTexture> CreateColorTexture(
-            const PluginContext &ctx);
-    };
+    static std::shared_ptr<ColorTexture>
+    CreateColorTexture(const PluginContext &ctx);
+};
 
 } // namespace lux2
 

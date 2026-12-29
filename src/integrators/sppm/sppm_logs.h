@@ -36,91 +36,98 @@
 
 namespace lux2
 {
-    namespace sppm
+namespace sppm
+{
+// Lanewise running min/max of positions.
+struct VBox
+{
+    FloatP lo[3], hi[3];
+
+    VBox() { Clear(); }
+    void
+    Clear()
     {
-        // Lanewise running min/max of positions.
-        struct VBox
-        {
-            FloatP lo[3], hi[3];
-
-            VBox() { Clear(); }
-            void Clear()
+        for (int k = 0; k < 3; ++k)
             {
-                for (int k = 0; k < 3; ++k)
-                {
-                    lo[k] = FloatP(INF_F);
-                    hi[k] = FloatP(-INF_F);
-                }
+                lo[k] = FloatP(INF_F);
+                hi[k] = FloatP(-INF_F);
             }
-            void Add(const MaskP &m, const FloatP &x, const FloatP &y,
-                     const FloatP &z)
+    }
+    void
+    Add(const MaskP &m, const FloatP &x, const FloatP &y, const FloatP &z)
+    {
+        lo[0] = select(m, min(lo[0], x), lo[0]);
+        lo[1] = select(m, min(lo[1], y), lo[1]);
+        lo[2] = select(m, min(lo[2], z), lo[2]);
+        hi[0] = select(m, max(hi[0], x), hi[0]);
+        hi[1] = select(m, max(hi[1], y), hi[1]);
+        hi[2] = select(m, max(hi[2], z), hi[2]);
+    }
+    void
+    Reduce(float outLo[3], float outHi[3]) const
+    {
+        for (int k = 0; k < 3; ++k)
             {
-                lo[0] = select(m, min(lo[0], x), lo[0]);
-                lo[1] = select(m, min(lo[1], y), lo[1]);
-                lo[2] = select(m, min(lo[2], z), lo[2]);
-                hi[0] = select(m, max(hi[0], x), hi[0]);
-                hi[1] = select(m, max(hi[1], y), hi[1]);
-                hi[2] = select(m, max(hi[2], z), hi[2]);
+                outLo[k] = enoki::hmin(lo[k]);
+                outHi[k] = enoki::hmax(hi[k]);
             }
-            void Reduce(float outLo[3], float outHi[3]) const
+    }
+};
+
+// Scalar bbox merged from the per worker VBox reductions.
+struct Box
+{
+    float lo[3], hi[3];
+    Box()
+    {
+        for (int k = 0; k < 3; ++k)
             {
-                for (int k = 0; k < 3; ++k)
-                {
-                    outLo[k] = enoki::hmin(lo[k]);
-                    outHi[k] = enoki::hmax(hi[k]);
-                }
+                lo[k] = INF_F;
+                hi[k] = -INF_F;
             }
-        };
-
-        // Scalar bbox merged from the per worker VBox reductions.
-        struct Box
-        {
-            float lo[3], hi[3];
-            Box()
+    }
+    void
+    Merge(const float l[3], const float h[3])
+    {
+        for (int k = 0; k < 3; ++k)
             {
-                for (int k = 0; k < 3; ++k)
-                {
-                    lo[k] = INF_F;
-                    hi[k] = -INF_F;
-                }
+                lo[k] = std::min(lo[k], l[k]);
+                hi[k] = std::max(hi[k], h[k]);
             }
-            void Merge(const float l[3], const float h[3])
-            {
-                for (int k = 0; k < 3; ++k)
-                {
-                    lo[k] = std::min(lo[k], l[k]);
-                    hi[k] = std::max(hi[k], h[k]);
-                }
-            }
-            bool Valid() const { return lo[0] <= hi[0]; }
-        };
+    }
+    bool
+    Valid() const
+    {
+        return lo[0] <= hi[0];
+    }
+};
 
-        // Append one record per set lane of `m`, reserve consecutive ids.
-        template <uint32_t WORDS>
-        inline uint32_t AppendRecords(RecordLog &log, RecordPool &pool,
-                                      const SimdVec f[], const MaskP &m,
-                                      const UInt32P *side = nullptr)
-        {
-            const unsigned bits = LaneBits(m);
-            if (!bits)
-                return 0u;
-            const uint32_t c = uint32_t(enoki::count(m));
-            const uint32_t first = log.Reserve(c);
-            if (first == kNoRecord)
-                return 0u;
+// Append one record per set lane of `m`, reserve consecutive ids.
+template <uint32_t WORDS>
+inline uint32_t
+AppendRecords(RecordLog &log, RecordPool &pool, const SimdVec f[],
+              const MaskP &m, const UInt32P *side = nullptr)
+{
+    const unsigned bits = LaneBits(m);
+    if (!bits)
+        return 0u;
+    const uint32_t c = uint32_t(enoki::count(m));
+    const uint32_t first = log.Reserve(c);
+    if (first == kNoRecord)
+        return 0u;
 
-            // Consecutive ids on set lanes.
-            const UInt32P ids = UInt32P(first) + LaneRank(m);
-            alignas(64) uint32_t idA[SimdLanes];
-            enoki::store_unaligned(idA, ids);
-            StoreRecords<int(WORDS)>(pool.Base(), f, idA, bits);
+    // Consecutive ids on set lanes.
+    const UInt32P ids = UInt32P(first) + LaneRank(m);
+    alignas(64) uint32_t idA[SimdLanes];
+    enoki::store_unaligned(idA, ids);
+    StoreRecords<int(WORDS)>(pool.Base(), f, idA, bits);
 
-            if (side)
-                enoki::scatter(pool.SideBase(), *side, ids, m);
-            return c;
-        }
+    if (side)
+        enoki::scatter(pool.SideBase(), *side, ids, m);
+    return c;
+}
 
-    } // namespace sppm
+} // namespace sppm
 } // namespace lux2
 
 #endif // LUX2_INTEGRATORS_SPPM_LOGS_H

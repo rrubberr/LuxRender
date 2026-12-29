@@ -28,35 +28,39 @@
 
 using namespace lux2;
 
-namespace {
+namespace
+{
 
 int g_failures = 0;
 
-void Check(bool cond, const char *what)
+void
+Check(bool cond, const char *what)
 {
     if (!cond)
-    {
-        std::cerr << "  FAIL: " << what << std::endl;
-        ++g_failures;
-    }
+        {
+            std::cerr << "  FAIL: " << what << std::endl;
+            ++g_failures;
+        }
     else
-    {
-        std::cout << "  ok:   " << what << std::endl;
-    }
+        {
+            std::cout << "  ok:   " << what << std::endl;
+        }
 }
 
-bool Close(float a, float b, float tol = 1e-5f)
+bool
+Close(float a, float b, float tol = 1e-5f)
 {
     return std::fabs(a - b) <= tol * (1.f + std::fabs(a) + std::fabs(b));
 }
 
 // Construct an 8x8 FlexImageFilm in place (the type is non-copyable).
-#define MAKE_FILM(name)                 \
-    const float full##name[4] = {0.f, 1.f, 0.f, 1.f}; \
+#define MAKE_FILM(name)                                                        \
+    const float full##name[4] = { 0.f, 1.f, 0.f, 1.f };                        \
     FlexImageFilm name(8, 8, &f, full##name, "out", false)
 
 // Sum of the active group's BufY (a summed channel).
-double SumY(FlexImageFilm &film)
+double
+SumY(FlexImageFilm &film)
 {
     double s = 0.0;
     for (float v : film.BufY())
@@ -65,7 +69,8 @@ double SumY(FlexImageFilm &film)
 }
 
 // BufY at a pixel of the active group.
-float YAt(FlexImageFilm &film, size_t i)
+float
+YAt(FlexImageFilm &film, size_t i)
 {
     return film.BufY()[i];
 }
@@ -73,7 +78,8 @@ float YAt(FlexImageFilm &film, size_t i)
 // Set the active group's BufY[i] to a value (via the public buffer accessor
 // is read-only; instead accumulate deterministically through Splat-free
 // writes by using CombineSnapshots itself). We build node snapshots directly.
-void CheckSummedChannelsAdd()
+void
+CheckSummedChannelsAdd()
 {
     GaussianFilter f(2.f, 2.f, 2.f);
     MAKE_FILM(a);
@@ -94,7 +100,7 @@ void CheckSummedChannelsAdd()
     // (each npix*k floats), iRGB (npix*3 floats)].
     const size_t nPix = 8 * 8;
     auto writeTotal = [&](std::vector<std::byte> &buf, double t)
-    { std::memcpy(buf.data(), &t, sizeof(double)); };
+        { std::memcpy(buf.data(), &t, sizeof(double)); };
     writeTotal(bufA, 10.0);
     writeTotal(bufB, 25.0);
 
@@ -108,18 +114,18 @@ void CheckSummedChannelsAdd()
     // iPasses(8) | bX(nPix*1) | bY(nPix*1) | ...
     const size_t offBY = offPass + sizeof(uint64_t) + nPix * sizeof(float);
     auto fillBufY = [&](std::vector<std::byte> &buf, float v)
-    {
-        for (size_t i = 0; i < nPix; ++i)
         {
-            const float x = v;
-            std::memcpy(buf.data() + offBY + i * sizeof(float), &x,
-                        sizeof(float));
-        }
-    };
+            for (size_t i = 0; i < nPix; ++i)
+                {
+                    const float x = v;
+                    std::memcpy(buf.data() + offBY + i * sizeof(float), &x,
+                                sizeof(float));
+                }
+        };
     fillBufY(bufA, 2.0f);
     fillBufY(bufB, 5.0f);
 
-    std::vector<const std::byte *> nodes{bufA.data(), bufB.data()};
+    std::vector<const std::byte *> nodes{ bufA.data(), bufB.data() };
     m.CombineSnapshots(nodes);
 
     Check(Close(float(m.SampleCount() * nPix), 35.0f),
@@ -131,7 +137,8 @@ void CheckSummedChannelsAdd()
     Check(yOk, "summed channel BufY adds across nodes (2+5=7)");
 }
 
-void CheckIndirectWeightedAverage()
+void
+CheckIndirectWeightedAverage()
 {
     GaussianFilter f(2.f, 2.f, 2.f);
     MAKE_FILM(a);
@@ -153,19 +160,18 @@ void CheckIndirectWeightedAverage()
     // kStride=4, kIndStride=3.
     const size_t kStride = 4;
     const size_t kIndStride = 3;
-    const size_t offIRGB =
-        offPass + sizeof(uint64_t) +
-        (nPix * 5 + nPix * kStride) * sizeof(float);
+    const size_t offIRGB = offPass + sizeof(uint64_t)
+                           + (nPix * 5 + nPix * kStride) * sizeof(float);
     auto fillIRGB = [&](std::vector<std::byte> &buf, float v)
-    {
-        for (size_t i = 0; i < nPix * kIndStride; ++i)
-            std::memcpy(buf.data() + offIRGB + i * sizeof(float), &v,
-                        sizeof(float));
-    };
+        {
+            for (size_t i = 0; i < nPix * kIndStride; ++i)
+                std::memcpy(buf.data() + offIRGB + i * sizeof(float), &v,
+                            sizeof(float));
+        };
     fillIRGB(bufA, 4.0f);
     fillIRGB(bufB, 8.0f);
 
-    std::vector<const std::byte *> nodes{bufA.data(), bufB.data()};
+    std::vector<const std::byte *> nodes{ bufA.data(), bufB.data() };
     m.CombineSnapshots(nodes);
 
     // Weighted average: (1*4 + 3*8) / 4 = 7. Read it back through the
@@ -181,7 +187,8 @@ void CheckIndirectWeightedAverage()
           "iRGB combined as pass-weighted average (1/4*4 + 3/4*8 = 7)");
 }
 
-void CheckExportRoundTrip()
+void
+CheckExportRoundTrip()
 {
     GaussianFilter f(2.f, 2.f, 2.f);
     MAKE_FILM(a);
@@ -197,7 +204,7 @@ void CheckExportRoundTrip()
 
     MAKE_FILM(m);
     m.EnableZBuffer();
-    std::vector<const std::byte *> nodes{buf.data()};
+    std::vector<const std::byte *> nodes{ buf.data() };
     m.CombineSnapshots(nodes);
 
     // Single-node combine must reproduce the source's BufY exactly.
@@ -211,18 +218,18 @@ void CheckExportRoundTrip()
 
     // The film-level Z accumulators ride along in the snapshot too.
     if (const float *za = a.GetZBuffer(); za)
-    {
-        const float *zm = m.GetZBuffer();
-        bool zok = zm != nullptr;
-        for (size_t i = 0; zok && i < size_t(8) * 8; ++i)
-            if (!Close(zm[i], za[i]))
-                zok = false;
-        Check(zok, "single-node export/combine round-trips the Z buffer");
-    }
+        {
+            const float *zm = m.GetZBuffer();
+            bool zok = zm != nullptr;
+            for (size_t i = 0; zok && i < size_t(8) * 8; ++i)
+                if (!Close(zm[i], za[i]))
+                    zok = false;
+            Check(zok, "single-node export/combine round-trips the Z buffer");
+        }
     else
-    {
-        Check(false, "Z buffer available after EnableZBuffer");
-    }
+        {
+            Check(false, "Z buffer available after EnableZBuffer");
+        }
 
     // A master without a Z-buffer must still consume the payload cleanly.
     MAKE_FILM(m2);
@@ -233,7 +240,8 @@ void CheckExportRoundTrip()
 
 } // namespace
 
-int main()
+int
+main()
 {
     std::cout << "lux2filmsnapshotcheck:" << std::endl;
     CheckSummedChannelsAdd();
@@ -241,10 +249,11 @@ int main()
     CheckExportRoundTrip();
 
     if (g_failures == 0)
-    {
-        std::cout << "lux2filmsnapshotcheck: all checks passed" << std::endl;
-        return EXIT_SUCCESS;
-    }
+        {
+            std::cout << "lux2filmsnapshotcheck: all checks passed"
+                      << std::endl;
+            return EXIT_SUCCESS;
+        }
     std::cerr << "lux2filmsnapshotcheck: " << g_failures << " failure(s)"
               << std::endl;
     return EXIT_FAILURE;

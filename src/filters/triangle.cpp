@@ -28,14 +28,15 @@
 namespace lux2
 {
 
-    std::shared_ptr<Filter> TriangleFilter::CreateFilter(const PluginContext &ctx)
-    {
-        const ParamSet &params = ctx.Params();
-        const float xw = params.FindOneFloat("xwidth", 2.f);
-        const float yw = params.FindOneFloat("ywidth", 2.f);
-        return std::make_shared<TriangleFilter>(xw, yw);
-    }
+std::shared_ptr<Filter>
+TriangleFilter::CreateFilter(const PluginContext &ctx)
+{
+    const ParamSet &params = ctx.Params();
+    const float xw = params.FindOneFloat("xwidth", 2.f);
+    const float yw = params.FindOneFloat("ywidth", 2.f);
+    return std::make_shared<TriangleFilter>(xw, yw);
+}
 
-    LUX2_REGISTER_FILTER(TriangleFilter, "triangle");
+LUX2_REGISTER_FILTER(TriangleFilter, "triangle");
 
 } // namespace lux2

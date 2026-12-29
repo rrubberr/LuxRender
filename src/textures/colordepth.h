@@ -29,31 +29,35 @@
 
 namespace lux2
 {
-    class PluginContext;
+class PluginContext;
 
-    // Optical density transform Ln(clamp(Kt, 1e-9, 1)) / d with
-    // d = -max(1e-3, depth).
-    class ColorDepthTexture : public ColorTexture
+// Optical density transform Ln(clamp(Kt, 1e-9, 1)) / d with
+// d = -max(1e-3, depth).
+class ColorDepthTexture : public ColorTexture
+{
+  public:
+    ColorDepthTexture(float depth, std::shared_ptr<ColorTexture> color)
+        : m_d(-std::max(1e-3f, depth)), m_color(std::move(color))
     {
-    public:
-        ColorDepthTexture(float depth, std::shared_ptr<ColorTexture> color)
-            : m_d(-std::max(1e-3f, depth)), m_color(std::move(color))
-        {
-        }
+    }
 
-        SWCSpectrumP Evaluate(const DifferentialGeometryP &dg,
-                              const SpectrumWavelengthsP &sw,
-                              MaskP active = MaskP(true)) const override;
+    SWCSpectrumP Evaluate(const DifferentialGeometryP &dg,
+                          const SpectrumWavelengthsP &sw,
+                          MaskP active = MaskP(true)) const override;
 
-        bool IsConstant() const override { return m_color->IsConstant(); }
+    bool
+    IsConstant() const override
+    {
+        return m_color->IsConstant();
+    }
 
-        static std::shared_ptr<ColorTexture> CreateColorTexture(
-            const PluginContext &ctx);
+    static std::shared_ptr<ColorTexture>
+    CreateColorTexture(const PluginContext &ctx);
 
-    private:
-        float m_d;
-        std::shared_ptr<ColorTexture> m_color;
-    };
+  private:
+    float m_d;
+    std::shared_ptr<ColorTexture> m_color;
+};
 
 } // namespace lux2
 

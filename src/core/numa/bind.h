@@ -28,15 +28,15 @@
 namespace lux2
 {
 
-    // True when the process was built with NUMA support.
-    bool NumaAvailable();
+// True when the process was built with NUMA support.
+bool NumaAvailable();
 
-    // Number of NUMA nodes visible to this process, else 0 when unsupported.
-    int NumaNodeCount();
+// Number of NUMA nodes visible to this process, else 0 when unsupported.
+int NumaNodeCount();
 
-    // Pin the calling process to a single NUMA node, restrict CPU affinity to
-    // the node's CPUs, and bind future allocations to that node's memory.
-    void BindToNode(int node);
+// Pin the calling process to a single NUMA node, restrict CPU affinity to
+// the node's CPUs, and bind future allocations to that node's memory.
+void BindToNode(int node);
 
 } // namespace lux2
 

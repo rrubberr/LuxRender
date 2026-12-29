@@ -28,29 +28,30 @@
 namespace lux2
 {
 
-    class PluginContext;
+class PluginContext;
 
-    // The UV debug texture maps the fractional (s,t) coordinates of the 2D
-    // mapping into red/green.
-    class UVTexture : public ColorTexture
-    {
-    public:
-        explicit UVTexture(const TextureMapping2D &map) : m_map(map) {}
+// The UV debug texture maps the fractional (s,t) coordinates of the 2D
+// mapping into red/green.
+class UVTexture : public ColorTexture
+{
+  public:
+    explicit UVTexture(const TextureMapping2D &map) : m_map(map) {}
 
-        SWCSpectrumP Evaluate(const DifferentialGeometryP &dg,
-                              const SpectrumWavelengthsP &sw,
-                              MaskP active = MaskP(true)) const override;
+    SWCSpectrumP Evaluate(const DifferentialGeometryP &dg,
+                          const SpectrumWavelengthsP &sw,
+                          MaskP active = MaskP(true)) const override;
 
-        // Legacy du = dsdu + dtdu, dv = dsdv + dtdv (the fract() derivative
-        // is 1 almost everywhere).
-        void GetDuv(const DifferentialGeometryP &dg, FloatP *du,
-                    FloatP *dv) const override;
+    // Legacy du = dsdu + dtdu, dv = dsdv + dtdv (the fract() derivative
+    // is 1 almost everywhere).
+    void GetDuv(const DifferentialGeometryP &dg, FloatP *du,
+                FloatP *dv) const override;
 
-        static std::shared_ptr<ColorTexture> CreateColorTexture(const PluginContext &ctx);
+    static std::shared_ptr<ColorTexture>
+    CreateColorTexture(const PluginContext &ctx);
 
-    private:
-        TextureMapping2D m_map;
-    };
+  private:
+    TextureMapping2D m_map;
+};
 
 } // namespace lux2
 

@@ -26,18 +26,18 @@
 
 namespace lux2
 {
-    // Scales the image so that the brightest pixel maps to white.
-    class MaxWhiteOp : public ToneMap
-    {
-    public:
-        MaxWhiteOp() {}
-        virtual ~MaxWhiteOp() {}
+// Scales the image so that the brightest pixel maps to white.
+class MaxWhiteOp : public ToneMap
+{
+  public:
+    MaxWhiteOp() {}
+    virtual ~MaxWhiteOp() {}
 
-        virtual void Map(std::vector<XYZColor> &xyz,
-                         int xRes, int yRes, float maxDisplayY) const;
+    virtual void Map(std::vector<XYZColor> &xyz, int xRes, int yRes,
+                     float maxDisplayY) const;
 
-        static std::unique_ptr<ToneMap> CreateToneMap(const ParamSet &ps);
-    };
+    static std::unique_ptr<ToneMap> CreateToneMap(const ParamSet &ps);
+};
 } // namespace lux2
 
 #endif // LUX2_TONEMAPS_MAXWHITE_H

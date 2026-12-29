@@ -27,10 +27,11 @@
 namespace lux2
 {
 
-    bool SendAll(int fd, const void *data, std::size_t n)
-    {
-        const char *p = static_cast<const char *>(data);
-        while (n > 0)
+bool
+SendAll(int fd, const void *data, std::size_t n)
+{
+    const char *p = static_cast<const char *>(data);
+    while (n > 0)
         {
             // MSG_NOSIGNAL a dead peer must not raise SIGPIPE and kill the
             // host process (which may be Qt or Blender).
@@ -40,13 +41,14 @@ namespace lux2
             p += w;
             n -= std::size_t(w);
         }
-        return true;
-    }
+    return true;
+}
 
-    bool RecvAll(int fd, void *data, std::size_t n)
-    {
-        char *p = static_cast<char *>(data);
-        while (n > 0)
+bool
+RecvAll(int fd, void *data, std::size_t n)
+{
+    char *p = static_cast<char *>(data);
+    while (n > 0)
         {
             const ssize_t r = ::recv(fd, p, n, 0);
             if (r <= 0)
@@ -54,7 +56,7 @@ namespace lux2
             p += r;
             n -= std::size_t(r);
         }
-        return true;
-    }
+    return true;
+}
 
 } // namespace lux2

@@ -32,61 +32,72 @@
 namespace lux2
 {
 
-    struct PluginContext;
+struct PluginContext;
 
-    // Renderer state for cooperative cancellation.
-    enum class RenderState
+// Renderer state for cooperative cancellation.
+enum class RenderState
+{
+    Run,
+    Pause,
+    Terminate,
+    Done // Render() returned normally (halt reached); not rendering.
+};
+
+// Workers claim pixels per pass and splat directly into the film.
+class SamplerRenderer : public Renderer
+{
+  public:
+    SamplerRenderer() = default;
+
+    void Render(const Scene &scene, SurfaceIntegrator &integrator) override;
+
+    // Cooperative controls are safe to call from any thread while Render()
+    // runs on another.
+    //
+    // Pause is synchronous.
+    void
+    Pause() override
     {
-        Run,
-        Pause,
-        Terminate,
-        Done // Render() returned normally (halt reached); not rendering.
-    };
-
-    // Workers claim pixels per pass and splat directly into the film.
-    class SamplerRenderer : public Renderer
-    {
-    public:
-        SamplerRenderer() = default;
-
-        void Render(const Scene &scene, SurfaceIntegrator &integrator) override;
-
-        // Cooperative controls are safe to call from any thread while Render()
-        // runs on another.
-        //
-        // Pause is synchronous.
-        void Pause() override
-        {
-            RenderState expected = RenderState::Run;
-            if (!m_state.compare_exchange_strong(expected, RenderState::Pause))
-                return; // already paused/terminating/done
-            while (!m_parked.load(std::memory_order_acquire))
+        RenderState expected = RenderState::Run;
+        if (!m_state.compare_exchange_strong(expected, RenderState::Pause))
+            return; // already paused/terminating/done
+        while (!m_parked.load(std::memory_order_acquire))
             {
                 const RenderState s = m_state.load(std::memory_order_acquire);
                 if (s == RenderState::Done || s == RenderState::Terminate)
                     break;
                 std::this_thread::sleep_for(std::chrono::microseconds(200));
             }
-        }
-        void Resume() override
-        {
-            RenderState expected = RenderState::Pause;
-            m_state.compare_exchange_strong(expected, RenderState::Run);
-        }
-        void Terminate() override { m_state.store(RenderState::Terminate); }
-        bool IsRendering() const override
-        {
-            return m_state.load() == RenderState::Run;
-        }
-        RenderState State() const { return m_state.load(); }
+    }
+    void
+    Resume() override
+    {
+        RenderState expected = RenderState::Pause;
+        m_state.compare_exchange_strong(expected, RenderState::Run);
+    }
+    void
+    Terminate() override
+    {
+        m_state.store(RenderState::Terminate);
+    }
+    bool
+    IsRendering() const override
+    {
+        return m_state.load() == RenderState::Run;
+    }
+    RenderState
+    State() const
+    {
+        return m_state.load();
+    }
 
-        static std::shared_ptr<Renderer> CreateRenderer(const PluginContext &ctx);
+    static std::shared_ptr<Renderer> CreateRenderer(const PluginContext &ctx);
 
-    private:
-        std::atomic<RenderState> m_state{RenderState::Run};
-        // Set by the render loop while it waits in the Pause state.
-        std::atomic<bool> m_parked{false};
-    };
+  private:
+    std::atomic<RenderState> m_state{ RenderState::Run };
+    // Set by the render loop while it waits in the Pause state.
+    std::atomic<bool> m_parked{ false };
+};
 
 } // namespace lux2
 

@@ -32,31 +32,35 @@
 
 using namespace lux2;
 
-namespace {
+namespace
+{
 
 int g_failures = 0;
 
-void Check(bool cond, const char *what)
+void
+Check(bool cond, const char *what)
 {
     if (!cond)
-    {
-        std::cerr << "  FAIL: " << what << std::endl;
-        ++g_failures;
-    }
+        {
+            std::cerr << "  FAIL: " << what << std::endl;
+            ++g_failures;
+        }
     else
-    {
-        std::cout << "  ok:   " << what << std::endl;
-    }
+        {
+            std::cout << "  ok:   " << what << std::endl;
+        }
 }
 
-bool Close(float a, float b, float tol = 1e-4f)
+bool
+Close(float a, float b, float tol = 1e-4f)
 {
     return std::fabs(a - b) <= tol * (1.f + std::fabs(a) + std::fabs(b));
 }
 
 // Broadcast a scalar splat of a monochromatic spectrum value at wl.
-void SplatOne(Film &film, float px, float py, float wl, float L, float alpha,
-              float weight)
+void
+SplatOne(Film &film, float px, float py, float wl, float L, float alpha,
+         float weight)
 {
     SpectrumWavelengthsP sw;
     sw.FromWavelength(FloatP(wl));
@@ -65,7 +69,8 @@ void SplatOne(Film &film, float px, float py, float wl, float L, float alpha,
 }
 
 // Sum a beauty channel across the active group.
-double SumChannel(const HugeVector<float> &v)
+double
+SumChannel(const HugeVector<float> &v)
 {
     double s = 0.0;
     for (float x : v)
@@ -74,14 +79,16 @@ double SumChannel(const HugeVector<float> &v)
 }
 
 // Build an 8x8 film with a Gaussian filter.
-FlexImageFilm MakeFilm(GaussianFilter &f)
+FlexImageFilm
+MakeFilm(GaussianFilter &f)
 {
-    const float full[4] = {0.f, 1.f, 0.f, 1.f};
+    const float full[4] = { 0.f, 1.f, 0.f, 1.f };
     return FlexImageFilm(8, 8, &f, full, "out", false);
 }
 
 // Beauty-only round-trip: splat, write to a stream, merge into a fresh film.
-void TestBeautyRoundTrip()
+void
+TestBeautyRoundTrip()
 {
     std::cout << "[beauty round-trip]" << std::endl;
     GaussianFilter f(2.f, 2.f, 2.f);
@@ -89,8 +96,8 @@ void TestBeautyRoundTrip()
 
     // A handful of deterministic splats across distinct pixels.
     for (int i = 0; i < 8; ++i)
-        SplatOne(src, float(i) + 0.5f, float(i) + 0.5f, 550.f,
-                 float(1 + i), 1.f, 1.f);
+        SplatOne(src, float(i) + 0.5f, float(i) + 0.5f, 550.f, float(1 + i),
+                 1.f, 1.f);
     src.AddSampleCount(8.0);
 
     // Serialize to an in-memory FLM stream via the file path (temp file).
@@ -109,14 +116,14 @@ void TestBeautyRoundTrip()
     // Beauty channels must match the source exactly (no light to fold).
     bool xOk = true, yOk = true, wOk = true;
     for (size_t i = 0; i < src.BufX().size(); ++i)
-    {
-        if (!Close(src.BufX()[i], dst.BufX()[i]))
-            xOk = false;
-        if (!Close(src.BufY()[i], dst.BufY()[i]))
-            yOk = false;
-        if (!Close(src.BufWeight()[i], dst.BufWeight()[i]))
-            wOk = false;
-    }
+        {
+            if (!Close(src.BufX()[i], dst.BufX()[i]))
+                xOk = false;
+            if (!Close(src.BufY()[i], dst.BufY()[i]))
+                yOk = false;
+            if (!Close(src.BufWeight()[i], dst.BufWeight()[i]))
+                wOk = false;
+        }
     Check(xOk, "BufX restored");
     Check(yOk, "BufY restored");
     Check(wOk, "BufWeight restored");
@@ -129,7 +136,8 @@ void TestBeautyRoundTrip()
 // Light fold: with light splats present, the folded beauty must equal
 // bX + lXYZ*invP*w so that a merge (which zeroes lXYZ) reproduces the same
 // composite. We verify the folded BufY equals the source's composite mean.
-void TestLightFold()
+void
+TestLightFold()
 {
     std::cout << "[light fold]" << std::endl;
     GaussianFilter f(2.f, 2.f, 2.f);
@@ -167,7 +175,8 @@ void TestLightFold()
 }
 
 // A second merge into an already-populated film must accumulate (resume).
-void TestResumeAccumulates()
+void
+TestResumeAccumulates()
 {
     std::cout << "[resume accumulates]" << std::endl;
     GaussianFilter f(2.f, 2.f, 2.f);
@@ -195,14 +204,15 @@ void TestResumeAccumulates()
 // In-memory buffer round-trip: WriteFilmToBuffer must produce a gzip stream
 // identical in content to the file path, mergeable via MergeFilmFromStream.
 // This mirrors the luxSaveFLMToStream / luxUpdateFLMFromStream C-API path.
-void TestWriteFilmToBuffer()
+void
+TestWriteFilmToBuffer()
 {
     std::cout << "[write film to buffer]" << std::endl;
     GaussianFilter f(2.f, 2.f, 2.f);
     FlexImageFilm src = MakeFilm(f);
     for (int i = 0; i < 8; ++i)
-        SplatOne(src, float(i) + 0.5f, float(7 - i) + 0.5f, 550.f,
-                 float(2 + i), 1.f, 1.f);
+        SplatOne(src, float(i) + 0.5f, float(7 - i) + 0.5f, 550.f, float(2 + i),
+                 1.f, 1.f);
     src.AddSampleCount(6.0);
 
     unsigned int size = 0;
@@ -221,12 +231,12 @@ void TestWriteFilmToBuffer()
 
     bool yOk = true, wOk = true;
     for (size_t i = 0; i < src.BufY().size(); ++i)
-    {
-        if (!Close(src.BufY()[i], dst.BufY()[i]))
-            yOk = false;
-        if (!Close(src.BufWeight()[i], dst.BufWeight()[i]))
-            wOk = false;
-    }
+        {
+            if (!Close(src.BufY()[i], dst.BufY()[i]))
+                yOk = false;
+            if (!Close(src.BufWeight()[i], dst.BufWeight()[i]))
+                wOk = false;
+        }
     Check(yOk, "buffer merge restores BufY");
     Check(wOk, "buffer merge restores BufWeight");
 
@@ -235,7 +245,8 @@ void TestWriteFilmToBuffer()
 
 } // namespace
 
-int main()
+int
+main()
 {
     TestBeautyRoundTrip();
     TestLightFold();
@@ -243,10 +254,10 @@ int main()
     TestWriteFilmToBuffer();
 
     if (g_failures == 0)
-    {
-        std::cout << "ALL FLM FILM CHECKS PASSED" << std::endl;
-        return 0;
-    }
+        {
+            std::cout << "ALL FLM FILM CHECKS PASSED" << std::endl;
+            return 0;
+        }
     std::cerr << g_failures << " FLM FILM CHECK(S) FAILED" << std::endl;
     return 1;
 }

@@ -38,11 +38,12 @@
 namespace lux2
 {
 
-    void SPPMRenderer::Render(const Scene &scene, SurfaceIntegrator &integrator)
-    {
-        m_state.store(SppmRenderState::Run);
+void
+SPPMRenderer::Render(const Scene &scene, SurfaceIntegrator &integrator)
+{
+    m_state.store(SppmRenderState::Run);
 
-        if (!integrator.WholeFrame())
+    if (!integrator.WholeFrame())
         {
             LOG(LUX_ERROR, LUX_SYNTAX)
                 << "SPPMRenderer requires a full frame surface integrator "
@@ -50,68 +51,73 @@ namespace lux2
             return;
         }
 
-        Film &film = scene.GetFilm();
-        const Sampler &protoSampler = scene.GetSampler();
+    Film &film = scene.GetFilm();
+    const Sampler &protoSampler = scene.GetSampler();
 
-        RenderThreadPool &pool = RenderThreadPool::Get();
-        if (pool.Count() == 0)
-            pool.Init(0); // default == hardware_concurrency
+    RenderThreadPool &pool = RenderThreadPool::Get();
+    if (pool.Count() == 0)
+        pool.Init(0); // default == hardware_concurrency
 
-        const int haltSpp = film.HaltSpp();
-        const int haltTime = film.HaltTime();
-        const auto startTime = std::chrono::steady_clock::now();
+    const int haltSpp = film.HaltSpp();
+    const int haltTime = film.HaltTime();
+    const auto startTime = std::chrono::steady_clock::now();
 
-        integrator.Start(scene);
+    integrator.Start(scene);
 
-        // One pass == one sample per pixel.
-        const double pixelCount =
-            double(film.XCount()) * double(film.YCount());
-        std::unique_ptr<Sampler> sampler = protoSampler.Clone();
-        pool.RunInArena([&]
-                        {
-            uint32_t wpass = 0;
-            while (m_state.load() != SppmRenderState::Terminate)
+    // One pass == one sample per pixel.
+    const double pixelCount = double(film.XCount()) * double(film.YCount());
+    std::unique_ptr<Sampler> sampler = protoSampler.Clone();
+    pool.RunInArena(
+        [&]
             {
-                if (haltTime > 0 &&
-                    std::chrono::duration<double>(
-                        std::chrono::steady_clock::now() - startTime)
-                            .count() >= double(haltTime))
-                {
-                    break;
-                }
-                // Global ticket drives halt and sample identity; the local
-                // pass drives node schedules.
-                const uint64_t ticket =
-                    ClaimPass(scene.GetActiveGroup(), uint64_t(wpass));
-                if (haltSpp > 0 && ticket >= uint64_t(haltSpp))
-                    break;
-                integrator.RenderPass(scene, film, *sampler, wpass, ticket);
-                film.AddSampleCount(pixelCount);
-                film.NotePassComplete();
-                ++wpass;
-                // RenderPass has returned, so the film is no longer being written.
-                if (m_state.load() == SppmRenderState::Pause)
-                {
-                    m_parked.store(true, std::memory_order_release);
-                    while (m_state.load() == SppmRenderState::Pause)
-                        std::this_thread::sleep_for(
-                            std::chrono::milliseconds(1));
-                    m_parked.store(false, std::memory_order_release);
-                }
-            } });
-        integrator.End(scene);
-        // Halt reached (or terminated), no longer rendering.
-        if (m_state.load() != SppmRenderState::Terminate)
-            m_state.store(SppmRenderState::Done);
-    }
+                uint32_t wpass = 0;
+                while (m_state.load() != SppmRenderState::Terminate)
+                    {
+                        if (haltTime > 0
+                            && std::chrono::duration<double>(
+                                   std::chrono::steady_clock::now() - startTime)
+                                       .count()
+                                   >= double(haltTime))
+                            {
+                                break;
+                            }
+                        // Global ticket drives halt and sample identity; the
+                        // local pass drives node schedules.
+                        const uint64_t ticket = ClaimPass(
+                            scene.GetActiveGroup(), uint64_t(wpass));
+                        if (haltSpp > 0 && ticket >= uint64_t(haltSpp))
+                            break;
+                        integrator.RenderPass(scene, film, *sampler, wpass,
+                                              ticket);
+                        film.AddSampleCount(pixelCount);
+                        film.NotePassComplete();
+                        ++wpass;
+                        // RenderPass has returned, so the film is no longer
+                        // being written.
+                        if (m_state.load() == SppmRenderState::Pause)
+                            {
+                                m_parked.store(true, std::memory_order_release);
+                                while (m_state.load() == SppmRenderState::Pause)
+                                    std::this_thread::sleep_for(
+                                        std::chrono::milliseconds(1));
+                                m_parked.store(false,
+                                               std::memory_order_release);
+                            }
+                    }
+            });
+    integrator.End(scene);
+    // Halt reached (or terminated), no longer rendering.
+    if (m_state.load() != SppmRenderState::Terminate)
+        m_state.store(SppmRenderState::Done);
+}
 
-    std::shared_ptr<Renderer> SPPMRenderer::CreateRenderer(
-        const PluginContext &ctx)
-    {
-        (void)ctx;
-        return std::make_shared<SPPMRenderer>();
-    }
+std::shared_ptr<Renderer>
+SPPMRenderer::CreateRenderer(const PluginContext &ctx)
+{
+    (void)ctx;
+    return std::make_shared<SPPMRenderer>();
+}
 
-    LUX2_REGISTER_RENDERER(SPPMRenderer, "sppm");
+LUX2_REGISTER_RENDERER(SPPMRenderer, "sppm");
 
 } // namespace lux2

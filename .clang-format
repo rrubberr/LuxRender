@@ -1,0 +1,13 @@
+---
+# LuxRender formatting is GNU-ish.
+BasedOnStyle: GNU
+ColumnLimit: 80
+UseTab: Never
+IndentWidth: 4
+NamespaceIndentation: None
+PointerAlignment: Right
+DerivePointerAlignment: false
+SpaceBeforeParens: ControlStatements
+MaxEmptyLinesToKeep: 3
+SortIncludes: Never
+BreakStringLiterals: false

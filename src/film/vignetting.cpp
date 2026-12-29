@@ -32,51 +32,51 @@
 namespace lux2
 {
 
-    void VignettingEffect::ApplyRGB(std::vector<RGBColor> &rgb,
-                                    const FilmEffectContext &ctx)
-    {
-        if (!Active())
-            return;
+void
+VignettingEffect::ApplyRGB(std::vector<RGBColor> &rgb,
+                           const FilmEffectContext &ctx)
+{
+    if (!Active())
+        return;
 
-        const int w = ctx.xCount, h = ctx.yCount;
-        const float invXRes = 1.f / float(ctx.xRes);
-        const float invYRes = 1.f / float(ctx.yRes);
-        const float scale = m_scale;
-        RGBColor *out = rgb.data();
+    const int w = ctx.xCount, h = ctx.yCount;
+    const float invXRes = 1.f / float(ctx.xRes);
+    const float invYRes = 1.f / float(ctx.yRes);
+    const float scale = m_scale;
+    RGBColor *out = rgb.data();
 
-        tbb::parallel_for(tbb::blocked_range<int>(0, h),
-                          [&](const tbb::blocked_range<int> &rows)
-                          {
-                              for (int y = rows.begin(); y < rows.end(); ++y)
-                              {
-                                  // Full frame normalized coordinates.
-                                  const float ny =
-                                      (ctx.yStart + y) * invYRes - 0.5f;
-                                  for (int x = 0; x < w; ++x)
-                                  {
-                                      const float nx =
-                                          (ctx.xStart + x) * invXRes - 0.5f;
-                                      const float t =
-                                          std::sqrt(nx * nx + ny * ny);
+    tbb::parallel_for(
+        tbb::blocked_range<int>(0, h),
+        [&](const tbb::blocked_range<int> &rows)
+            {
+                for (int y = rows.begin(); y < rows.end(); ++y)
+                    {
+                        // Full frame normalized coordinates.
+                        const float ny = (ctx.yStart + y) * invYRes - 0.5f;
+                        for (int x = 0; x < w; ++x)
+                            {
+                                const float nx
+                                    = (ctx.xStart + x) * invXRes - 0.5f;
+                                const float t = std::sqrt(nx * nx + ny * ny);
 
-                                      // Legacy: vWeight = luxrays::Lerp(
-                                      // invNt, 1 - scale, 1); enoki::lerp
-                                      // takes the parameter last.
-                                      const float invNtOffset =
-                                          1.f - std::fabs(t) * 1.42f;
-                                      const float vWeight = enoki::lerp(
-                                          1.f - scale, 1.f, invNtOffset);
+                                // Legacy: vWeight = luxrays::Lerp(
+                                // invNt, 1 - scale, 1); enoki::lerp
+                                // takes the parameter last.
+                                const float invNtOffset
+                                    = 1.f - std::fabs(t) * 1.42f;
+                                const float vWeight = enoki::lerp(
+                                    1.f - scale, 1.f, invNtOffset);
 
-                                      out[size_t(y) * w + x] *= vWeight;
-                                  }
-                              }
-                          });
-    }
+                                out[size_t(y) * w + x] *= vWeight;
+                            }
+                    }
+            });
+}
 
-    void VignettingEffect::SetParameterValue(luxComponentParameters param,
-                                             double value)
-    {
-        switch (param)
+void
+VignettingEffect::SetParameterValue(luxComponentParameters param, double value)
+{
+    switch (param)
         {
         case LUX_FILM_VIGNETTING_ENABLED:
             m_enabled = value != 0.f;
@@ -87,12 +87,13 @@ namespace lux2
         default:
             break;
         }
-    }
+}
 
-    bool VignettingEffect::TryGetParameterValue(luxComponentParameters param,
-                                                double &out) const
-    {
-        switch (param)
+bool
+VignettingEffect::TryGetParameterValue(luxComponentParameters param,
+                                       double &out) const
+{
+    switch (param)
         {
         case LUX_FILM_VIGNETTING_ENABLED:
             out = m_enabled ? 1.0 : 0.0;
@@ -103,16 +104,16 @@ namespace lux2
         default:
             return false;
         }
-    }
+}
 
-    std::unique_ptr<FilmEffect>
-    VignettingEffect::CreateFilmEffect(const ParamSet &ps)
-    {
-        return std::make_unique<VignettingEffect>(
-            ps.FindOneBool("vignetting_enabled", false),
-            ps.FindOneFloat("vignetting_scale", 0.4f));
-    }
+std::unique_ptr<FilmEffect>
+VignettingEffect::CreateFilmEffect(const ParamSet &ps)
+{
+    return std::make_unique<VignettingEffect>(
+        ps.FindOneBool("vignetting_enabled", false),
+        ps.FindOneFloat("vignetting_scale", 0.4f));
+}
 
-    LUX2_REGISTER_FILM_EFFECT(VignettingEffect, "vignetting");
+LUX2_REGISTER_FILM_EFFECT(VignettingEffect, "vignetting");
 
 } // namespace lux2

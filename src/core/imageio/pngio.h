@@ -31,18 +31,17 @@
 namespace lux2
 {
 
-    class ColorSystem;
+class ColorSystem;
 
-    bool WritePngImage(int channeltype, bool bit16, const std::string &name,
-                       const std::vector<RGBColor> &pixels,
-                       const std::vector<float> &alpha,
-                       int xPixelCount, int yPixelCount,
-                       int xResolution, int yResolution,
-                       int xPixelStart, int yPixelStart,
-                       const ColorSystem &cSystem, float screenGamma);
+bool WritePngImage(int channeltype, bool bit16, const std::string &name,
+                   const std::vector<RGBColor> &pixels,
+                   const std::vector<float> &alpha, int xPixelCount,
+                   int yPixelCount, int xResolution, int yResolution,
+                   int xPixelStart, int yPixelStart, const ColorSystem &cSystem,
+                   float screenGamma);
 
-    bool ReadPngImage(const std::string &name, ImageData *out,
-                      float *gamma = nullptr);
+bool ReadPngImage(const std::string &name, ImageData *out,
+                  float *gamma = nullptr);
 
 } // namespace lux2
 

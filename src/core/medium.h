@@ -37,239 +37,228 @@
 namespace lux2
 {
 
-    // ---------------------------------------------------------------------------
-    // MediumFlags
-    // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// MediumFlags
+// ---------------------------------------------------------------------------
 
-    enum MediumFlags : uint32_t
+enum MediumFlags : uint32_t
+{
+    MF_Analytic = 1, // Closed form tau/flight (homogeneous, exponential)
+    MF_Tracked = 2,  // DDA and null-collision tracking (heterogeneous, grid)
+    MF_Emissive = 4, // Lve != 0 somewhere
+    MF_Bounded = 8   // Has a finite AABB (region, mesh)
+};
+
+// ---------------------------------------------------------------------------
+// MediumSampleP
+// ---------------------------------------------------------------------------
+
+template <typename Value> struct MediumSample
+{
+    using FloatP = Value;
+    using MaskP = enoki::mask_t<Value>;
+    using Point3fP = Point<Value, 3>;
+    using SWCSpectrumP = Value;
+
+    FloatP d;              // Event distance from t0
+    Point3fP p;            // World space scatter position
+    MaskP scattered;       // True where a scattering event occurred
+    MaskP absorbed;        // Absorbed, or budget exhausted
+    SWCSpectrumP weight;   // Throughput factor after the event
+    SWCSpectrumP emission; // Radiance gathered over the flight
+    SWCSpectrumP sigma_s;  // Scattering coefficient at the event
+    SWCSpectrumP sigma_t;  // Total coefficient at the event
+    FloatP k;              // Schlick k at the event
+
+    ENOKI_STRUCT(MediumSample, d, p, scattered, absorbed, weight, emission,
+                 sigma_s, sigma_t, k)
+};
+
+using MediumSampleP = MediumSample<FloatP>;
+
+// Reset a MediumSampleP to the "escape, no event" state.
+inline void
+ClearMediumSample(MediumSampleP *s, const FloatP &t1)
+{
+    s->d = t1;
+    s->p = Point3fP(0.f);
+    s->scattered = MaskP(false);
+    s->absorbed = MaskP(false);
+    s->weight = SWCSpectrumP(1.f);
+    s->emission = SWCSpectrumP(0.f);
+    s->sigma_s = SWCSpectrumP(0.f);
+    s->sigma_t = SWCSpectrumP(0.f);
+    s->k = FloatP(0.f);
+}
+
+// ---------------------------------------------------------------------------
+// Coefficient bundle and walk state
+// ---------------------------------------------------------------------------
+
+template <typename Value> struct MediumCoeffsT
+{
+    using SWCSpectrumP = Value;
+
+    SWCSpectrumP sa, ss, Le;
+
+    ENOKI_STRUCT(MediumCoeffsT, sa, ss, Le)
+};
+
+using MediumCoeffs = MediumCoeffsT<FloatP>;
+
+template <typename Value> struct MajorantStateT
+{
+    using FloatP = Value;
+    using MajorantDDA = MajorantDDAT<Value>;
+
+    MajorantDDA dda;
+    FloatP tStart; // first param inside the majorant support
+    FloatP tEnd;   // end of the current segment
+    FloatP sigBar; // sigmacbar for the current cell (0 => no segments)
+
+    ENOKI_STRUCT(MajorantStateT, dda, tStart, tEnd, sigBar)
+};
+
+using MajorantState = MajorantStateT<FloatP>;
+
+// ---------------------------------------------------------------------------
+// Medium abstract interface
+// ---------------------------------------------------------------------------
+
+class Medium
+{
+  public:
+    virtual ~Medium() = default;
+
+    // Bitwise OR of MediumFlags.
+    virtual uint32_t flags() const = 0;
+
+    // True if the medium contributes nothing anywhere.
+    virtual bool
+    IsVacuum() const
     {
-        MF_Analytic = 1, // Closed form tau/flight (homogeneous, exponential)
-        MF_Tracked = 2,  // DDA and null-collision tracking (heterogeneous, grid)
-        MF_Emissive = 4, // Lve != 0 somewhere
-        MF_Bounded = 8   // Has a finite AABB (region, mesh)
-    };
-
-    // ---------------------------------------------------------------------------
-    // MediumSampleP
-    // ---------------------------------------------------------------------------
-
-    template <typename Value>
-    struct MediumSample
-    {
-        using FloatP = Value;
-        using MaskP = enoki::mask_t<Value>;
-        using Point3fP = Point<Value, 3>;
-        using SWCSpectrumP = Value;
-
-        FloatP d;              // Event distance from t0
-        Point3fP p;            // World space scatter position
-        MaskP scattered;       // True where a scattering event occurred
-        MaskP absorbed;        // Absorbed, or budget exhausted
-        SWCSpectrumP weight;   // Throughput factor after the event
-        SWCSpectrumP emission; // Radiance gathered over the flight
-        SWCSpectrumP sigma_s;  // Scattering coefficient at the event
-        SWCSpectrumP sigma_t;  // Total coefficient at the event
-        FloatP k;              // Schlick k at the event
-
-        ENOKI_STRUCT(MediumSample, d, p, scattered, absorbed, weight, emission,
-                     sigma_s, sigma_t, k)
-    };
-
-    using MediumSampleP = MediumSample<FloatP>;
-
-    // Reset a MediumSampleP to the "escape, no event" state.
-    inline void ClearMediumSample(MediumSampleP *s, const FloatP &t1)
-    {
-        s->d = t1;
-        s->p = Point3fP(0.f);
-        s->scattered = MaskP(false);
-        s->absorbed = MaskP(false);
-        s->weight = SWCSpectrumP(1.f);
-        s->emission = SWCSpectrumP(0.f);
-        s->sigma_s = SWCSpectrumP(0.f);
-        s->sigma_t = SWCSpectrumP(0.f);
-        s->k = FloatP(0.f);
+        return false;
     }
 
-    // ---------------------------------------------------------------------------
-    // Coefficient bundle and walk state
-    // ---------------------------------------------------------------------------
-
-    template <typename Value>
-    struct MediumCoeffsT
+    // Bounding box in world space.
+    virtual BBox
+    Bounds() const
     {
-        using SWCSpectrumP = Value;
+        return BBox();
+    }
 
-        SWCSpectrumP sa, ss, Le;
+    // -----------------------------------------------------------------
+    // Coefficient queries at a point
+    // -----------------------------------------------------------------
 
-        ENOKI_STRUCT(MediumCoeffsT, sa, ss, Le)
-    };
+    virtual SWCSpectrumP SigmaA(const SpectrumWavelengthsP &sw,
+                                const Point3fP &p, MaskP active) const = 0;
 
-    using MediumCoeffs = MediumCoeffsT<FloatP>;
+    virtual SWCSpectrumP SigmaS(const SpectrumWavelengthsP &sw,
+                                const Point3fP &p, MaskP active) const = 0;
 
-    template <typename Value>
-    struct MajorantStateT
+    // Emitted radiance per unit length at point p.
+    virtual SWCSpectrumP
+    Lve(const SpectrumWavelengthsP &sw, const Point3fP &p, MaskP active) const
     {
-        using FloatP = Value;
-        using MajorantDDA = MajorantDDAT<Value>;
+        return SWCSpectrumP(0.f);
+    }
 
-        MajorantDDA dda;
-        FloatP tStart; // first param inside the majorant support
-        FloatP tEnd;   // end of the current segment
-        FloatP sigBar; // sigmacbar for the current cell (0 => no segments)
+    // -----------------------------------------------------------------
+    // Fused flight sampling
+    // -----------------------------------------------------------------
 
-        ENOKI_STRUCT(MajorantStateT, dda, tStart, tEnd, sigBar)
-    };
+    // Sample an interaction within [t0, t1].
+    virtual void SampleInteraction(const SpectrumWavelengthsP &sw,
+                                   const RayP &ray, const FloatP &t0,
+                                   const FloatP &t1, const FloatP &u_flight,
+                                   RNGP &rng, MediumSampleP *out,
+                                   MaskP active) const = 0;
 
-    using MajorantState = MajorantStateT<FloatP>;
+    // -----------------------------------------------------------------
+    // Transmittance over [t0, t1]
+    // -----------------------------------------------------------------
 
-    // ---------------------------------------------------------------------------
-    // Medium abstract interface
-    // ---------------------------------------------------------------------------
-
-    class Medium
-    {
-    public:
-        virtual ~Medium() = default;
-
-        // Bitwise OR of MediumFlags.
-        virtual uint32_t flags() const = 0;
-
-        // True if the medium contributes nothing anywhere.
-        virtual bool IsVacuum() const { return false; }
-
-        // Bounding box in world space.
-        virtual BBox Bounds() const { return BBox(); }
-
-        // -----------------------------------------------------------------
-        // Coefficient queries at a point
-        // -----------------------------------------------------------------
-
-        virtual SWCSpectrumP SigmaA(const SpectrumWavelengthsP &sw,
-                                    const Point3fP &p,
-                                    MaskP active) const = 0;
-
-        virtual SWCSpectrumP SigmaS(const SpectrumWavelengthsP &sw,
-                                    const Point3fP &p,
-                                    MaskP active) const = 0;
-
-        // Emitted radiance per unit length at point p.
-        virtual SWCSpectrumP Lve(const SpectrumWavelengthsP &sw,
-                                 const Point3fP &p,
-                                 MaskP active) const
-        {
-            return SWCSpectrumP(0.f);
-        }
-
-        // -----------------------------------------------------------------
-        // Fused flight sampling
-        // -----------------------------------------------------------------
-
-        // Sample an interaction within [t0, t1].
-        virtual void SampleInteraction(const SpectrumWavelengthsP &sw,
-                                       const RayP &ray,
-                                       const FloatP &t0,
-                                       const FloatP &t1,
-                                       const FloatP &u_flight,
-                                       RNGP &rng,
-                                       MediumSampleP *out,
+    // Closed form or ratio tracking.
+    virtual SWCSpectrumP Transmittance(const SpectrumWavelengthsP &sw,
+                                       const RayP &ray, const FloatP &t0,
+                                       const FloatP &t1, RNGP &rng,
                                        MaskP active) const = 0;
 
-        // -----------------------------------------------------------------
-        // Transmittance over [t0, t1]
-        // -----------------------------------------------------------------
+    // -----------------------------------------------------------------
+    // Optical depth
+    // -----------------------------------------------------------------
 
-        // Closed form or ratio tracking.
-        virtual SWCSpectrumP Transmittance(
-            const SpectrumWavelengthsP &sw,
-            const RayP &ray,
-            const FloatP &t0,
-            const FloatP &t1,
-            RNGP &rng,
-            MaskP active) const = 0;
+    virtual SWCSpectrumP
+    Tau(const RayP &ray, const FloatP &t0, const FloatP &t1, MaskP active) const
+    {
+        return SWCSpectrumP(0.f);
+    }
 
-        // -----------------------------------------------------------------
-        // Optical depth
-        // -----------------------------------------------------------------
+    // -----------------------------------------------------------------
+    // Phase function (Schlick)
+    // -----------------------------------------------------------------
 
-        virtual SWCSpectrumP Tau(const RayP &ray,
-                                 const FloatP &t0,
-                                 const FloatP &t1,
-                                 MaskP active) const
-        {
-            return SWCSpectrumP(0.f);
-        }
+    // Evaluate the phase pdf at a point for a (wo, wi) pair.
+    virtual FloatP PhasePdf(const SpectrumWavelengthsP &sw, const Point3fP &p,
+                            const Vector3fP &wo, const Vector3fP &wi,
+                            MaskP active) const = 0;
 
-        // -----------------------------------------------------------------
-        // Phase function (Schlick)
-        // -----------------------------------------------------------------
+    // -----------------------------------------------------------------
+    // Tracked loop interface
+    // -----------------------------------------------------------------
 
-        // Evaluate the phase pdf at a point for a (wo, wi) pair.
-        virtual FloatP PhasePdf(const SpectrumWavelengthsP &sw,
-                                const Point3fP &p,
-                                const Vector3fP &wo,
-                                const Vector3fP &wi,
-                                MaskP active) const = 0;
+    // Wrap the three coefficient queries.
+    virtual void
+    Coeffs(const SpectrumWavelengthsP &sw, const Point3fP &p, MaskP active,
+           MediumCoeffs *out) const
+    {
+        out->sa = SigmaA(sw, p, active);
+        out->ss = SigmaS(sw, p, active);
+        out->Le = Lve(sw, p, active);
+    }
 
-        // -----------------------------------------------------------------
-        // Tracked loop interface
-        // -----------------------------------------------------------------
+    // Begin a majorant walk over [t0, t1].
+    virtual void
+    MajorantBegin(const RayP &ray, const FloatP &t0, const FloatP &t1,
+                  MajorantState &ms, MaskP active) const
+    {
+        static_cast<void>(ray);
+        static_cast<void>(t0);
+        static_cast<void>(t1);
+        ms.tStart = t0;
+        ms.tEnd = t0;
+        ms.sigBar = FloatP(0.f);
+    }
 
-        // Wrap the three coefficient queries.
-        virtual void Coeffs(const SpectrumWavelengthsP &sw,
-                            const Point3fP &p,
-                            MaskP active,
-                            MediumCoeffs *out) const
-        {
-            out->sa = SigmaA(sw, p, active);
-            out->ss = SigmaS(sw, p, active);
-            out->Le = Lve(sw, p, active);
-        }
+    // Advance to the next segment.
+    virtual MaskP
+    MajorantNext(MajorantState &ms, MaskP active) const
+    {
+        static_cast<void>(ms);
+        static_cast<void>(active);
+        return MaskP(false);
+    }
 
-        // Begin a majorant walk over [t0, t1].
-        virtual void MajorantBegin(const RayP &ray,
-                                   const FloatP &t0,
-                                   const FloatP &t1,
-                                   MajorantState &ms,
-                                   MaskP active) const
-        {
-            static_cast<void>(ray);
-            static_cast<void>(t0);
-            static_cast<void>(t1);
-            ms.tStart = t0;
-            ms.tEnd = t0;
-            ms.sigBar = FloatP(0.f);
-        }
+    // -----------------------------------------------------------------
+    // Bounding volume intersection
+    // -----------------------------------------------------------------
 
-        // Advance to the next segment.
-        virtual MaskP MajorantNext(MajorantState &ms, MaskP active) const
-        {
-            static_cast<void>(ms);
-            static_cast<void>(active);
-            return MaskP(false);
-        }
+    // Writes entry/exit distances and a hit mask.
+    virtual void
+    IntersectAABB(const RayP &ray, FloatP *t0, FloatP *t1, MaskP *hit,
+                  MaskP active) const
+    {
+        *t0 = ray.mint;
+        *t1 = FloatP(INF_F);
+        *hit = active;
+    }
 
-        // -----------------------------------------------------------------
-        // Bounding volume intersection
-        // -----------------------------------------------------------------
+    ENOKI_CALL_SUPPORT_FRIEND()
+};
 
-        // Writes entry/exit distances and a hit mask.
-        virtual void IntersectAABB(const RayP &ray,
-                                   FloatP *t0,
-                                   FloatP *t1,
-                                   MaskP *hit,
-                                   MaskP active) const
-        {
-            *t0 = ray.mint;
-            *t1 = FloatP(INF_F);
-            *hit = active;
-        }
-
-        ENOKI_CALL_SUPPORT_FRIEND()
-    };
-
-    // Type for enoki::call dispatch.
-    using MediumPtr = PtrArray<Medium>;
+// Type for enoki::call dispatch.
+using MediumPtr = PtrArray<Medium>;
 
 } // namespace lux2
 

@@ -27,35 +27,37 @@
 namespace lux2
 {
 
-    FloatP RegularSPDTable::SampleP(const FloatP &lambda) const
-    {
-        const int n = static_cast<int>(m_samples.size());
-        if (n <= 1)
-            return FloatP(0.f);
+FloatP
+RegularSPDTable::SampleP(const FloatP &lambda) const
+{
+    const int n = static_cast<int>(m_samples.size());
+    if (n <= 1)
+        return FloatP(0.f);
 
-        // x in [0, n-1] for in range wavelengths.
-        const FloatP x = (lambda - FloatP(m_min)) * FloatP(m_invDelta);
-        const Int32P b0f = enoki::floor2int<Int32P>(x);
-        // Clamp gather indices to the table.
-        const Int32P b0 = clamp(b0f, Int32P(0), Int32P(n - 1));
-        const Int32P b1 = min(b0 + 1, Int32P(n - 1));
-        const FloatP lo = gather<FloatP>(m_samples.data(), b0);
-        const FloatP hi = gather<FloatP>(m_samples.data(), b1);
-        const FloatP dx = x - FloatP(b0);
-        const FloatP v = lo + dx * (hi - lo);
+    // x in [0, n-1] for in range wavelengths.
+    const FloatP x = (lambda - FloatP(m_min)) * FloatP(m_invDelta);
+    const Int32P b0f = enoki::floor2int<Int32P>(x);
+    // Clamp gather indices to the table.
+    const Int32P b0 = clamp(b0f, Int32P(0), Int32P(n - 1));
+    const Int32P b1 = min(b0 + 1, Int32P(n - 1));
+    const FloatP lo = gather<FloatP>(m_samples.data(), b0);
+    const FloatP hi = gather<FloatP>(m_samples.data(), b1);
+    const FloatP dx = x - FloatP(b0);
+    const FloatP v = lo + dx * (hi - lo);
 
-        // OOB wavelengths sample to zero.
-        const MaskP inRange = (lambda >= FloatP(m_min)) & (lambda <= FloatP(m_max));
-        return enoki::select(inRange, v, FloatP(0.f));
-    }
+    // OOB wavelengths sample to zero.
+    const MaskP inRange = (lambda >= FloatP(m_min)) & (lambda <= FloatP(m_max));
+    return enoki::select(inRange, v, FloatP(0.f));
+}
 
-    float RegularSPDTable::Luminance() const
-    {
-        // SPD::Y(): sum over the CIE grid of Sample(lambda) * CIE_Y, scaled by 683.
-        float y = 0.f;
-        for (unsigned int i = 0; i < nCIE; ++i)
-            y += Sample(float(CIEstart + i)) * CIE_Y[i];
-        return y * 683.f;
-    }
+float
+RegularSPDTable::Luminance() const
+{
+    // SPD::Y(): sum over the CIE grid of Sample(lambda) * CIE_Y, scaled by 683.
+    float y = 0.f;
+    for (unsigned int i = 0; i < nCIE; ++i)
+        y += Sample(float(CIEstart + i)) * CIE_Y[i];
+    return y * 683.f;
+}
 
 } // namespace lux2

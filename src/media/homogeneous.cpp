@@ -28,19 +28,19 @@
 
 namespace lux2
 {
-    std::shared_ptr<Medium> HomogeneousMedium::CreateMedium(
-        const PluginContext &ctx)
-    {
-        const ParamSet &params = ctx.Params();
-        const RGBColor sa = params.FindOneRGBColor("sigma_a", RGBColor(0.f));
-        const RGBColor ss = params.FindOneRGBColor("sigma_s", RGBColor(0.f));
-        const float g = params.FindOneFloat("g", 0.f);
-        const RGBColor le = params.FindOneRGBColor("Le", RGBColor(0.f));
+std::shared_ptr<Medium>
+HomogeneousMedium::CreateMedium(const PluginContext &ctx)
+{
+    const ParamSet &params = ctx.Params();
+    const RGBColor sa = params.FindOneRGBColor("sigma_a", RGBColor(0.f));
+    const RGBColor ss = params.FindOneRGBColor("sigma_s", RGBColor(0.f));
+    const float g = params.FindOneFloat("g", 0.f);
+    const RGBColor le = params.FindOneRGBColor("Le", RGBColor(0.f));
 
-        // p0/p1 is a region concept applied by the scene's
-        // region path via SetBound.
-        return std::make_shared<HomogeneousMedium>(sa, ss, g, le);
-    }
+    // p0/p1 is a region concept applied by the scene's
+    // region path via SetBound.
+    return std::make_shared<HomogeneousMedium>(sa, ss, g, le);
+}
 
 } // namespace lux2
 

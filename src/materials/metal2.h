@@ -33,72 +33,75 @@
 namespace lux2
 {
 
-    class PluginContext;
+class PluginContext;
 
-    // metal2 color comes from a Fresnel texture (R is white); roughness u/v control
-    // Schlick distribution with anisotropy = u2<v2 ? 1-u2/v2 : v2/u2-1.
+// metal2 color comes from a Fresnel texture (R is white); roughness u/v control
+// Schlick distribution with anisotropy = u2<v2 ? 1-u2/v2 : v2/u2-1.
 
-    // Anisotropy microfacet runs in (dp_ds, dp_dt, n) basis via the ShadeHit
-    // UV-gradient solve.
+// Anisotropy microfacet runs in (dp_ds, dp_dt, n) basis via the ShadeHit
+// UV-gradient solve.
 
-    class Metal2Material : public Material, public BSDF
+class Metal2Material : public Material, public BSDF
+{
+  public:
+    Metal2Material(std::shared_ptr<FresnelTexture> fresnel,
+                   std::shared_ptr<FloatTexture> nu,
+                   std::shared_ptr<FloatTexture> nv,
+                   std::shared_ptr<FloatTexture> bumpMap = nullptr,
+                   float energyCap = 0.f)
+        : m_fresnel(std::move(fresnel)), m_nu(std::move(nu)),
+          m_nv(std::move(nv)), m_bumpMap(std::move(bumpMap)),
+          m_energyCap(energyCap)
     {
-    public:
-        Metal2Material(std::shared_ptr<FresnelTexture> fresnel,
-                       std::shared_ptr<FloatTexture> nu,
-                       std::shared_ptr<FloatTexture> nv, std::shared_ptr<FloatTexture> bumpMap = nullptr,
-                       float energyCap = 0.f)
-            : m_fresnel(std::move(fresnel)), m_nu(std::move(nu)),
-              m_nv(std::move(nv)), m_bumpMap(std::move(bumpMap)),
-              m_energyCap(energyCap)
-        {
-        }
+    }
 
-        uint32_t flags() const override
-        {
-            return uint32_t(BSDFType::GlossyReflection) |
-                   uint32_t(BSDFType::FrontSide) |
-                   uint32_t(BSDFType::BackSide);
-        }
+    uint32_t
+    flags() const override
+    {
+        return uint32_t(BSDFType::GlossyReflection)
+               | uint32_t(BSDFType::FrontSide) | uint32_t(BSDFType::BackSide);
+    }
 
-        const BSDF *GetBSDF(const DifferentialGeometryP &) const override
-        {
-            return this;
-        }
+    const BSDF *
+    GetBSDF(const DifferentialGeometryP &) const override
+    {
+        return this;
+    }
 
-        void SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
-                     const DifferentialGeometryP &dg, const FloatP &u0,
-                     const FloatP &u1, const FloatP &u2, BSDFSampleP *sample,
-                     TransportMode mode, uint32_t typeMask,
-                     MaskP active) const override;
+    void SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
+                 const DifferentialGeometryP &dg, const FloatP &u0,
+                 const FloatP &u1, const FloatP &u2, BSDFSampleP *sample,
+                 TransportMode mode, uint32_t typeMask,
+                 MaskP active) const override;
 
-        // Non-delta lobe where solid-angle density D(wh)/(4|dot(wo,wh)|).
-        FloatP Pdf(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
-                   const Vector3fP &wo, const DifferentialGeometryP &dg,
-                   uint32_t, TransportMode, MaskP active) const override;
+    // Non-delta lobe where solid-angle density D(wh)/(4|dot(wo,wh)|).
+    FloatP Pdf(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
+               const Vector3fP &wo, const DifferentialGeometryP &dg, uint32_t,
+               TransportMode, MaskP active) const override;
 
-        // Legacy MicrofacetReflection::F present so keep NEE live.
-        void Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
-                  const Vector3fP &wo, const DifferentialGeometryP &dg,
-                  TransportMode mode, BSDFEvalP *out,
-                  uint32_t typeMask, MaskP active) const override;
+    // Legacy MicrofacetReflection::F present so keep NEE live.
+    void Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
+              const Vector3fP &wo, const DifferentialGeometryP &dg,
+              TransportMode mode, BSDFEvalP *out, uint32_t typeMask,
+              MaskP active) const override;
 
-        void ApplyBump(DifferentialGeometryP *dg, MaskP active) const override
-        {
-            applyBump(m_bumpMap.get(), dg, active);
-        }
+    void
+    ApplyBump(DifferentialGeometryP *dg, MaskP active) const override
+    {
+        applyBump(m_bumpMap.get(), dg, active);
+    }
 
-        static std::shared_ptr<Material> CreateMaterial(const PluginContext &ctx);
+    static std::shared_ptr<Material> CreateMaterial(const PluginContext &ctx);
 
-    private:
-        std::shared_ptr<FresnelTexture> m_fresnel;
-        std::shared_ptr<FloatTexture> m_nu;
-        std::shared_ptr<FloatTexture> m_nv;
-        // Optional bump/normal map (null = off).
-        std::shared_ptr<FloatTexture> m_bumpMap;
-        // Biased cap on throughput f (0 = off).
-        float m_energyCap;
-    };
+  private:
+    std::shared_ptr<FresnelTexture> m_fresnel;
+    std::shared_ptr<FloatTexture> m_nu;
+    std::shared_ptr<FloatTexture> m_nv;
+    // Optional bump/normal map (null = off).
+    std::shared_ptr<FloatTexture> m_bumpMap;
+    // Biased cap on throughput f (0 = off).
+    float m_energyCap;
+};
 
 } // namespace lux2
 

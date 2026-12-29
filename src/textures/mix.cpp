@@ -26,54 +26,55 @@
 
 namespace lux2
 {
-    FloatP MixTexture::Evaluate(const DifferentialGeometryP &dg,
-                                const SpectrumWavelengthsP &sw,
-                                MaskP active) const
-    {
-        const FloatP t1 = m_t1->Evaluate(dg, sw, active);
-        const FloatP t2 = m_t2->Evaluate(dg, sw, active);
-        const FloatP amt = m_amount->Evaluate(dg, sw, active);
-        return enoki::lerp(t1, t2, amt);
-    }
+FloatP
+MixTexture::Evaluate(const DifferentialGeometryP &dg,
+                     const SpectrumWavelengthsP &sw, MaskP active) const
+{
+    const FloatP t1 = m_t1->Evaluate(dg, sw, active);
+    const FloatP t2 = m_t2->Evaluate(dg, sw, active);
+    const FloatP amt = m_amount->Evaluate(dg, sw, active);
+    return enoki::lerp(t1, t2, amt);
+}
 
-    void MixTexture::GetDuv(const DifferentialGeometryP &dg, FloatP *du,
-                            FloatP *dv) const
-    {
-        FloatP dua, dva, du1, dv1, du2, dv2;
-        m_amount->GetDuv(dg, &dua, &dva);
-        m_t1->GetDuv(dg, &du1, &dv1);
-        m_t2->GetDuv(dg, &du2, &dv2);
-        const FloatP a = m_amount->Evaluate(dg, SpectrumWavelengthsP());
+void
+MixTexture::GetDuv(const DifferentialGeometryP &dg, FloatP *du,
+                   FloatP *dv) const
+{
+    FloatP dua, dva, du1, dv1, du2, dv2;
+    m_amount->GetDuv(dg, &dua, &dva);
+    m_t1->GetDuv(dg, &du1, &dv1);
+    m_t2->GetDuv(dg, &du2, &dv2);
+    const FloatP a = m_amount->Evaluate(dg, SpectrumWavelengthsP());
 
-        // Legacy d = tex2->EvalFloat - tex1->EvalFloat.
-        SpectrumWavelengthsP refSw;
-        refSw.FromWavelength(FloatP(550.f));
-        const FloatP d = m_t2->Evaluate(dg, refSw) - m_t1->Evaluate(dg, refSw);
+    // Legacy d = tex2->EvalFloat - tex1->EvalFloat.
+    SpectrumWavelengthsP refSw;
+    refSw.FromWavelength(FloatP(550.f));
+    const FloatP d = m_t2->Evaluate(dg, refSw) - m_t1->Evaluate(dg, refSw);
 
-        // Lerp(a, du1, du2) + d * dua.
-        *du = enoki::lerp(du1, du2, a) + d * dua;
-        *dv = enoki::lerp(dv1, dv2, a) + d * dva;
-    }
+    // Lerp(a, du1, du2) + d * dua.
+    *du = enoki::lerp(du1, du2, a) + d * dua;
+    *dv = enoki::lerp(dv1, dv2, a) + d * dva;
+}
 
-    std::shared_ptr<FloatTexture> MixTexture::CreateFloatTexture(
-        const PluginContext &ctx)
-    {
-        return std::make_shared<MixTexture>(
-            combiner::resolveFloat(ctx, "tex1", 0.f),
-            combiner::resolveFloat(ctx, "tex2", 1.f),
-            combiner::resolveFloat(ctx, "amount", .5f));
-    }
+std::shared_ptr<FloatTexture>
+MixTexture::CreateFloatTexture(const PluginContext &ctx)
+{
+    return std::make_shared<MixTexture>(
+        combiner::resolveFloat(ctx, "tex1", 0.f),
+        combiner::resolveFloat(ctx, "tex2", 1.f),
+        combiner::resolveFloat(ctx, "amount", .5f));
+}
 
-    std::shared_ptr<ColorTexture> MixTexture::CreateColorTexture(
-        const PluginContext &ctx)
-    {
-        return std::make_shared<MixTexture>(
-            combiner::resolveColor(ctx, "tex1", RGBColor(0.f)),
-            combiner::resolveColor(ctx, "tex2", RGBColor(1.f)),
-            combiner::resolveFloat(ctx, "amount", .5f));
-    }
+std::shared_ptr<ColorTexture>
+MixTexture::CreateColorTexture(const PluginContext &ctx)
+{
+    return std::make_shared<MixTexture>(
+        combiner::resolveColor(ctx, "tex1", RGBColor(0.f)),
+        combiner::resolveColor(ctx, "tex2", RGBColor(1.f)),
+        combiner::resolveFloat(ctx, "amount", .5f));
+}
 
-    LUX2_REGISTER_FLOAT_TEXTURE(MixTexture, "mix");
-    LUX2_REGISTER_COLOR_TEXTURE(MixTexture, "mix");
+LUX2_REGISTER_FLOAT_TEXTURE(MixTexture, "mix");
+LUX2_REGISTER_COLOR_TEXTURE(MixTexture, "mix");
 
 } // namespace lux2

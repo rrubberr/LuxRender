@@ -30,61 +30,73 @@
 namespace lux2
 {
 
-    struct PluginContext;
+struct PluginContext;
 
-    // Environment (panoramic) camera.
-    class EnvironmentCamera : public Camera
+// Environment (panoramic) camera.
+class EnvironmentCamera : public Camera
+{
+  public:
+    EnvironmentCamera(const Transform &cameraToWorld, float hither, float yon,
+                      float shutterOpen, int xRes, int yRes);
+
+    void GenerateRay(const FloatP &x, const FloatP &y, const FloatP &time,
+                     RayP *ray, FloatP *weight, MaskP active = MaskP(true),
+                     const FloatP &uLensX = FloatP(0.f),
+                     const FloatP &uLensY = FloatP(0.f)) const override;
+
+    void SampleRay(const FloatP &uPixelX, const FloatP &uPixelY,
+                   const FloatP &time, RayP *ray, FloatP *pdf, FloatP *weight,
+                   MaskP active = MaskP(true),
+                   const FloatP &uLensX = FloatP(0.f),
+                   const FloatP &uLensY = FloatP(0.f)) const override;
+
+    // Solid angle density 1 / (2*pi^2*sin(theta)) of the ray direction.
+    FloatP Pdf(const RayP &ray, MaskP active = MaskP(true)) const override;
+
+    MaskP Project(const Vector3fP &dirWorld, FloatP *x, FloatP *y, FloatP *We,
+                  FloatP *cosCam, MaskP active,
+                  const Point3fP &origin) const override;
+
+    // No lens so pixel jitter only.
+    int
+    SampleDimensionCount() const override
     {
-    public:
-        EnvironmentCamera(const Transform &cameraToWorld, float hither,
-                          float yon, float shutterOpen, int xRes, int yRes);
+        return 0;
+    }
 
-        void GenerateRay(const FloatP &x, const FloatP &y, const FloatP &time,
-                         RayP *ray, FloatP *weight,
-                         MaskP active = MaskP(true),
-                         const FloatP &uLensX = FloatP(0.f),
-                         const FloatP &uLensY = FloatP(0.f)) const override;
+    int
+    PixelWidth() const override
+    {
+        return m_xRes;
+    }
+    int
+    PixelHeight() const override
+    {
+        return m_yRes;
+    }
 
-        void SampleRay(const FloatP &uPixelX, const FloatP &uPixelY,
-                       const FloatP &time, RayP *ray, FloatP *pdf,
-                       FloatP *weight, MaskP active = MaskP(true),
-                       const FloatP &uLensX = FloatP(0.f),
-                       const FloatP &uLensY = FloatP(0.f)) const override;
+    bool OriginPoint(Point3f *out) const override;
 
-        // Solid angle density 1 / (2*pi^2*sin(theta)) of the ray direction.
-        FloatP Pdf(const RayP &ray, MaskP active = MaskP(true)) const override;
+    // Directional delta per pixel with zero beam width, angular footprint of
+    // one pixel.
+    void
+    PrimaryCone(FloatP *width, FloatP *spread) const override
+    {
+        *width = FloatP(0.f);
+        *spread = FloatP(m_pixelSpread);
+    }
 
-        MaskP Project(const Vector3fP &dirWorld, FloatP *x, FloatP *y,
-                      FloatP *We, FloatP *cosCam,
-                      MaskP active, const Point3fP &origin) const override;
+    static std::shared_ptr<Camera> CreateCamera(const PluginContext &ctx);
 
-        // No lens so pixel jitter only.
-        int SampleDimensionCount() const override { return 0; }
-
-        int PixelWidth() const override { return m_xRes; }
-        int PixelHeight() const override { return m_yRes; }
-
-        bool OriginPoint(Point3f *out) const override;
-
-        // Directional delta per pixel with zero beam width, angular footprint of
-        // one pixel.
-        void PrimaryCone(FloatP *width, FloatP *spread) const override
-        {
-            *width = FloatP(0.f);
-            *spread = FloatP(m_pixelSpread);
-        }
-
-        static std::shared_ptr<Camera> CreateCamera(const PluginContext &ctx);
-
-    private:
-        Transform m_cameraToWorld;
-        Transform m_worldToCamera;  // inverse
-        Point3fP m_pos;             // single ray origin (world)
-        float m_hither, m_yon;
-        float m_shutterOpen;
-        int m_xRes, m_yRes;
-        float m_pixelSpread;        // angular size of one pixel (radians)
-    };
+  private:
+    Transform m_cameraToWorld;
+    Transform m_worldToCamera; // inverse
+    Point3fP m_pos;            // single ray origin (world)
+    float m_hither, m_yon;
+    float m_shutterOpen;
+    int m_xRes, m_yRes;
+    float m_pixelSpread; // angular size of one pixel (radians)
+};
 
 } // namespace lux2
 

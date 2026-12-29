@@ -35,79 +35,83 @@
 namespace lux2
 {
 
-    class PluginContext;
+class PluginContext;
 
-    // Velvet appearance.
-    class VelvetMaterial : public Material, public BSDF
+// Velvet appearance.
+class VelvetMaterial : public Material, public BSDF
+{
+  public:
+    VelvetMaterial(std::shared_ptr<ColorTexture> Kd,
+                   std::shared_ptr<FloatTexture> p1,
+                   std::shared_ptr<FloatTexture> p2,
+                   std::shared_ptr<FloatTexture> p3,
+                   std::shared_ptr<FloatTexture> thickness,
+                   std::shared_ptr<FloatTexture> bumpMap = nullptr,
+                   float energyCap = 0.f)
+        : m_Kd(std::move(Kd)), m_P1(std::move(p1)), m_P2(std::move(p2)),
+          m_P3(std::move(p3)), m_thickness(std::move(thickness)),
+          m_bumpMap(std::move(bumpMap)), m_energyCap(energyCap)
     {
-    public:
-        VelvetMaterial(std::shared_ptr<ColorTexture> Kd,
-                       std::shared_ptr<FloatTexture> p1,
-                       std::shared_ptr<FloatTexture> p2,
-                       std::shared_ptr<FloatTexture> p3,
-                       std::shared_ptr<FloatTexture> thickness,
-                       std::shared_ptr<FloatTexture> bumpMap = nullptr, float energyCap = 0.f)
-            : m_Kd(std::move(Kd)), m_P1(std::move(p1)), m_P2(std::move(p2)),
-              m_P3(std::move(p3)), m_thickness(std::move(thickness)),
-              m_bumpMap(std::move(bumpMap)), m_energyCap(energyCap)
-        {
-        }
+    }
 
-        uint32_t flags() const override
-        {
-            return uint32_t(BSDFType::DiffuseReflection) |
-                   uint32_t(BSDFType::FrontSide) |
-                   uint32_t(BSDFType::BackSide);
-        }
+    uint32_t
+    flags() const override
+    {
+        return uint32_t(BSDFType::DiffuseReflection)
+               | uint32_t(BSDFType::FrontSide) | uint32_t(BSDFType::BackSide);
+    }
 
-        const BSDF *GetBSDF(const DifferentialGeometryP &) const override
-        {
-            return this;
-        }
+    const BSDF *
+    GetBSDF(const DifferentialGeometryP &) const override
+    {
+        return this;
+    }
 
-        void SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
-                     const DifferentialGeometryP &dg, const FloatP &u0,
-                     const FloatP &u1, const FloatP &u2, BSDFSampleP *sample,
-                     TransportMode mode, uint32_t typeMask,
-                     MaskP active) const override;
+    void SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
+                 const DifferentialGeometryP &dg, const FloatP &u0,
+                 const FloatP &u1, const FloatP &u2, BSDFSampleP *sample,
+                 TransportMode mode, uint32_t typeMask,
+                 MaskP active) const override;
 
-        // Legacy BxDF::Pdf cosine density of SameHemisphere ? |cos(wi)| * INVPI: 0.
-        FloatP Pdf(const SpectrumWavelengthsP &, const Vector3fP &wi,
-                   const Vector3fP &wo, const DifferentialGeometryP &dg,
-                   uint32_t, TransportMode, MaskP) const override
-        {
-            return select(sameHemisphere(wo, wi, dg.n),
-                          abs(dot(wi, dg.n)) * INVPI, FloatP(0.f));
-        }
+    // Legacy BxDF::Pdf cosine density of SameHemisphere ? |cos(wi)| * INVPI: 0.
+    FloatP
+    Pdf(const SpectrumWavelengthsP &, const Vector3fP &wi, const Vector3fP &wo,
+        const DifferentialGeometryP &dg, uint32_t, TransportMode,
+        MaskP) const override
+    {
+        return select(sameHemisphere(wo, wi, dg.n), abs(dot(wi, dg.n)) * INVPI,
+                      FloatP(0.f));
+    }
 
-        // Legacy Asperity F() is non-empty, so velvet contributes to NEE.
-        void Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
-                  const Vector3fP &wo, const DifferentialGeometryP &dg,
-                  TransportMode mode, BSDFEvalP *out,
-                  uint32_t typeMask, MaskP active) const override;
+    // Legacy Asperity F() is non-empty, so velvet contributes to NEE.
+    void Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
+              const Vector3fP &wo, const DifferentialGeometryP &dg,
+              TransportMode mode, BSDFEvalP *out, uint32_t typeMask,
+              MaskP active) const override;
 
-        void ApplyBump(DifferentialGeometryP *dg, MaskP active) const override
-        {
-            applyBump(m_bumpMap.get(), dg, active);
-        }
+    void
+    ApplyBump(DifferentialGeometryP *dg, MaskP active) const override
+    {
+        applyBump(m_bumpMap.get(), dg, active);
+    }
 
 
-        static std::shared_ptr<Material> CreateMaterial(const PluginContext &ctx);
+    static std::shared_ptr<Material> CreateMaterial(const PluginContext &ctx);
 
-    private:
-        // Textures resolved and clamped as legacy GetBSDF does: Kd in [0,1],
-        // p1/p2/p3 in [-100,100], thickness (delta) in [0,1].
-        void coefficients(const DifferentialGeometryP &dg,
-                          const SpectrumWavelengthsP &sw, MaskP active,
-                          SWCSpectrumP *R, FloatP *A1, FloatP *A2, FloatP *A3,
-                          FloatP *delta) const;
+  private:
+    // Textures resolved and clamped as legacy GetBSDF does: Kd in [0,1],
+    // p1/p2/p3 in [-100,100], thickness (delta) in [0,1].
+    void coefficients(const DifferentialGeometryP &dg,
+                      const SpectrumWavelengthsP &sw, MaskP active,
+                      SWCSpectrumP *R, FloatP *A1, FloatP *A2, FloatP *A3,
+                      FloatP *delta) const;
 
-        std::shared_ptr<ColorTexture> m_Kd;
-        std::shared_ptr<FloatTexture> m_P1, m_P2, m_P3, m_thickness;
-        std::shared_ptr<FloatTexture> m_bumpMap;
-        // Biased cap on throughput f (0 = off).
-        float m_energyCap;
-    };
+    std::shared_ptr<ColorTexture> m_Kd;
+    std::shared_ptr<FloatTexture> m_P1, m_P2, m_P3, m_thickness;
+    std::shared_ptr<FloatTexture> m_bumpMap;
+    // Biased cap on throughput f (0 = off).
+    float m_energyCap;
+};
 
 } // namespace lux2
 

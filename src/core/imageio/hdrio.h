@@ -31,15 +31,13 @@
 namespace lux2
 {
 
-    // Read a Radiance HDR (.hdr/.rgbe) file into a 3 channel FLOAT ImageData.
-    bool ReadHdrImage(const std::string &name, ImageData *out);
+// Read a Radiance HDR (.hdr/.rgbe) file into a 3 channel FLOAT ImageData.
+bool ReadHdrImage(const std::string &name, ImageData *out);
 
-    // Write an RGB crop region as a Radiance HDR file.
-    bool WriteHdrImage(const std::string &name,
-                       const std::vector<RGBColor> &pixels,
-                       int xPixelCount, int yPixelCount,
-                       int xResolution, int yResolution,
-                       int xPixelStart, int yPixelStart);
+// Write an RGB crop region as a Radiance HDR file.
+bool WriteHdrImage(const std::string &name, const std::vector<RGBColor> &pixels,
+                   int xPixelCount, int yPixelCount, int xResolution,
+                   int yResolution, int xPixelStart, int yPixelStart);
 
 } // namespace lux2
 

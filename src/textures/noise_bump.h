@@ -29,31 +29,32 @@
 
 namespace lux2
 {
-    // Generic finite difference height gradient for procedural textures.
-    template <typename EvalFn>
-    inline void GenericBumpDuv(const EvalFn &eval, const DifferentialGeometryP &dg,
-                               FloatP *du, FloatP *dv)
-    {
-        const FloatP base = eval(dg);
+// Generic finite difference height gradient for procedural textures.
+template <typename EvalFn>
+inline void
+GenericBumpDuv(const EvalFn &eval, const DifferentialGeometryP &dg, FloatP *du,
+               FloatP *dv)
+{
+    const FloatP base = eval(dg);
 
-        // A zero footprint still yields a finite difference.
-        const FloatP delta = select(dg.footprint > FloatP(1e-6f), dg.footprint,
-                                    FloatP(1e-4f));
+    // A zero footprint still yields a finite difference.
+    const FloatP delta
+        = select(dg.footprint > FloatP(1e-6f), dg.footprint, FloatP(1e-4f));
 
-        // Offset along dp_du by `delta` world units.
-        const FloatP duLen = enoki::sqrt(dot(dg.dp_du, dg.dp_du));
-        const FloatP uu = delta / max(duLen, FloatP(EPS_DENOM));
-        DifferentialGeometryP dgu = dg;
-        dgu.p = dg.p + uu * dg.dp_du;
-        *du = (eval(dgu) - base) / uu;
+    // Offset along dp_du by `delta` world units.
+    const FloatP duLen = enoki::sqrt(dot(dg.dp_du, dg.dp_du));
+    const FloatP uu = delta / max(duLen, FloatP(EPS_DENOM));
+    DifferentialGeometryP dgu = dg;
+    dgu.p = dg.p + uu * dg.dp_du;
+    *du = (eval(dgu) - base) / uu;
 
-        // Offset along dp_dv by `delta` world units.
-        const FloatP dvLen = enoki::sqrt(dot(dg.dp_dv, dg.dp_dv));
-        const FloatP vv = delta / max(dvLen, FloatP(EPS_DENOM));
-        DifferentialGeometryP dgv = dg;
-        dgv.p = dg.p + vv * dg.dp_dv;
-        *dv = (eval(dgv) - base) / vv;
-    }
+    // Offset along dp_dv by `delta` world units.
+    const FloatP dvLen = enoki::sqrt(dot(dg.dp_dv, dg.dp_dv));
+    const FloatP vv = delta / max(dvLen, FloatP(EPS_DENOM));
+    DifferentialGeometryP dgv = dg;
+    dgv.p = dg.p + vv * dg.dp_dv;
+    *dv = (eval(dgv) - base) / vv;
+}
 
 } // namespace lux2
 

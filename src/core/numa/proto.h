@@ -28,29 +28,29 @@
 namespace lux2
 {
 
-    // Coordinator -> worker commands and worker -> coordinator events. Sent
-    // over the worker's socket (kWorkerSockFd).
-    enum class Cmd : uint8_t
-    {
-        Snapshot = 1, // quiesce, write snapshot into the film fd, reply done
-        Pause = 2,
-        Resume = 3,
-        Abort = 4,
-        Quit = 5,
-        Halt = 6, // halt reached; stop and export the final snapshot
-    };
+// Coordinator -> worker commands and worker -> coordinator events. Sent
+// over the worker's socket (kWorkerSockFd).
+enum class Cmd : uint8_t
+{
+    Snapshot = 1, // quiesce, write snapshot into the film fd, reply done
+    Pause = 2,
+    Resume = 3,
+    Abort = 4,
+    Quit = 5,
+    Halt = 6, // halt reached; stop and export the final snapshot
+};
 
-    enum class Evt : uint8_t
-    {
-        Ready = 1,        // scene parsed, BVH built, render started
-        SnapshotDone = 2, // snapshot buffer written
-        RenderDone = 3,   // reached halt; final snapshot written
-        Failed = 4,       // unrecoverable error
-    };
+enum class Evt : uint8_t
+{
+    Ready = 1,        // scene parsed, BVH built, render started
+    SnapshotDone = 2, // snapshot buffer written
+    RenderDone = 3,   // reached halt; final snapshot written
+    Failed = 4,       // unrecoverable error
+};
 
-    // Byte transfer over a connected socket. Return false on EOF/error.
-    bool SendAll(int fd, const void *data, std::size_t n);
-    bool RecvAll(int fd, void *data, std::size_t n);
+// Byte transfer over a connected socket. Return false on EOF/error.
+bool SendAll(int fd, const void *data, std::size_t n);
+bool RecvAll(int fd, void *data, std::size_t n);
 
 } // namespace lux2
 

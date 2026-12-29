@@ -30,9 +30,9 @@
 
 namespace lux2
 {
-    // If `tex` is a densitygrid, expose its field and world->texture transform.
-    bool GetDensityGrid(const std::shared_ptr<Texture<FloatP>> &tex,
-                        const GridField **outGrid, const Transform **outW2T);
+// If `tex` is a densitygrid, expose its field and world->texture transform.
+bool GetDensityGrid(const std::shared_ptr<Texture<FloatP>> &tex,
+                    const GridField **outGrid, const Transform **outW2T);
 
 } // namespace lux2
 

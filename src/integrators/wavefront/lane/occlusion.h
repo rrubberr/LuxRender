@@ -39,61 +39,60 @@
 namespace lux2
 {
 
-    // Scene pieces for the occlusion walk.
-    struct ShadowCtx
-    {
-        const EmbreeScene *embree = nullptr;
-        const BsdfPtrTable *table = nullptr;
-        const MediumPtrTable *mediumTable = nullptr;
-        bool hasMedia = false;
-        bool hasNull = false;
-    };
+// Scene pieces for the occlusion walk.
+struct ShadowCtx
+{
+    const EmbreeScene *embree = nullptr;
+    const BsdfPtrTable *table = nullptr;
+    const MediumPtrTable *mediumTable = nullptr;
+    bool hasMedia = false;
+    bool hasNull = false;
+};
 
-    // Stream addressing for medium flight inside a shadow ray.
-    template <typename Value>
-    struct ShadowRngT
-    {
-        using UInt32P = enoki::uint32_array_t<Value>;
-        using Int32P  = enoki::int32_array_t<Value>;
-        using UInt64P = enoki::uint64_array_t<Value>;
+// Stream addressing for medium flight inside a shadow ray.
+template <typename Value> struct ShadowRngT
+{
+    using UInt32P = enoki::uint32_array_t<Value>;
+    using Int32P = enoki::int32_array_t<Value>;
+    using UInt64P = enoki::uint64_array_t<Value>;
 
-        UInt32P seed, sampleIdx;
-        Int32P bounce, depth;
-        UInt32P lightIdx;
-        UInt64P salt;
+    UInt32P seed, sampleIdx;
+    Int32P bounce, depth;
+    UInt32P lightIdx;
+    UInt64P salt;
 
-        ENOKI_STRUCT(ShadowRngT, seed, sampleIdx, bounce, depth, lightIdx, salt)
-    };
+    ENOKI_STRUCT(ShadowRngT, seed, sampleIdx, bounce, depth, lightIdx, salt)
+};
 
-    using ShadowRng = ShadowRngT<FloatP>;
+using ShadowRng = ShadowRngT<FloatP>;
 
-    // Closest hit transmittance from origin along direction over [EPS_RAY, tMax].
-    inline SWCSpectrumP Transmittance(const ShadowCtx &c, const Point3fP &origin,
-                                      const Vector3fP &dir,
-                                      const UInt32P &startMedium,
-                                      const FloatP &tMax,
-                                      const SpectrumWavelengthsP &sw,
-                                      const ShadowRng &rng, MaskP active)
-    {
-        if (!c.hasMedia && !c.hasNull)
+// Closest hit transmittance from origin along direction over [EPS_RAY, tMax].
+inline SWCSpectrumP
+Transmittance(const ShadowCtx &c, const Point3fP &origin, const Vector3fP &dir,
+              const UInt32P &startMedium, const FloatP &tMax,
+              const SpectrumWavelengthsP &sw, const ShadowRng &rng,
+              MaskP active)
+{
+    if (!c.hasMedia && !c.hasNull)
         {
             RayP shadow(origin, dir, FloatP(EPS_RAY), tMax, FloatP(0.f));
             shadow.wavelengths = sw.w;
             shadow.mask = UInt32P(0xFFFFFFFFu);
-            const MaskP blocked = c.embree->Occluded(shadow, active, Coherent::No);
+            const MaskP blocked
+                = c.embree->Occluded(shadow, active, Coherent::No);
             return select(active && !blocked, SWCSpectrumP(1.f),
                           SWCSpectrumP(0.f));
         }
 
-        SWCSpectrumP T(1.f);
-        UInt32P curMedium = startMedium;
-        FloatP tCur = FloatP(EPS_RAY);
-        MaskP tracing = active;
-        // Only the medium flight consumes randomness.
-        RNGP flight = KeyedRNG(rng.seed, rng.sampleIdx, rng.bounce, rng.depth,
-                               rng.lightIdx, rng.salt);
+    SWCSpectrumP T(1.f);
+    UInt32P curMedium = startMedium;
+    FloatP tCur = FloatP(EPS_RAY);
+    MaskP tracing = active;
+    // Only the medium flight consumes randomness.
+    RNGP flight = KeyedRNG(rng.seed, rng.sampleIdx, rng.bounce, rng.depth,
+                           rng.lightIdx, rng.salt);
 
-        for (int i = 0; i < MAX_SHADOW_CROSSINGS && any(tracing); ++i)
+    for (int i = 0; i < MAX_SHADOW_CROSSINGS && any(tracing); ++i)
         {
             RayP shadow(origin, dir, tCur, tMax, FloatP(0.f));
             shadow.wavelengths = sw.w;
@@ -109,14 +108,17 @@ namespace lux2
 
             // Transmittance over the interval.
             if (c.hasMedia)
-            {
-                const MediumPtr med = c.mediumTable->Gather(curMedium, tracing);
-                const FloatP segEnd = select(didHit, hit.t, tMax);
-                T = select(tracing,
-                           T * med->Transmittance(sw, shadow, tCur, segEnd, flight,
-                                                  tracing),
-                           T);
-            }
+                {
+                    const MediumPtr med
+                        = c.mediumTable->Gather(curMedium, tracing);
+                    const FloatP segEnd = select(didHit, hit.t, tMax);
+                    T = select(tracing,
+                               T
+                                   * med->Transmittance(sw, shadow, tCur,
+                                                        segEnd, flight,
+                                                        tracing),
+                               T);
+                }
 
             // Missed everything, reached the light, lane is done.
             tracing = tracing && !missed;
@@ -127,31 +129,32 @@ namespace lux2
             BSDFPtr bsdf = c.table->Gather(hit.matID, tracing);
             const MaskP needsResolve = tracing && bsdf->MayResolve(tracing);
             if (any(needsResolve))
-            {
-                DifferentialGeometryP rdg = MakeDG(hit, dir, needsResolve);
-                // Independent per crossing draw.
-                RNGP mrng = KeyedRNG(
-                    rng.seed, rng.sampleIdx, rng.bounce,
-                    rng.depth * Int32P(MAX_SHADOW_CROSSINGS + 1) + Int32P(i),
-                    rng.lightIdx, UInt64P(MIXPICK_SALT_BASE + 2ull));
-                hit.matID = ResolveMatID(*c.table, hit.matID, rdg, sw, mrng,
-                                         needsResolve);
-                bsdf = c.table->Gather(hit.matID, tracing);
-            }
-            const MaskP opaque =
-                tracing && !has_flag(bsdf->flags(), BSDFType::Null);
+                {
+                    DifferentialGeometryP rdg = MakeDG(hit, dir, needsResolve);
+                    // Independent per crossing draw.
+                    RNGP mrng = KeyedRNG(
+                        rng.seed, rng.sampleIdx, rng.bounce,
+                        rng.depth * Int32P(MAX_SHADOW_CROSSINGS + 1)
+                            + Int32P(i),
+                        rng.lightIdx, UInt64P(MIXPICK_SALT_BASE + 2ull));
+                    hit.matID = ResolveMatID(*c.table, hit.matID, rdg, sw, mrng,
+                                             needsResolve);
+                    bsdf = c.table->Gather(hit.matID, tracing);
+                }
+            const MaskP opaque
+                = tracing && !has_flag(bsdf->flags(), BSDFType::Null);
             T = select(opaque, SWCSpectrumP(0.f), T);
             tracing = tracing && !opaque;
             if (any(tracing))
-            {
-                if (c.hasMedia)
-                    curMedium = SwapMedium(hit, dir);
-                tCur = select(tracing, hit.t + FloatP(EPS_RAY), tCur);
-            }
+                {
+                    if (c.hasMedia)
+                        curMedium = SwapMedium(hit, dir);
+                    tCur = select(tracing, hit.t + FloatP(EPS_RAY), tCur);
+                }
         }
-        // Lanes still tracing after the crossing cap are occluded.
-        return select(tracing, SWCSpectrumP(0.f), T);
-    }
+    // Lanes still tracing after the crossing cap are occluded.
+    return select(tracing, SWCSpectrumP(0.f), T);
+}
 
 } // namespace lux2
 

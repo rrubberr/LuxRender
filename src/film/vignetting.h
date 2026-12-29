@@ -27,42 +27,51 @@
 namespace lux2
 {
 
-    // Radial darkening toward the frame edges over display RGB.
-    class VignettingEffect final : public FilmEffect
+// Radial darkening toward the frame edges over display RGB.
+class VignettingEffect final : public FilmEffect
+{
+  public:
+    VignettingEffect(bool enabled, float scale)
+        : m_enabled(enabled), m_scale(scale)
     {
-    public:
-        VignettingEffect(bool enabled, float scale)
-            : m_enabled(enabled), m_scale(scale)
-        {
-        }
+    }
 
-        FilmEffectStage Stage() const override
-        {
-            return FilmEffectStage::kPostRGB;
-        }
+    FilmEffectStage
+    Stage() const override
+    {
+        return FilmEffectStage::kPostRGB;
+    }
 
-        void ApplyRGB(std::vector<RGBColor> &rgb,
-                      const FilmEffectContext &ctx) override;
+    void ApplyRGB(std::vector<RGBColor> &rgb,
+                  const FilmEffectContext &ctx) override;
 
-        void SetParameterValue(luxComponentParameters param,
-                               double value) override;
-        bool TryGetParameterValue(luxComponentParameters param,
-                                  double &out) const override;
+    void SetParameterValue(luxComponentParameters param, double value) override;
+    bool TryGetParameterValue(luxComponentParameters param,
+                              double &out) const override;
 
-        bool Enabled() const { return m_enabled; }
-        float Scale() const { return m_scale; }
+    bool
+    Enabled() const
+    {
+        return m_enabled;
+    }
+    float
+    Scale() const
+    {
+        return m_scale;
+    }
 
-        static std::unique_ptr<FilmEffect> CreateFilmEffect(const ParamSet &ps);
+    static std::unique_ptr<FilmEffect> CreateFilmEffect(const ParamSet &ps);
 
-    private:
-        bool Active() const
-        {
-            return m_enabled && m_scale != 0.f;
-        }
+  private:
+    bool
+    Active() const
+    {
+        return m_enabled && m_scale != 0.f;
+    }
 
-        bool m_enabled;
-        float m_scale;
-    };
+    bool m_enabled;
+    float m_scale;
+};
 
 } // namespace lux2
 

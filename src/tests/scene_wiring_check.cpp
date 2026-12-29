@@ -27,23 +27,31 @@
 
 using namespace lux2;
 
-namespace {
+namespace
+{
 
 int g_failures = 0;
 
-void Check(bool cond, const char *what) {
-    if (!cond) {
-        std::cerr << "  FAIL: " << what << std::endl;
-        ++g_failures;
-    } else {
-        std::cout << "  ok:   " << what << std::endl;
-    }
+void
+Check(bool cond, const char *what)
+{
+    if (!cond)
+        {
+            std::cerr << "  FAIL: " << what << std::endl;
+            ++g_failures;
+        }
+    else
+        {
+            std::cout << "  ok:   " << what << std::endl;
+        }
 }
 
 // A unit quad in the z=0 plane, declared as an area-light shape.
-ShapeDesc MakeQuadAreaLight(const std::string &lightName) {
+ShapeDesc
+MakeQuadAreaLight(const std::string &lightName)
+{
     ShapeDesc sd;
-    sd.name = "plymesh";  // unused; we override below with a synthetic mesh
+    sd.name = "plymesh"; // unused; we override below with a synthetic mesh
     // Use a sphere shape so tessellation produces triangles; tag as area light.
     sd.name = "sphere";
     sd.toWorld = Transform();
@@ -54,14 +62,18 @@ ShapeDesc MakeQuadAreaLight(const std::string &lightName) {
 
 } // namespace
 
-int main() {
+int
+main()
+{
     std::cout << "lux2 scene_wiring_check (Stage 7)" << std::endl;
 
     // ---- 1. defaults: camera/sampler/filter instantiate -----------------
     {
         SceneDescription desc;
         // One sphere so the scene is non-trivial.
-        ShapeDesc sd; sd.name = "sphere"; sd.toWorld = Transform();
+        ShapeDesc sd;
+        sd.name = "sphere";
+        sd.toWorld = Transform();
         desc.shapes.push_back(sd);
 
         Scene scene;
@@ -95,7 +107,9 @@ int main() {
     // ---- 3. unknown non-area light plugin is skipped gracefully ---------
     {
         SceneDescription desc;
-        LightDesc ld; ld.name = "nosuchlight"; ld.toWorld = Transform();
+        LightDesc ld;
+        ld.name = "nosuchlight";
+        ld.toWorld = Transform();
         desc.lights.push_back(ld);
 
         Scene scene;
@@ -114,16 +128,18 @@ int main() {
 
         // One area light wired (the sphere's triangles tagged lightID 0).
         Check(scene.GetLights().size() == 1, "one area light wired");
-        if (!scene.GetLights().empty()) {
-            auto area = std::dynamic_pointer_cast<AreaLight>(
-                scene.GetLights()[0]);
-            Check(area != nullptr, "wired light is an AreaLight");
-            if (area) {
-                // A tessellated sphere has positive total area.
-                Check(area->TotalArea() > 0.f,
-                      "area light received geometry (TotalArea > 0)");
+        if (!scene.GetLights().empty())
+            {
+                auto area = std::dynamic_pointer_cast<AreaLight>(
+                    scene.GetLights()[0]);
+                Check(area != nullptr, "wired light is an AreaLight");
+                if (area)
+                    {
+                        // A tessellated sphere has positive total area.
+                        Check(area->TotalArea() > 0.f,
+                              "area light received geometry (TotalArea > 0)");
+                    }
             }
-        }
     }
 
     // ---- 5. explicit plugin names honored -------------------------------
@@ -161,7 +177,9 @@ int main() {
     // ---- 7. no media at all => HasMedia() false -------------------------
     {
         SceneDescription desc;
-        ShapeDesc sd; sd.name = "sphere"; sd.toWorld = Transform();
+        ShapeDesc sd;
+        sd.name = "sphere";
+        sd.toWorld = Transform();
         desc.shapes.push_back(sd);
 
         Scene scene;
@@ -175,9 +193,10 @@ int main() {
         SceneDescription desc;
         Scene scene;
         scene.Commit(desc);
-        Check(dynamic_cast<LowDiscrepancyPixelSampler *>(
-                  &scene.GetPixelSampler()) != nullptr,
-              "default pixel sampler is lowdiscrepancy");
+        Check(
+            dynamic_cast<LowDiscrepancyPixelSampler *>(&scene.GetPixelSampler())
+                != nullptr,
+            "default pixel sampler is lowdiscrepancy");
     }
     {
         // Explicit legacy parameter inside the Sampler block => hilbert.
@@ -186,8 +205,8 @@ int main() {
         desc.samplerParams.AddString("pixelsampler", &ps, 1);
         Scene scene;
         scene.Commit(desc);
-        Check(dynamic_cast<HilbertPixelSampler *>(
-                  &scene.GetPixelSampler()) != nullptr,
+        Check(dynamic_cast<HilbertPixelSampler *>(&scene.GetPixelSampler())
+                  != nullptr,
               "\"pixelsampler\" [hilbert] selects hilbert");
     }
     {
@@ -197,12 +216,13 @@ int main() {
         desc.samplerParams.AddString("pixelsampler", &ps, 1);
         Scene scene;
         scene.Commit(desc);
-        Check(dynamic_cast<LowDiscrepancyPixelSampler *>(
-                  &scene.GetPixelSampler()) != nullptr,
-              "vegas falls back to lowdiscrepancy");
+        Check(
+            dynamic_cast<LowDiscrepancyPixelSampler *>(&scene.GetPixelSampler())
+                != nullptr,
+            "vegas falls back to lowdiscrepancy");
     }
 
-    std::cout << (g_failures == 0 ? "ALL PASS" : "FAILURES")
-              << " (" << g_failures << ")" << std::endl;
+    std::cout << (g_failures == 0 ? "ALL PASS" : "FAILURES") << " ("
+              << g_failures << ")" << std::endl;
     return g_failures == 0 ? 0 : 1;
 }

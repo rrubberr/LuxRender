@@ -29,63 +29,72 @@
 namespace lux2
 {
 
-    class ClearMedium : public Medium
+class ClearMedium : public Medium
+{
+  public:
+    static std::shared_ptr<Medium>
+    CreateMedium(const PluginContext &)
     {
-    public:
-        static std::shared_ptr<Medium> CreateMedium(const PluginContext &)
-        {
-            return std::make_shared<ClearMedium>();
-        }
+        return std::make_shared<ClearMedium>();
+    }
 
-        uint32_t flags() const override { return MF_Analytic; }
+    uint32_t
+    flags() const override
+    {
+        return MF_Analytic;
+    }
 
-        // Contributes nothing.
-        bool IsVacuum() const override { return true; }
+    // Contributes nothing.
+    bool
+    IsVacuum() const override
+    {
+        return true;
+    }
 
-        SWCSpectrumP SigmaA(const SpectrumWavelengthsP &, const Point3fP &,
-                            MaskP) const override
-        {
-            return SWCSpectrumP(0.f);
-        }
+    SWCSpectrumP
+    SigmaA(const SpectrumWavelengthsP &, const Point3fP &, MaskP) const override
+    {
+        return SWCSpectrumP(0.f);
+    }
 
-        SWCSpectrumP SigmaS(const SpectrumWavelengthsP &, const Point3fP &,
-                            MaskP) const override
-        {
-            return SWCSpectrumP(0.f);
-        }
+    SWCSpectrumP
+    SigmaS(const SpectrumWavelengthsP &, const Point3fP &, MaskP) const override
+    {
+        return SWCSpectrumP(0.f);
+    }
 
-        void SampleInteraction(const SpectrumWavelengthsP &, const RayP &,
-                               const FloatP &, const FloatP &t1, const FloatP &,
-                               RNGP &, MediumSampleP *out,
-                               MaskP active) const override
-        {
-            if (none(active))
-                return;
-            // Reach the segment end unchanged.
-            enoki::masked(out->d, active) = t1;
-            enoki::masked(out->scattered, active) = MaskP(false);
-            enoki::masked(out->weight, active) = SWCSpectrumP(1.f);
-            enoki::masked(out->emission, active) = SWCSpectrumP(0.f);
-            enoki::masked(out->sigma_s, active) = SWCSpectrumP(0.f);
-            enoki::masked(out->sigma_t, active) = SWCSpectrumP(0.f);
-            enoki::masked(out->k, active) = FloatP(0.f);
-        }
+    void
+    SampleInteraction(const SpectrumWavelengthsP &, const RayP &,
+                      const FloatP &, const FloatP &t1, const FloatP &, RNGP &,
+                      MediumSampleP *out, MaskP active) const override
+    {
+        if (none(active))
+            return;
+        // Reach the segment end unchanged.
+        enoki::masked(out->d, active) = t1;
+        enoki::masked(out->scattered, active) = MaskP(false);
+        enoki::masked(out->weight, active) = SWCSpectrumP(1.f);
+        enoki::masked(out->emission, active) = SWCSpectrumP(0.f);
+        enoki::masked(out->sigma_s, active) = SWCSpectrumP(0.f);
+        enoki::masked(out->sigma_t, active) = SWCSpectrumP(0.f);
+        enoki::masked(out->k, active) = FloatP(0.f);
+    }
 
-        SWCSpectrumP Transmittance(const SpectrumWavelengthsP &, const RayP &,
-                                   const FloatP &, const FloatP &, RNGP &,
-                                   MaskP) const override
-        {
-            return SWCSpectrumP(1.f);
-        }
+    SWCSpectrumP
+    Transmittance(const SpectrumWavelengthsP &, const RayP &, const FloatP &,
+                  const FloatP &, RNGP &, MaskP) const override
+    {
+        return SWCSpectrumP(1.f);
+    }
 
-        // Zero keeps dead lanes out of NEE.
-        FloatP PhasePdf(const SpectrumWavelengthsP &, const Point3fP &,
-                        const Vector3fP &, const Vector3fP &,
-                        MaskP) const override
-        {
-            return FloatP(0.f);
-        }
-    };
+    // Zero keeps dead lanes out of NEE.
+    FloatP
+    PhasePdf(const SpectrumWavelengthsP &, const Point3fP &, const Vector3fP &,
+             const Vector3fP &, MaskP) const override
+    {
+        return FloatP(0.f);
+    }
+};
 
 } // namespace lux2
 

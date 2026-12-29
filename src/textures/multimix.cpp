@@ -35,92 +35,92 @@
 namespace lux2
 {
 
-    namespace
-    {
-        // Resolve tex1..texN from the tables, falling back to a constant.
-        std::vector<std::shared_ptr<Texture<FloatP>>> resolveTextures(
-            const PluginContext &ctx, size_t n, bool color, float fdef,
-            const RGBColor &cdef)
+namespace
+{
+// Resolve tex1..texN from the tables, falling back to a constant.
+std::vector<std::shared_ptr<Texture<FloatP>>>
+resolveTextures(const PluginContext &ctx, size_t n, bool color, float fdef,
+                const RGBColor &cdef)
+{
+    const ParamSet &p = ctx.Params();
+    std::vector<std::shared_ptr<Texture<FloatP>>> out;
+    out.reserve(n);
+    for (size_t i = 0; i < n; ++i)
         {
-            const ParamSet &p = ctx.Params();
-            std::vector<std::shared_ptr<Texture<FloatP>>> out;
-            out.reserve(n);
-            for (size_t i = 0; i < n; ++i)
-            {
-                std::ostringstream ss;
-                ss << "tex" << (i + 1);
-                const std::string name = ss.str();
-                const std::string ref = p.FindTexture(name);
-                if (!ref.empty())
+            std::ostringstream ss;
+            ss << "tex" << (i + 1);
+            const std::string name = ss.str();
+            const std::string ref = p.FindTexture(name);
+            if (!ref.empty())
                 {
                     // Color slots accept a color or float texture; float slots
                     // accept only a float texture.
                     if (color && ctx.colorTextures)
-                    {
-                        auto it = ctx.colorTextures->find(ref);
-                        if (it != ctx.colorTextures->end())
                         {
-                            out.push_back(it->second);
-                            continue;
+                            auto it = ctx.colorTextures->find(ref);
+                            if (it != ctx.colorTextures->end())
+                                {
+                                    out.push_back(it->second);
+                                    continue;
+                                }
                         }
-                    }
                     if (ctx.floatTextures)
-                    {
-                        auto it = ctx.floatTextures->find(ref);
-                        if (it != ctx.floatTextures->end())
                         {
-                            out.push_back(it->second);
-                            continue;
+                            auto it = ctx.floatTextures->find(ref);
+                            if (it != ctx.floatTextures->end())
+                                {
+                                    out.push_back(it->second);
+                                    continue;
+                                }
                         }
-                    }
                 }
-                if (color)
+            if (color)
                 {
                     const RGBColor rgb = p.FindOneRGBColor(name, cdef);
                     out.push_back(std::make_shared<ConstantColorTexture>(
                         RGBColorP(FloatP(rgb.r()), FloatP(rgb.g()),
                                   FloatP(rgb.b()))));
                 }
-                else
+            else
                 {
                     out.push_back(std::make_shared<ConstantTexture<FloatP>>(
                         FloatP(p.FindOneFloat(name, fdef))));
                 }
-            }
-            return out;
         }
-    } // namespace
+    return out;
+}
+} // namespace
 
-    std::shared_ptr<FloatTexture> MultiMixTexture::CreateFloatTexture(
-        const PluginContext &ctx)
-    {
-        std::uint32_t n = 0;
-        const float *w = ctx.Params().FindFloat("weights", &n);
-        if (!w || n == 0)
-            return std::make_shared<ConstantTexture<FloatP>>(FloatP(0.f));
+std::shared_ptr<FloatTexture>
+MultiMixTexture::CreateFloatTexture(const PluginContext &ctx)
+{
+    std::uint32_t n = 0;
+    const float *w = ctx.Params().FindFloat("weights", &n);
+    if (!w || n == 0)
+        return std::make_shared<ConstantTexture<FloatP>>(FloatP(0.f));
 
-        std::vector<float> weights(w, w + n);
-        auto tex = resolveTextures(ctx, n, /*color=*/false, 0.f, RGBColor(0.f));
-        return std::make_shared<MultiMixTexture>(std::move(weights),
-                                                 std::move(tex));
-    }
+    std::vector<float> weights(w, w + n);
+    auto tex = resolveTextures(ctx, n, /*color=*/false, 0.f, RGBColor(0.f));
+    return std::make_shared<MultiMixTexture>(std::move(weights),
+                                             std::move(tex));
+}
 
-    std::shared_ptr<ColorTexture> MultiMixTexture::CreateColorTexture(
-        const PluginContext &ctx)
-    {
-        std::uint32_t n = 0;
-        const float *w = ctx.Params().FindFloat("weights", &n);
-        if (!w || n == 0)
-            return std::make_shared<ConstantColorTexture>(RGBColorP(
-                FloatP(0.f), FloatP(0.f), FloatP(0.f)));
+std::shared_ptr<ColorTexture>
+MultiMixTexture::CreateColorTexture(const PluginContext &ctx)
+{
+    std::uint32_t n = 0;
+    const float *w = ctx.Params().FindFloat("weights", &n);
+    if (!w || n == 0)
+        return std::make_shared<ConstantColorTexture>(
+            RGBColorP(FloatP(0.f), FloatP(0.f), FloatP(0.f)));
 
-        std::vector<float> weights(w, w + n);
-        auto tex = resolveTextures(ctx, n, /*color=*/true, 0.f, RGBColor(0.f));
-        return std::make_shared<MultiMixTexture>(std::move(weights),
-                                                 std::move(tex));
-    }
+    std::vector<float> weights(w, w + n);
+    auto tex = resolveTextures(ctx, n, /*color=*/true, 0.f, RGBColor(0.f));
+    return std::make_shared<MultiMixTexture>(std::move(weights),
+                                             std::move(tex));
+}
 
-    LUX2_REGISTER_FLOAT_TEXTURE(MultiMixTexture, "multimix");
-    LUX2_REGISTER_COLOR_TEXTURE(MultiMixTexture, "multimix");
+LUX2_REGISTER_FLOAT_TEXTURE(MultiMixTexture, "multimix");
+LUX2_REGISTER_COLOR_TEXTURE(MultiMixTexture, "multimix");
 
 } // namespace lux2

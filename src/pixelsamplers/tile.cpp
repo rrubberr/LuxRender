@@ -28,15 +28,15 @@
 namespace lux2
 {
 
-    std::shared_ptr<PixelSampler> TilePixelSampler::CreatePixelSampler(
-        const PluginContext &ctx)
-    {
-        const int bs = ctx.Params().FindOneInt("blocksize", 32);
-        return std::make_shared<TilePixelSampler>(bs);
-    }
+std::shared_ptr<PixelSampler>
+TilePixelSampler::CreatePixelSampler(const PluginContext &ctx)
+{
+    const int bs = ctx.Params().FindOneInt("blocksize", 32);
+    return std::make_shared<TilePixelSampler>(bs);
+}
 
-    LUX2_REGISTER_PIXELSAMPLER(TilePixelSampler, "tile");
-    // Legacy alias.
-    LUX2_REGISTER_PIXELSAMPLER(TilePixelSampler, "grid");
+LUX2_REGISTER_PIXELSAMPLER(TilePixelSampler, "tile");
+// Legacy alias.
+LUX2_REGISTER_PIXELSAMPLER(TilePixelSampler, "grid");
 
 } // namespace lux2

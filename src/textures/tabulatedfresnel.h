@@ -31,65 +31,68 @@
 namespace lux2
 {
 
-    class PluginContext;
+class PluginContext;
 
-    // A complex IOR (n, k) tabulated at irregular wavelengths.
-    class TabulatedFresnel : public FresnelTexture
+// A complex IOR (n, k) tabulated at irregular wavelengths.
+class TabulatedFresnel : public FresnelTexture
+{
+  public:
+    // wl/n/k must be increasing in wavelength with n >= 2 entries.
+    TabulatedFresnel(const std::vector<float> &wl, const std::vector<float> &n,
+                     const std::vector<float> &k);
+
+    FresnelGeneralP
+    Evaluate(const DifferentialGeometryP &dg, const SpectrumWavelengthsP &sw,
+             MaskP active = MaskP(true)) const override
     {
-    public:
-        // wl/n/k must be increasing in wavelength with n >= 2 entries.
-        TabulatedFresnel(const std::vector<float> &wl,
-                         const std::vector<float> &n,
-                         const std::vector<float> &k);
+        FresnelGeneralP f;
+        f.eta = m_n.SampleP(sw.w);
+        f.k = m_k.SampleP(sw.w);
+        // Legacy AUTO_FRESNEL with k > 0 resolves to Conductor.
+        f.model = FresnelModel::Full;
+        return f;
+    }
 
-        FresnelGeneralP Evaluate(const DifferentialGeometryP &dg,
-                                 const SpectrumWavelengthsP &sw,
-                                 MaskP active = MaskP(true)) const override
-        {
-            FresnelGeneralP f;
-            f.eta = m_n.SampleP(sw.w);
-            f.k = m_k.SampleP(sw.w);
-            // Legacy AUTO_FRESNEL with k > 0 resolves to Conductor.
-            f.model = FresnelModel::Full;
-            return f;
-        }
-
-        bool IsConstant() const override { return true; }
-
-    private:
-        RegularSPDTable m_n;
-        RegularSPDTable m_k;
-    };
-
-    // Plugins resolving a complex IOR table from a file or preset.
-    class SopraTexture
+    bool
+    IsConstant() const override
     {
-    public:
-        static std::shared_ptr<FresnelTexture> CreateFresnelTexture(
-            const PluginContext &ctx);
-    };
+        return true;
+    }
 
-    class LuxpopTexture
-    {
-    public:
-        static std::shared_ptr<FresnelTexture> CreateFresnelTexture(
-            const PluginContext &ctx);
-    };
+  private:
+    RegularSPDTable m_n;
+    RegularSPDTable m_k;
+};
 
-    class FresnelPreset
-    {
-    public:
-        static std::shared_ptr<FresnelTexture> CreateFresnelTexture(
-            const PluginContext &ctx);
-    };
+// Plugins resolving a complex IOR table from a file or preset.
+class SopraTexture
+{
+  public:
+    static std::shared_ptr<FresnelTexture>
+    CreateFresnelTexture(const PluginContext &ctx);
+};
 
-    // Dispatches sopra -> luxpop -> preset.
-    class FresnelName
-    {
-    public:
-        static std::shared_ptr<FresnelTexture> CreateFresnelTexture(
-            const PluginContext &ctx);
-    };
+class LuxpopTexture
+{
+  public:
+    static std::shared_ptr<FresnelTexture>
+    CreateFresnelTexture(const PluginContext &ctx);
+};
+
+class FresnelPreset
+{
+  public:
+    static std::shared_ptr<FresnelTexture>
+    CreateFresnelTexture(const PluginContext &ctx);
+};
+
+// Dispatches sopra -> luxpop -> preset.
+class FresnelName
+{
+  public:
+    static std::shared_ptr<FresnelTexture>
+    CreateFresnelTexture(const PluginContext &ctx);
+};
 
 } // namespace lux2
 

@@ -31,36 +31,38 @@
 namespace lux2
 {
 
-    // Lowdiscrepancy scrambled Van Der Corput (x) and Sobol' (y) sequence.
-    class LowDiscrepancyPixelSampler : public PixelSampler
+// Lowdiscrepancy scrambled Van Der Corput (x) and Sobol' (y) sequence.
+class LowDiscrepancyPixelSampler : public PixelSampler
+{
+  public:
+    LowDiscrepancyPixelSampler();
+
+    std::unique_ptr<PixelSampler>
+    Clone() const override
     {
-    public:
-        LowDiscrepancyPixelSampler();
+        return std::make_unique<LowDiscrepancyPixelSampler>(*this);
+    }
 
-        std::unique_ptr<PixelSampler> Clone() const override
-        {
-            return std::make_unique<LowDiscrepancyPixelSampler>(*this);
-        }
+    uint32_t
+    TotalPixels(const Tile &tile) const override
+    {
+        return uint32_t((tile.x1 - tile.x0) * (tile.y1 - tile.y0));
+    }
 
-        uint32_t TotalPixels(const Tile &tile) const override
-        {
-            return uint32_t((tile.x1 - tile.x0) * (tile.y1 - tile.y0));
-        }
+    void GetPixel(uint32_t pos, const Tile &tile, int *x,
+                  int *y) const override;
 
-        void GetPixel(uint32_t pos, const Tile &tile,
-                      int *x, int *y) const override;
+    static std::shared_ptr<PixelSampler>
+    CreatePixelSampler(const PluginContext &ctx)
+    {
+        (void)ctx;
+        return std::make_shared<LowDiscrepancyPixelSampler>();
+    }
 
-        static std::shared_ptr<PixelSampler> CreatePixelSampler(
-            const PluginContext &ctx)
-        {
-            (void)ctx;
-            return std::make_shared<LowDiscrepancyPixelSampler>();
-        }
-
-    private:
-        uint32_t m_xSeed;
-        uint32_t m_ySeed;
-    };
+  private:
+    uint32_t m_xSeed;
+    uint32_t m_ySeed;
+};
 
 } // namespace lux2
 

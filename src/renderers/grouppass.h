@@ -30,17 +30,17 @@
 namespace lux2
 {
 
-    class Renderer;
-    class Scene;
-    class SurfaceIntegrator;
+class Renderer;
+class Scene;
+class SurfaceIntegrator;
 
-    // Seed helpers live in rng.h.
+// Seed helpers live in rng.h.
 
-    // Lightgroup render wrapper.
-    void RunGroupPasses(Renderer &renderer, Scene &scene,
-                        SurfaceIntegrator &integrator,
-                        const std::atomic<bool> *aborted = nullptr,
-                        int round = 0, bool decorrelateGroups = false);
+// Lightgroup render wrapper.
+void RunGroupPasses(Renderer &renderer, Scene &scene,
+                    SurfaceIntegrator &integrator,
+                    const std::atomic<bool> *aborted = nullptr, int round = 0,
+                    bool decorrelateGroups = false);
 
 } // namespace lux2
 

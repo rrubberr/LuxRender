@@ -29,35 +29,35 @@
 
 namespace lux2
 {
-    class PluginContext;
+class PluginContext;
 
-    // Staggered dot lattice.
-    class DotsFloatTexture : public FloatTexture
+// Staggered dot lattice.
+class DotsFloatTexture : public FloatTexture
+{
+  public:
+    DotsFloatTexture(const TextureMapping2D &map,
+                     std::shared_ptr<Texture<FloatP>> insideDot,
+                     std::shared_ptr<Texture<FloatP>> outsideDot)
+        : m_map(map), m_inside(std::move(insideDot)),
+          m_outside(std::move(outsideDot))
     {
-    public:
-        DotsFloatTexture(const TextureMapping2D &map,
-                         std::shared_ptr<Texture<FloatP>> insideDot,
-                         std::shared_ptr<Texture<FloatP>> outsideDot)
-            : m_map(map), m_inside(std::move(insideDot)),
-              m_outside(std::move(outsideDot))
-        {
-        }
+    }
 
-        FloatP Evaluate(const DifferentialGeometryP &dg,
-                        const SpectrumWavelengthsP &sw,
-                        MaskP active = MaskP(true)) const override;
+    FloatP Evaluate(const DifferentialGeometryP &dg,
+                    const SpectrumWavelengthsP &sw,
+                    MaskP active = MaskP(true)) const override;
 
-        void GetDuv(const DifferentialGeometryP &dg, FloatP *du,
-                    FloatP *dv) const override;
+    void GetDuv(const DifferentialGeometryP &dg, FloatP *du,
+                FloatP *dv) const override;
 
-        static std::shared_ptr<FloatTexture> CreateFloatTexture(
-            const PluginContext &ctx);
+    static std::shared_ptr<FloatTexture>
+    CreateFloatTexture(const PluginContext &ctx);
 
-    private:
-        TextureMapping2D m_map;
-        std::shared_ptr<Texture<FloatP>> m_inside;
-        std::shared_ptr<Texture<FloatP>> m_outside;
-    };
+  private:
+    TextureMapping2D m_map;
+    std::shared_ptr<Texture<FloatP>> m_inside;
+    std::shared_ptr<Texture<FloatP>> m_outside;
+};
 
 } // namespace lux2
 

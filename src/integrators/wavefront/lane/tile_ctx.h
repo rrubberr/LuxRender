@@ -38,83 +38,82 @@
 
 namespace lux2
 {
-    class BsdfPtrTable;
-    class Camera;
-    class EmbreeScene;
-    class Light;
-    class MediumPtrTable;
-    class Scene;
+class BsdfPtrTable;
+class Camera;
+class EmbreeScene;
+class Light;
+class MediumPtrTable;
+class Scene;
 
-    // What Build() needs beyond the scene.
-    struct TileCtxOptions
-    {
-        // Tables built at Start() and indexed by group.
-        const std::vector<LightsSamplingStrategy> *prebuiltD = nullptr;
-        const std::vector<LightsSamplingStrategy> *prebuiltP = nullptr;
-    };
+// What Build() needs beyond the scene.
+struct TileCtxOptions
+{
+    // Tables built at Start() and indexed by group.
+    const std::vector<LightsSamplingStrategy> *prebuiltD = nullptr;
+    const std::vector<LightsSamplingStrategy> *prebuiltP = nullptr;
+};
 
-    // Immutable after Build(). Not copyable.
-    struct TileCtx
-    {
-        TileCtx() = default;
-        TileCtx(const TileCtx &) = delete;
-        TileCtx &operator=(const TileCtx &) = delete;
+// Immutable after Build(). Not copyable.
+struct TileCtx
+{
+    TileCtx() = default;
+    TileCtx(const TileCtx &) = delete;
+    TileCtx &operator=(const TileCtx &) = delete;
 
-        const EmbreeScene *embree = nullptr;
-        const BsdfPtrTable *table = nullptr;
-        const MediumPtrTable *mediumTable = nullptr;
-        bool hasMedia = false;
-        // Occlusion inputs.
-        ShadowCtx shadow;
+    const EmbreeScene *embree = nullptr;
+    const BsdfPtrTable *table = nullptr;
+    const MediumPtrTable *mediumTable = nullptr;
+    bool hasMedia = false;
+    // Occlusion inputs.
+    ShadowCtx shadow;
 
-        // Active lightgroup filtering.
-        int activeGroup = 0;
-        bool multiGroup = false;
+    // Active lightgroup filtering.
+    int activeGroup = 0;
+    bool multiGroup = false;
 
-        // Lights of the active group, indexed by light id within the group.
-        std::vector<const Light *> lightPtrs;
-        std::vector<float> lightInf;
-        // Medium enclosing each light's emission point.
-        std::vector<std::uint32_t> lightMedium;
-        int nLights = 0;
+    // Lights of the active group, indexed by light id within the group.
+    std::vector<const Light *> lightPtrs;
+    std::vector<float> lightInf;
+    // Medium enclosing each light's emission point.
+    std::vector<std::uint32_t> lightMedium;
+    int nLights = 0;
 
-        // Area lights by area id, and by lightPtrs.
-        std::vector<const Light *> areaPtrs;
-        std::vector<std::int32_t> areaGroup;
-        std::vector<float> areaByLightId;
-        std::vector<float> areaByLightIdx;
-        // Origin kind per lightPtrs index.
-        std::vector<float> originKindByIdx;
+    // Area lights by area id, and by lightPtrs.
+    std::vector<const Light *> areaPtrs;
+    std::vector<std::int32_t> areaGroup;
+    std::vector<float> areaByLightId;
+    std::vector<float> areaByLightIdx;
+    // Origin kind per lightPtrs index.
+    std::vector<float> originKindByIdx;
 
-        // Sampling tables for the active group.
-        const LightsSamplingStrategy *lsD = nullptr;
-        const LightsSamplingStrategy *lsP = nullptr;
+    // Sampling tables for the active group.
+    const LightsSamplingStrategy *lsD = nullptr;
+    const LightsSamplingStrategy *lsP = nullptr;
 
-      private:
-        friend void BuildTileCtx(const Scene &, const TileCtxOptions &, TileCtx &);
-    };
+  private:
+    friend void BuildTileCtx(const Scene &, const TileCtxOptions &, TileCtx &);
+};
 
-    // Fill everything derivable from the scene.
-    void BuildTileCtx(const Scene &scene, const TileCtxOptions &opts, TileCtx &out);
+// Fill everything derivable from the scene.
+void BuildTileCtx(const Scene &scene, const TileCtxOptions &opts, TileCtx &out);
 
-    // Positional delta light (point/spot) at a lightPtrs index.
-    inline MaskP IsDeltaLight(const TileCtx &c, const UInt32P &lightIdx,
-                              const MaskP &active)
-    {
-        return enoki::gather<FloatP>(c.originKindByIdx.data(), lightIdx, active) >
-               FloatP(0.5f);
-    }
+// Positional delta light (point/spot) at a lightPtrs index.
+inline MaskP
+IsDeltaLight(const TileCtx &c, const UInt32P &lightIdx, const MaskP &active)
+{
+    return enoki::gather<FloatP>(c.originKindByIdx.data(), lightIdx, active)
+           > FloatP(0.5f);
+}
 
-    // Area lights whose group matches the active group.
-    inline MaskP InActiveAreaGroup(const TileCtx &c, const UInt32P &lightID,
-                                   const MaskP &active)
-    {
-        if (!c.multiGroup)
-            return active;
-        const Int32P g =
-            enoki::gather<Int32P>(c.areaGroup.data(), lightID, active);
-        return active && eq(g, Int32P(c.activeGroup));
-    }
+// Area lights whose group matches the active group.
+inline MaskP
+InActiveAreaGroup(const TileCtx &c, const UInt32P &lightID, const MaskP &active)
+{
+    if (!c.multiGroup)
+        return active;
+    const Int32P g = enoki::gather<Int32P>(c.areaGroup.data(), lightID, active);
+    return active && eq(g, Int32P(c.activeGroup));
+}
 
 } // namespace lux2
 

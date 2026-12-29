@@ -28,68 +28,70 @@
 namespace lux2
 {
 
-    class Light;
-    class Scene;
+class Light;
+class Scene;
 
-    // Both share one table builder in bidirectional.
-    enum class LightRole
+// Both share one table builder in bidirectional.
+enum class LightRole
+{
+    Direct,
+    LightPath
+};
+
+// pSel/cdf/task are indexed by group-light index k.
+struct LightsSamplingStrategy
+{
+    enum class StrategyKind
     {
-        Direct,
-        LightPath
-    };
+        Uniform,
+        Cdf,
+        All
+    } kind = StrategyKind::Uniform;
 
-    // pSel/cdf/task are indexed by group-light index k.
-    struct LightsSamplingStrategy
+    std::vector<float> pSel; // expected NEE samples of light k per vertex
+    std::vector<float>
+        cdf; // StrategyKind::Cdf, inclusive, length N+1, cdf[0]==0, cdf[N]==1
+    std::vector<uint32_t>
+        task; // StrategyKind::All, light index k, repeated n_k times
+    std::vector<float> areaPSel; // by area-light id a, 0 if not in groupId
+
+    uint32_t
+    TaskCount() const
     {
-        enum class StrategyKind
-        {
-            Uniform,
-            Cdf,
-            All
-        } kind = StrategyKind::Uniform;
+        return kind == StrategyKind::All ? (uint32_t)task.size() : 1u;
+    }
+};
 
-        std::vector<float> pSel;     // expected NEE samples of light k per vertex
-        std::vector<float> cdf;      // StrategyKind::Cdf, inclusive, length N+1, cdf[0]==0, cdf[N]==1
-        std::vector<uint32_t> task;  // StrategyKind::All, light index k, repeated n_k times
-        std::vector<float> areaPSel; // by area-light id a, 0 if not in groupId
+// Parse `name` and build tables for lights in `group`.
+LightsSamplingStrategy CreateLightsSamplingStrategy(
+    const std::string &name, const std::vector<const Light *> &group,
+    int groupId, const Scene &scene, LightRole role = LightRole::Direct,
+    bool allowAll = true);
 
-        uint32_t TaskCount() const { return kind == StrategyKind::All ? (uint32_t)task.size() : 1u; }
-    };
+// Map to a valid strategy name.
+bool NormalizeLightStrategyName(const std::string &in, std::string *out,
+                                bool allowAll);
 
-    // Parse `name` and build tables for lights in `group`.
-    LightsSamplingStrategy CreateLightsSamplingStrategy(
-        const std::string &name,
-        const std::vector<const Light *> &group,
-        int groupId,
-        const Scene &scene,
-        LightRole role = LightRole::Direct,
-        bool allowAll = true);
+// CDF inversion.
+UInt32P SearchSortedCDF(const std::vector<float> &cdf, const FloatP &u,
+                        const MaskP &active);
 
-    // Map to a valid strategy name.
-    bool NormalizeLightStrategyName(const std::string &in, std::string *out,
-                                    bool allowAll);
+// Selection of one light for NEE with Uniform or Cdf strategy.
+template <typename Value> struct LightPickT
+{
+    using UInt32P = enoki::uint32_array_t<Value>;
+    using FloatP = Value;
 
-    // CDF inversion.
-    UInt32P SearchSortedCDF(const std::vector<float> &cdf, const FloatP &u,
-                            const MaskP &active);
+    UInt32P idx;
+    FloatP pSel;
 
-    // Selection of one light for NEE with Uniform or Cdf strategy.
-    template <typename Value>
-    struct LightPickT
-    {
-        using UInt32P = enoki::uint32_array_t<Value>;
-        using FloatP  = Value;
+    ENOKI_STRUCT(LightPickT, idx, pSel)
+};
 
-        UInt32P idx;
-        FloatP pSel;
+using LightPick = LightPickT<FloatP>;
 
-        ENOKI_STRUCT(LightPickT, idx, pSel)
-    };
-
-    using LightPick = LightPickT<FloatP>;
-
-    LightPick SampleLight(const LightsSamplingStrategy &ls, const FloatP &uLight,
-                          const MaskP &active);
+LightPick SampleLight(const LightsSamplingStrategy &ls, const FloatP &uLight,
+                      const MaskP &active);
 
 } // namespace lux2
 
