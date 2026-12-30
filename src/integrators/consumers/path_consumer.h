@@ -116,7 +116,7 @@ class PathConsumer
   public:
     using Lanes = PathLanes;
 
-    PathConsumer(const TileCtx &c, const PathConfig &cfg) : m_c(c), m_cfg(cfg)
+    PathConsumer(const TileCtx &c, const PathConfig &cfg) : ctx_(c), m_cfg(cfg)
     {
     }
 
@@ -149,18 +149,18 @@ class PathConsumer
             for (size_t i = 0; i < PACKET_WIDTH; ++i)
                 if (mm[i])
                     std::cerr << "[passthru] lightID=" << lid[i]
-                              << " nLights=" << m_c.nLights << "\n";
+                              << " nLights=" << ctx_.nLights << "\n";
         }
 #endif
         const SpectrumWavelengthsP sw = core.sw;
         const Vector3fP wo = -core.d;
         const DifferentialGeometryP dg = MakeDG(h, core.d, m);
         MaskP emCount = m && neq(h.lightID, UInt32P(LUX_NO_LIGHT));
-        emCount = InActiveAreaGroup(m_c, h.lightID, emCount);
+        emCount = InActiveAreaGroup(ctx_, h.lightID, emCount);
         if (!any(emCount))
             return;
         const LightPtr al
-            = enoki::gather<LightPtr>(m_c.areaPtrs.data(), h.lightID, emCount);
+            = enoki::gather<LightPtr>(ctx_.areaPtrs.data(), h.lightID, emCount);
         const SWCSpectrumP LeRaw = al->Le(dg, sw, wo, emCount);
         mL.L = select(emCount, mL.L + core.beta * LeRaw, mL.L);
     }
@@ -200,12 +200,12 @@ class PathConsumer
                         = miss
                           && (MaskP(!m_cfg.NEE)
                               || ((envOn || deepper) && mL.specularBounce));
-                if (m_c.nLights > 0 && any(envCount))
+                if (ctx_.nLights > 0 && any(envCount))
                     {
                         RayP ray = MakeRay(core);
-                        for (int k = 0; k < m_c.nLights; ++k)
+                        for (int k = 0; k < ctx_.nLights; ++k)
                             {
-                                const Light *light = m_c.lightPtrs[k];
+                                const Light *light = ctx_.lightPtrs[k];
                                 if (!light->IsInfinite())
                                     continue;
                                 const MaskP la = envCount;
@@ -222,7 +222,7 @@ class PathConsumer
                                             = light->Pdf_Escape(
                                                   mL.prevP, mL.prevN, core.d,
                                                   mL.prevRecvHasN, la)
-                                              * FloatP(m_c.lsD->pSel[k]);
+                                              * FloatP(ctx_.lsD->pSel[k]);
                                         envW = select(
                                             mL.specularBounce
                                                 || eq(depth, Int32P(0)),
@@ -251,17 +251,17 @@ class PathConsumer
                     = hitMask && neq(hit.lightID, UInt32P(LUX_NO_LIGHT));
                 if (!m_cfg.FULL_MIS && m_cfg.NEE)
                     emCount = emCount && mL.specularBounce;
-                emCount = InActiveAreaGroup(m_c, hit.lightID, emCount);
+                emCount = InActiveAreaGroup(ctx_, hit.lightID, emCount);
                 if (any(emCount))
                     {
                         const MaskP la = emCount;
                         const LightPtr al = enoki::gather<LightPtr>(
-                            m_c.areaPtrs.data(), hit.lightID, la);
+                            ctx_.areaPtrs.data(), hit.lightID, la);
                         FloatP emW(1.f);
                         if (m_cfg.FULL_MIS && m_cfg.NEE)
                             {
                                 const FloatP pSel = enoki::gather<FloatP>(
-                                    m_c.lsD->areaPSel.data(), hit.lightID, la);
+                                    ctx_.lsD->areaPSel.data(), hit.lightID, la);
                                 const FloatP pdfLEmitter
                                     = al->Pdf_L(mL.prevP, mL.prevN, dg.p, dg.n,
                                                 mL.prevRecvHasN, la)
@@ -307,12 +307,12 @@ class PathConsumer
         const MaskP vtxAlive = valid && alive;
 
         // NEE.
-        if (m_cfg.NEE && m_c.nLights > 0 && any(vtxAlive))
+        if (m_cfg.NEE && ctx_.nLights > 0 && any(vtxAlive))
             {
-                const uint32_t nT = m_c.lsD->TaskCount();
+                const uint32_t nT = ctx_.lsD->TaskCount();
                 const DimsT dims = Dims();
                 ForEachNeeLight(
-                    m_c, src, vtxAlive,
+                    ctx_, src, vtxAlive,
                     [&](uint32_t s) { return NeeAllDim(bounce, nT, s); },
                     NeeOneDims{ dims.sel, dims.pos, dims.comp },
                     [&](const auto &light, const UInt32P &lightIdx,
@@ -328,7 +328,7 @@ class PathConsumer
                                                  bounce,    depth,
                                                  shadowKey, SHADOW_SALT };
                             const DirectEval de = ShadeDirect(
-                                m_c.shadow, vtx, sw, li, rng,
+                                ctx_.shadow, vtx, sw, li, rng,
                                 [&](const Vector3fP &wiL)
                                     {
                                         return select(mediumEvent, core.medium,
@@ -337,7 +337,8 @@ class PathConsumer
                             if (!any(de.ok))
                                 return;
                             // Handle positional delta point/spot.
-                            const MaskP delta = IsDeltaLight(m_c, lightIdx, la);
+                            const MaskP delta
+                                = IsDeltaLight(ctx_, lightIdx, la);
                             FloatP neeW(1.f);
                             if (m_cfg.FULL_MIS)
                                 neeW = select(delta, FloatP(1.f),
@@ -355,7 +356,7 @@ class PathConsumer
         const DimsT dims = Dims();
         const Point2fP u2s = src.Get2D(dims.base);
         Point2fP u2 = u2s;
-        if (m_c.hasMedia && any(mediumEvent))
+        if (ctx_.hasMedia && any(mediumEvent))
             {
                 const Point2fP u2m = src.Get2D(dims.base + UInt32P(1u));
                 u2 = Point2fP(select(mediumEvent, u2m.x(), u2s.x()),
@@ -440,7 +441,7 @@ class PathConsumer
     DimsT
     Dims() const
     {
-        const UInt32P stride = m_c.hasMedia ? UInt32P(7u) : UInt32P(6u);
+        const UInt32P stride = ctx_.hasMedia ? UInt32P(7u) : UInt32P(6u);
         const UInt32P base = UInt32P(2u) + UInt32P(mL.bounce) * stride;
         return DimsT{ base, base + UInt32P(3u), base + UInt32P(4u),
                       base + UInt32P(5u) };
@@ -460,7 +461,7 @@ class PathConsumer
 
   protected:
     // Derived consumers (SPPM eye pass) reuse the transport state.
-    const TileCtx &m_c;
+    const TileCtx &ctx_;
     const PathConfig &m_cfg;
     PathLanes mL;
     // Transport state.

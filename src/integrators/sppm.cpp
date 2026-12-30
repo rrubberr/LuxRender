@@ -92,10 +92,10 @@ SPPMIntegrator::Start(const Scene &scene)
     for (int g = 0; g < groups; ++g)
         {
             m_lsD.push_back(CreateLightsSamplingStrategy(
-                m_p.lightStrategy, scene.GroupLights(g), g, scene,
+                params_.lightStrategy, scene.GroupLights(g), g, scene,
                 LightRole::Direct));
             m_lsP.push_back(CreateLightsSamplingStrategy(
-                m_p.lightPathStrategy, scene.GroupLights(g), g, scene,
+                params_.lightPathStrategy, scene.GroupLights(g), g, scene,
                 LightRole::LightPath));
         }
     TileCtxOptions opts;
@@ -114,7 +114,7 @@ SPPMIntegrator::Start(const Scene &scene)
     // Resolve the eye pass traversal order from the pixelsampler.
     {
         auto &psReg = DynamicLoader::registeredPixelSamplers();
-        std::string name = m_p.pixelSampler;
+        std::string name = params_.pixelSampler;
         auto it = psReg.find(name);
         if (it == psReg.end())
             {
@@ -132,10 +132,10 @@ SPPMIntegrator::Start(const Scene &scene)
     }
 
     // Photons get their own ld stream sized to the pass.
-    m_photonSampler = std::make_unique<LDSampler>(m_p.photonsPerPass, 0);
+    m_photonSampler = std::make_unique<LDSampler>(params_.photonsPerPass, 0);
 
 #ifdef LUX2_SPPM_DEBUG
-    if (m_p.diag && m_p.diagThreshold > 0.f && !m_diagStore)
+    if (params_.diag && params_.diagThreshold > 0.f && !m_diagStore)
         m_diagStore = std::make_unique<SppmDiagStore>();
 #endif
 }
@@ -147,7 +147,7 @@ SPPMIntegrator::End(const Scene &)
 {
 #ifdef LUX2_SPPM_DEBUG
     if (m_diagStore)
-        SppmEndDump(*m_diagStore, m_p.diagThreshold);
+        SppmEndDump(*m_diagStore, params_.diagThreshold);
 #endif
 }
 
@@ -165,11 +165,11 @@ SpectrumWavelengthsP
 SPPMIntegrator::PassWavelength(uint32_t pass) const
 {
     float u;
-    if (m_p.wavelengthStrata == 0)
+    if (params_.wavelengthStrata == 0)
         u = Hash01(0xA11CEull ^ pass);
     else
         {
-            const uint32_t S = m_p.wavelengthStrata;
+            const uint32_t S = params_.wavelengthStrata;
             const uint32_t cycle = pass / S;
             const float xi = Hash01((uint64_t(cycle) << 8) ^ 0x5EEDull);
             // Visit strata in a scrambled order inside a cycle.
@@ -187,11 +187,11 @@ SPPMIntegrator::RenderPass(const Scene &scene, Film &dest, Sampler &sampler,
                            uint32_t pass, uint64_t sampleBasis)
 {
     const uint32_t W = uint32_t(dest.XCount()), H = uint32_t(dest.YCount());
-    const uint32_t total = m_p.photonsPerPass;
+    const uint32_t total = params_.photonsPerPass;
     const uint32_t round = std::min(total, kPhotonsPerRound);
     if (m_arena.pixels != size_t(W) * size_t(H) || m_arenaStale)
         {
-            m_arena.Init(W, H, m_p, round, m_ctx.hasMedia);
+            m_arena.Init(W, H, params_, round, m_ctx.hasMedia);
             m_arenaStale = false;
             m_radiusSeeded = m_radiusSeededV = false;
         }
@@ -241,7 +241,7 @@ SPPMIntegrator::RenderPass(const Scene &scene, Film &dest, Sampler &sampler,
         {
             SppmTimer t(SPPM_PH_GRID);
             const uint64_t pS = m_arena.phS.TotalRecords();
-            const uint64_t pV = m_ctx.hasMedia && m_p.storeVolume
+            const uint64_t pV = m_ctx.hasMedia && params_.storeVolume
                                     ? m_arena.phV.TotalRecords()
                                     : 0u;
             tbb::task_group tg;
@@ -292,7 +292,7 @@ SPPMIntegrator::RenderPass(const Scene &scene, Film &dest, Sampler &sampler,
                                       m_arena.workers[w].v.rPhV.hi);
                         }
                     const uint64_t pS = m_arena.phS.TotalRecords();
-                    const uint64_t pV = m_ctx.hasMedia && m_p.storeVolume
+                    const uint64_t pV = m_ctx.hasMedia && params_.storeVolume
                                             ? m_arena.phV.TotalRecords()
                                             : 0u;
                     tbb::task_group tg;
@@ -340,13 +340,13 @@ SPPMIntegrator::EyeAndPhotons(const Scene &scene, Film &dest, Sampler &sampler,
     grid.tile = kTile;
     ClaimCounter tileCtr, photonCtr;
     const uint32_t passSeed = uint32_t(SplitMix64(basis ^ 0xF07015ull) >> 32);
-    const bool vol = m_p.storeVolume && m_ctx.hasMedia;
+    const bool vol = params_.storeVolume && m_ctx.hasMedia;
 
     PathConfig cfg;
     cfg.FULL_MIS = false; // NEE only
-    cfg.NEE = m_p.directLightSampling;
-    cfg.includeEnv = m_p.includeEnvironment;
-    cfg.maxDepth = m_p.maxEyeDepth;
+    cfg.NEE = params_.directLightSampling;
+    cfg.includeEnv = params_.includeEnvironment;
+    cfg.maxDepth = params_.maxEyeDepth;
     cfg.rrEfficiency = true;
     cfg.rrProb = FloatP(0.65f);
 
@@ -370,7 +370,7 @@ SPPMIntegrator::EyeAndPhotons(const Scene &scene, Film &dest, Sampler &sampler,
                         = m_eyePixelSampler ? m_eyePixelSampler->Clone()
                                             : nullptr;
                     sppm::EyeHooks hooks;
-                    hooks.prm = &m_p;
+                    hooks.prm = &params_;
                     hooks.xStart = dest.XStart();
                     hooks.yStart = dest.YStart();
                     hooks.xCount = m_arena.w;
@@ -384,7 +384,7 @@ SPPMIntegrator::EyeAndPhotons(const Scene &scene, Film &dest, Sampler &sampler,
 #ifdef LUX2_SPPM_DEBUG
                     SppmDiagLocal dl;
                     hooks.diag = m_diagStore ? &dl : nullptr;
-                    hooks.diagThreshold = m_p.diagThreshold;
+                    hooks.diagThreshold = params_.diagThreshold;
                     hooks.pass = pass;
 #endif
                     sppm::SppmEyeConsumer cons(m_ctx, cfg, hooks);
@@ -463,7 +463,7 @@ SPPMIntegrator::PhotonRound(uint32_t /*pass*/, uint64_t basis,
 {
     ClaimCounter ctr;
     const uint32_t passSeed = uint32_t(SplitMix64(basis ^ 0xF07015ull) >> 32);
-    const bool vol = m_p.storeVolume && m_ctx.hasMedia;
+    const bool vol = params_.storeVolume && m_ctx.hasMedia;
     RunWorkers(
         [&](uint32_t wi)
             {
@@ -490,11 +490,11 @@ SPPMIntegrator::TracePhotons(sppm::WorkerState &ws,
 {
     Sampler &sampler = *m_photonSampler;
     sppm::PhotonHooks hooks;
-    hooks.prm = &m_p;
+    hooks.prm = &params_;
     hooks.poolS = &m_arena.phS;
     hooks.logS = &ws.phS;
     hooks.boxS = &ws.phBoxS;
-    if (m_p.storeVolume && m_ctx.hasMedia)
+    if (params_.storeVolume && m_ctx.hasMedia)
         {
             hooks.poolV = &m_arena.phV;
             hooks.logV = &ws.phV;
@@ -577,8 +577,8 @@ SPPMIntegrator::SeedRadii(const sppm::Box &boxS, const sppm::Box &boxV,
     // Initial surface radius (2D disk spacing ~ ext / sqrt(N)).
     if (!m_radiusSeeded && nS > 0)
         {
-            float R0 = m_p.startRadiusScale * ext3(boxS) / std::sqrt(float(nS))
-                       * 2.f;
+            float R0 = params_.startRadiusScale * ext3(boxS)
+                       / std::sqrt(float(nS)) * 2.f;
             if (!(R0 > EPS_RAY) || !std::isfinite(R0))
                 R0 = EPS_RAY;
             const float r2 = R0 * R0;
@@ -594,9 +594,9 @@ SPPMIntegrator::SeedRadii(const sppm::Box &boxS, const sppm::Box &boxV,
     // Initial volume radius (3D ball spacing ~ ext / cbrt(N)).
     if (!m_radiusSeededV && nV > 0)
         {
-            float R0v = m_p.startRadiusVolume > 0.f
-                            ? m_p.startRadiusVolume
-                            : m_p.startRadiusScale * ext3(boxV)
+            float R0v = params_.startRadiusVolume > 0.f
+                            ? params_.startRadiusVolume
+                            : params_.startRadiusScale * ext3(boxV)
                                   / std::cbrt(float(nV)) * 2.f;
             if (!(R0v > EPS_RAY) || !std::isfinite(R0v))
                 R0v = EPS_RAY;
@@ -623,7 +623,7 @@ SPPMIntegrator::BuildHitSet(bool vol, uint64_t n, const sppm::Box &box)
     if (!vol)
         {
             a.ngWord = int(wf::HpTag::ng::Word);
-            a.wantNormals = m_p.planeTol > 0.f;
+            a.wantNormals = params_.planeTol > 0.f;
             m_arena.hitS.Build(a, m_arena.slotS.data(),
                                [px](uint32_t p) { return px[p].R2; });
         }
@@ -667,7 +667,7 @@ SPPMIntegrator::Gather(const SpectrumWavelengthsP &sw, bool accumulate)
             pb->cieZ = cie[2];
             pb->bsdfTable = m_ctx.table;
             pb->mediumTable = m_ctx.mediumTable;
-            pb->storeGlossy = m_p.storeGlossy;
+            pb->storeGlossy = params_.storeGlossy;
         }
 
     sppm::HitSet &hS = m_arena.hitS, &hV = m_arena.hitV;
@@ -700,7 +700,7 @@ SPPMIntegrator::Gather(const SpectrumWavelengthsP &sw, bool accumulate)
     cS.grid = &m_arena.gridS;
     cS.hits = &hS;
     cS.policy = &sp;
-    cS.planeTol = m_p.planeTol;
+    cS.planeTol = params_.planeTol;
     cS.accumulate = accumulate;
     typename sppm::GatherKernel<sppm::VolumePolicy>::Config cV;
     cV.grid = &m_arena.gridV;
@@ -740,8 +740,8 @@ SPPMIntegrator::Gather(const SpectrumWavelengthsP &sw, bool accumulate)
 void
 SPPMIntegrator::UpdateAndResolve(Film &dest, uint32_t pass)
 {
-    const double alpha = m_p.alpha;
-    const bool proba = m_p.useProba;
+    const double alpha = params_.alpha;
+    const bool proba = params_.useProba;
     const double gProba = (double(pass) + alpha) / double(pass + 1u);
     const double Ne = std::max(m_stats.photonsEmitted, 1.0);
 
@@ -759,7 +759,7 @@ SPPMIntegrator::UpdateAndResolve(Film &dest, uint32_t pass)
         }
 #ifdef LUX2_SPPM_DEBUG
     SppmDiagStore *ds = m_diagStore.get();
-    const float thr = m_p.diagThreshold;
+    const float thr = params_.diagThreshold;
     const uint32_t diagPass = m_stats.pass;
     const uint32_t w0 = m_arena.w;
 #endif
@@ -893,7 +893,7 @@ SPPMIntegrator::UpdateAndResolve(Film &dest, uint32_t pass)
     m_arena.boundR2S = bS;
     m_arena.boundR2V = bV;
 #ifdef LUX2_SPPM_DEBUG
-    SppmCountPhotons(m_p.photonsPerPass, deposited);
+    SppmCountPhotons(params_.photonsPerPass, deposited);
 #else
     (void)deposited;
 #endif

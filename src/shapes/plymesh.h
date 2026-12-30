@@ -52,8 +52,8 @@ class PlyMeshShape : public Shape
 
   private:
     Transform m_toWorld;
-    std::vector<Point3f> m_P;
-    std::vector<Normal3f> m_N;
+    std::vector<Point3f> positions_;
+    std::vector<Normal3f> normals_;
     std::vector<UV> m_uv;
     std::vector<std::array<int, 3>> m_tris;
 };

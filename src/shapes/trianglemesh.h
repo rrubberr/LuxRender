@@ -52,9 +52,9 @@ class TriangleMeshShape : public Shape
 
   private:
     Transform m_toWorld;
-    std::vector<Point3f> m_P;
-    std::vector<Normal3f> m_N; // empty -> flat face normals
-    std::vector<UV> m_uv;      // empty -> (0,0)
+    std::vector<Point3f> positions_;
+    std::vector<Normal3f> normals_; // empty -> flat face normals
+    std::vector<UV> m_uv;           // empty -> (0,0)
     std::vector<std::array<int, 3>> m_tris;
 };
 

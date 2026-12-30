@@ -117,7 +117,7 @@ class ConnFifo
     void
     Push(const ConnItem &it)
     {
-        m_q.push(it);
+        queue_.push(it);
         ++m_items;
     }
 
@@ -134,7 +134,7 @@ class ConnFifo
     void
     Clear()
     {
-        m_q.clear();
+        queue_.clear();
         m_items = 0u;
     }
 
@@ -147,9 +147,9 @@ class ConnFifo
             sA[PACKET_WIDTH], slA[PACKET_WIDTH];
         alignas(64) int32_t tA[PACKET_WIDTH], stA[PACKET_WIDTH];
         uint32_t k = 0;
-        while (!m_q.empty() && k < PACKET_WIDTH)
+        while (!queue_.empty() && k < PACKET_WIDTH)
             {
-                const ConnItem it = m_q.pop();
+                const ConnItem it = queue_.pop();
                 eA[k] = it.ePath;
                 lA[k] = it.lPath;
                 sA[k] = it.sample;
@@ -174,7 +174,7 @@ class ConnFifo
     }
 
   private:
-    Ring<ConnItem> m_q;
+    Ring<ConnItem> queue_;
     uint32_t m_items = 0u;
 };
 

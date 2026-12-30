@@ -33,7 +33,7 @@ namespace lux2
 PlyMeshShape::PlyMeshShape(const Transform &toWorld, std::vector<Point3f> P,
                            std::vector<Normal3f> N, std::vector<UV> uv,
                            std::vector<std::array<int, 3>> tris)
-    : m_toWorld(toWorld), m_P(std::move(P)), m_N(std::move(N)),
+    : m_toWorld(toWorld), positions_(std::move(P)), normals_(std::move(N)),
       m_uv(std::move(uv)), m_tris(std::move(tris))
 {
 }
@@ -41,7 +41,7 @@ PlyMeshShape::PlyMeshShape(const Transform &toWorld, std::vector<Point3f> P,
 BBox
 PlyMeshShape::WorldBound() const
 {
-    return IndexedWorldBound(m_toWorld, m_P);
+    return IndexedWorldBound(m_toWorld, positions_);
 }
 
 void
@@ -49,7 +49,8 @@ PlyMeshShape::Tessellate(const Transform & /*worldToCamera*/,
                          std::vector<TriangleDesc> &out) const
 {
     // ReadPlyGeometry always fills N.
-    TessellateIndexed(m_toWorld, m_P, m_N, m_uv, m_tris, out, false);
+    TessellateIndexed(m_toWorld, positions_, normals_, m_uv, m_tris, out,
+                      false);
 }
 
 std::shared_ptr<Shape>

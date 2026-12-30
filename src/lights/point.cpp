@@ -37,13 +37,13 @@ namespace lux2
 
 PointLight::PointLight(std::shared_ptr<ColorTexture> L, float baseGain,
                        float power, float efficacy, const Point3f &worldPos)
-    : m_L(std::move(L)), m_pos(worldPos)
+    : emission_(std::move(L)), m_pos(worldPos)
 {
     // Legacy gainFactor = power*efficacy / (4*PI * Y). Applied only when
     // finite and > 0; a point has no bind step so it is resolved here.
     bool applied = false;
-    const float gf = PhotometricGainFactor(power, efficacy, 4.f * PI,
-                                           m_L->IntegratedLuminance(), applied);
+    const float gf = PhotometricGainFactor(
+        power, efficacy, 4.f * PI, emission_->IntegratedLuminance(), applied);
     if (!applied && (power != 0.f || efficacy != 0.f))
         LOG(LUX_WARNING, LUX_SYSTEM)
             << "PointLight: power/efficacy requested but emission "
@@ -79,7 +79,7 @@ PointLight::Sample_Li(const SpectrumWavelengthsP &sw, const Point3fP &p,
 
     // Radiance carries the inverse-square falloff.
     const SWCSpectrumP base
-        = m_L->Evaluate(DifferentialGeometryP(), sw, active);
+        = emission_->Evaluate(DifferentialGeometryP(), sw, active);
     const FloatP invDistSq
         = select(distSq > FloatP(EPS_DENOM),
                  FloatP(1.f) / max(distSq, FloatP(EPS_DENOM)), FloatP(0.f));
@@ -113,7 +113,7 @@ PointLight::Sample_Le(const SpectrumWavelengthsP &sw, const FloatP &,
 
     // Radiant intensity spectrum is base color * gain.
     const SWCSpectrumP base
-        = m_L->Evaluate(DifferentialGeometryP(), sw, active);
+        = emission_->Evaluate(DifferentialGeometryP(), sw, active);
     enoki::masked(*LeOut, active) = base * FloatP(m_gain);
     return active;
 }
@@ -182,7 +182,7 @@ float
 PointLight::Power() const
 {
     // Legacy Lbase->Y() * gain * 4pi.
-    const std::optional<float> Y = m_L->IntegratedLuminance();
+    const std::optional<float> Y = emission_->IntegratedLuminance();
     if (!Y.has_value())
         return m_gain;
     return 4.f * PI * (*Y) * m_gain;

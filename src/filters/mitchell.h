@@ -37,8 +37,8 @@ class MitchellFilter : public Filter
 {
   public:
     MitchellFilter(float xw, float yw, float b, float c)
-        : m_xWidth(xw), m_yWidth(yw), m_B(b), m_C(c), m_invXWidth(1.f / xw),
-          m_invYWidth(1.f / yw)
+        : m_xWidth(xw), m_yWidth(yw), blur_(b), sharpness_(c),
+          m_invXWidth(1.f / xw), m_invYWidth(1.f / yw)
     {
     }
 
@@ -56,12 +56,12 @@ class MitchellFilter : public Filter
     float
     GetB() const
     {
-        return m_B;
+        return blur_;
     }
     float
     GetC() const
     {
-        return m_C;
+        return sharpness_;
     }
 
     // Separable 1D kernels.
@@ -98,30 +98,37 @@ class MitchellFilter : public Filter
             return 0.f;
         x = 2.f * x;
         if (x > 1.f)
-            return (((-m_B / 6.f - m_C) * x + (m_B + 5.f * m_C)) * x
-                    + (-2.f * m_B - 8.f * m_C))
+            return (((-blur_ / 6.f - sharpness_) * x
+                     + (blur_ + 5.f * sharpness_))
+                        * x
+                    + (-2.f * blur_ - 8.f * sharpness_))
                        * x
-                   + (4.f / 3.f * m_B + 4.f * m_C);
-        return ((2.f - 1.5f * m_B - m_C) * x + (-3.f + 2.f * m_B + m_C)) * x * x
-               + (1.f - m_B / 3.f);
+                   + (4.f / 3.f * blur_ + 4.f * sharpness_);
+        return ((2.f - 1.5f * blur_ - sharpness_) * x
+                + (-3.f + 2.f * blur_ + sharpness_))
+                   * x * x
+               + (1.f - blur_ / 3.f);
     }
 
     FloatP
     KP(const FloatP &x0) const
     {
         const FloatP x = 2.f * x0;
-        const FloatP outer = (((-m_B / 6.f - m_C) * x + (m_B + 5.f * m_C)) * x
-                              + (-2.f * m_B - 8.f * m_C))
-                                 * x
-                             + (4.f / 3.f * m_B + 4.f * m_C);
-        const FloatP inner
-            = ((2.f - 1.5f * m_B - m_C) * x + (-3.f + 2.f * m_B + m_C)) * x * x
-              + (1.f - m_B / 3.f);
+        const FloatP outer
+            = (((-blur_ / 6.f - sharpness_) * x + (blur_ + 5.f * sharpness_))
+                   * x
+               + (-2.f * blur_ - 8.f * sharpness_))
+                  * x
+              + (4.f / 3.f * blur_ + 4.f * sharpness_);
+        const FloatP inner = ((2.f - 1.5f * blur_ - sharpness_) * x
+                              + (-3.f + 2.f * blur_ + sharpness_))
+                                 * x * x
+                             + (1.f - blur_ / 3.f);
         return enoki::select(x0 >= 1.f, FloatP(0.f),
                              enoki::select(x > 1.f, outer, inner));
     }
 
-    float m_xWidth, m_yWidth, m_B, m_C, m_invXWidth, m_invYWidth;
+    float m_xWidth, m_yWidth, blur_, sharpness_, m_invXWidth, m_invYWidth;
 };
 
 } // namespace lux2

@@ -61,7 +61,7 @@ class HeterogeneousMedium : public TrackedMedium
                         std::shared_ptr<ColorTexture> ss,
                         std::shared_ptr<ColorTexture> le, float g, float sigBar)
         : m_sa(std::move(sa)), m_ss(std::move(ss)), m_le(std::move(le)),
-          m_k(SchlickK(g)), m_sigBar(sigBar)
+          schlickK_(SchlickK(g)), m_sigBar(sigBar)
     {
     }
 
@@ -104,7 +104,7 @@ class HeterogeneousMedium : public TrackedMedium
     PhaseK(const SpectrumWavelengthsP &, const Point3fP &, const FloatP &,
            MaskP) const override
     {
-        return FloatP(m_k);
+        return FloatP(schlickK_);
     }
 
     FloatP
@@ -112,7 +112,7 @@ class HeterogeneousMedium : public TrackedMedium
              const Vector3fP &wo, const Vector3fP &wi,
              MaskP active) const override
     {
-        return enoki::select(active, SchlickPdf(FloatP(m_k), wo, wi),
+        return enoki::select(active, SchlickPdf(FloatP(schlickK_), wo, wi),
                              FloatP(0.f));
     }
 
@@ -212,7 +212,7 @@ class HeterogeneousMedium : public TrackedMedium
 
   private:
     std::shared_ptr<ColorTexture> m_sa, m_ss, m_le;
-    float m_k, m_sigBar;
+    float schlickK_, m_sigBar;
     bool m_emissive = false;
 
     // Optional cell majorant grid.

@@ -187,7 +187,7 @@ class RecordLog
     {
         m_pool = p;
         m_seg = kNoRecord;
-        m_n = 0;
+        count_ = 0;
     }
 
     // First global id of k consecutive records, or kNoRecord if the pool
@@ -195,17 +195,17 @@ class RecordLog
     uint32_t
     Reserve(uint32_t k)
     {
-        if (m_seg == kNoRecord || m_n + kPacket > kSegRecs)
+        if (m_seg == kNoRecord || count_ + kPacket > kSegRecs)
             {
                 if (m_seg != kNoRecord)
-                    m_pool->CloseSegment(m_seg, m_n);
+                    m_pool->CloseSegment(m_seg, count_);
                 m_seg = m_pool->AcquireSegment();
-                m_n = 0;
+                count_ = 0;
                 if (m_seg == kNoRecord)
                     return kNoRecord;
             }
-        const uint32_t id = (m_seg << kSegLog2) + m_n;
-        m_n += k;
+        const uint32_t id = (m_seg << kSegLog2) + count_;
+        count_ += k;
         return id;
     }
 
@@ -214,15 +214,15 @@ class RecordLog
     Close()
     {
         if (m_seg != kNoRecord)
-            m_pool->CloseSegment(m_seg, m_n);
+            m_pool->CloseSegment(m_seg, count_);
         m_seg = kNoRecord;
-        m_n = 0;
+        count_ = 0;
     }
 
   private:
     RecordPool *m_pool = nullptr;
     uint32_t m_seg = kNoRecord;
-    uint32_t m_n = 0;
+    uint32_t count_ = 0;
 };
 
 } // namespace lux2

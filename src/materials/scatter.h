@@ -43,8 +43,8 @@ class ScatterMaterial : public Material, public BSDF
                     std::shared_ptr<FloatTexture> g,
                     std::shared_ptr<FloatTexture> bumpMap = nullptr,
                     float energyCap = 0.f)
-        : m_Kd(std::move(Kd)), m_g(std::move(g)), m_bumpMap(std::move(bumpMap)),
-          m_energyCap(energyCap)
+        : m_Kd(std::move(Kd)), anisotropy_(std::move(g)),
+          m_bumpMap(std::move(bumpMap)), m_energyCap(energyCap)
     {
     }
 
@@ -96,7 +96,7 @@ class ScatterMaterial : public Material, public BSDF
                       SWCSpectrumP *R, FloatP *k) const;
 
     std::shared_ptr<ColorTexture> m_Kd;
-    std::shared_ptr<FloatTexture> m_g;
+    std::shared_ptr<FloatTexture> anisotropy_;
     std::shared_ptr<FloatTexture> m_bumpMap;
     // Biased cap on throughput f (0 = off).
     float m_energyCap;

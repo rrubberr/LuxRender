@@ -53,7 +53,7 @@ class HomogeneousMedium : public Medium
   public:
     HomogeneousMedium(const RGBColor &sigmaA, const RGBColor &sigmaS, float g,
                       const RGBColor &Le)
-        : m_sigmaA(sigmaA), m_sigmaS(sigmaS), m_Le(Le), m_k(SchlickK(g))
+        : m_sigmaA(sigmaA), m_sigmaS(sigmaS), m_Le(Le), schlickK_(SchlickK(g))
     {
         m_emissive = !(Le.r() == 0.f && Le.g() == 0.f && Le.b() == 0.f);
         // Each projected spectrum is <= its own channel max so
@@ -109,7 +109,7 @@ class HomogeneousMedium : public Medium
     float
     K() const
     {
-        return m_k;
+        return schlickK_;
     }
     float
     SigmaTMaxRGB() const
@@ -218,7 +218,7 @@ class HomogeneousMedium : public Medium
         enoki::masked(out->weight, active) = weight;
         enoki::masked(out->sigma_s, active) = ss;
         enoki::masked(out->sigma_t, active) = sa + ss;
-        enoki::masked(out->k, active) = FloatP(m_k);
+        enoki::masked(out->k, active) = FloatP(schlickK_);
     }
 
     SWCSpectrumP
@@ -256,7 +256,7 @@ class HomogeneousMedium : public Medium
              const Vector3fP &wo, const Vector3fP &wi,
              MaskP active) const override
     {
-        const FloatP p = SchlickPdf(FloatP(m_k), wo, wi);
+        const FloatP p = SchlickPdf(FloatP(schlickK_), wo, wi);
         return select(active, p, FloatP(0.f));
     }
 
@@ -285,7 +285,7 @@ class HomogeneousMedium : public Medium
     RGBColor m_sigmaA, m_sigmaS, m_Le;
     // Per-coefficient folded Smits tables (weights+scale baked in).
     std::array<float, SMITS_BINS> m_tblA{}, m_tblS{}, m_tblE{};
-    float m_k = 0.f; // Schlick k from g
+    float schlickK_ = 0.f; // Schlick k from g
     bool m_emissive = false;
     float m_sigmaTMaxRGB = 0.f; // sw independent sigma_t upper bound
 

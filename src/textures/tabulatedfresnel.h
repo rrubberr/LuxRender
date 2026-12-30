@@ -46,8 +46,8 @@ class TabulatedFresnel : public FresnelTexture
              MaskP active = MaskP(true)) const override
     {
         FresnelGeneralP f;
-        f.eta = m_n.SampleP(sw.w);
-        f.k = m_k.SampleP(sw.w);
+        f.eta = etaTable_.SampleP(sw.w);
+        f.k = kTable_.SampleP(sw.w);
         // Legacy AUTO_FRESNEL with k > 0 resolves to Conductor.
         f.model = FresnelModel::Full;
         return f;
@@ -60,8 +60,8 @@ class TabulatedFresnel : public FresnelTexture
     }
 
   private:
-    RegularSPDTable m_n;
-    RegularSPDTable m_k;
+    RegularSPDTable etaTable_;
+    RegularSPDTable kTable_;
 };
 
 // Plugins resolving a complex IOR table from a file or preset.

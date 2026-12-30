@@ -35,7 +35,7 @@ TriangleMeshShape::TriangleMeshShape(const Transform &toWorld,
                                      std::vector<Normal3f> N,
                                      std::vector<UV> uv,
                                      std::vector<std::array<int, 3>> tris)
-    : m_toWorld(toWorld), m_P(std::move(P)), m_N(std::move(N)),
+    : m_toWorld(toWorld), positions_(std::move(P)), normals_(std::move(N)),
       m_uv(std::move(uv)), m_tris(std::move(tris))
 {
 }
@@ -43,7 +43,7 @@ TriangleMeshShape::TriangleMeshShape(const Transform &toWorld,
 BBox
 TriangleMeshShape::WorldBound() const
 {
-    return IndexedWorldBound(m_toWorld, m_P);
+    return IndexedWorldBound(m_toWorld, positions_);
 }
 
 void
@@ -51,7 +51,7 @@ TriangleMeshShape::Tessellate(const Transform & /*worldToCamera*/,
                               std::vector<TriangleDesc> &out) const
 {
     // No "N": shade flat. With "N": use.
-    TessellateIndexed(m_toWorld, m_P, m_N, m_uv, m_tris, out,
+    TessellateIndexed(m_toWorld, positions_, normals_, m_uv, m_tris, out,
                       /*flatIfNoN=*/true);
 }
 

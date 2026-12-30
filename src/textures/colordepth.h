@@ -37,7 +37,7 @@ class ColorDepthTexture : public ColorTexture
 {
   public:
     ColorDepthTexture(float depth, std::shared_ptr<ColorTexture> color)
-        : m_d(-std::max(1e-3f, depth)), m_color(std::move(color))
+        : depth_(-std::max(1e-3f, depth)), m_color(std::move(color))
     {
     }
 
@@ -55,7 +55,7 @@ class ColorDepthTexture : public ColorTexture
     CreateColorTexture(const PluginContext &ctx);
 
   private:
-    float m_d;
+    float depth_;
     std::shared_ptr<ColorTexture> m_color;
 };
 

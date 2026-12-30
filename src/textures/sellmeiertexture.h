@@ -38,10 +38,10 @@ class SellmeierTexture : public FresnelTexture
 {
   public:
     SellmeierTexture(float a, const float *b, const float *c, std::size_t n)
-        : m_a(a), m_b(b, b + n), m_c(c, c + n)
+        : coeffA_(a), coeffB_(b, b + n), coeffC_(c, c + n)
     {
         // Legacy "Sellmeier expects wavelength in um but we have it in nm".
-        for (float &ci : m_c)
+        for (float &ci : coeffC_)
             ci *= 1e6f;
     }
 
@@ -59,9 +59,9 @@ class SellmeierTexture : public FresnelTexture
     CreateFresnelTexture(const PluginContext &ctx);
 
   private:
-    float m_a;
-    std::vector<float> m_b;
-    std::vector<float> m_c; // stored in nm^2
+    float coeffA_;
+    std::vector<float> coeffB_;
+    std::vector<float> coeffC_; // stored in nm^2
 };
 
 } // namespace lux2

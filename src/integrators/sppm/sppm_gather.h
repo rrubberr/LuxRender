@@ -61,7 +61,7 @@ template <class Policy> class GatherKernel
         bool accumulate = false; // add into acc instead of overwrite
     };
 
-    explicit GatherKernel(const Config &c) : m_c(c) {}
+    explicit GatherKernel(const Config &c) : cfg_(c) {}
 
     // Blocks [b0, b1) of the hit set.
     void
@@ -97,12 +97,12 @@ template <class Policy> class GatherKernel
         FloatP x, y, z, r2, nx, ny, nz;
     };
 
-    const Config &m_c;
+    const Config &cfg_;
 
     void
     Block(uint32_t base, Scratch &sc) const
     {
-        const HitSet &hs = *m_c.hits;
+        const HitSet &hs = *cfg_.hits;
         const UInt32P lane = enoki::arange<UInt32P>();
         const MaskP ok = (UInt32P(base) + lane) < UInt32P(hs.Size());
         if (!any(ok))
@@ -113,7 +113,7 @@ template <class Policy> class GatherKernel
         r.y = enoki::load_unaligned<FloatP>(hs.Y() + base);
         r.z = enoki::load_unaligned<FloatP>(hs.Z() + base);
         r.r2 = enoki::load_unaligned<FloatP>(hs.R2() + base);
-        if (m_c.planeTol > 0.f)
+        if (cfg_.planeTol > 0.f)
             {
                 r.nx = enoki::load_unaligned<FloatP>(hs.Nx() + base);
                 r.ny = enoki::load_unaligned<FloatP>(hs.Ny() + base);
@@ -131,12 +131,12 @@ template <class Policy> class GatherKernel
         while (sc.q.n)
             Drain(std::min(sc.q.n, W), base, sc);
 
-        DepRec *acc = m_c.hits->Acc();
+        DepRec *acc = cfg_.hits->Acc();
         const uint32_t cnt = std::min(W, hs.Size() - base);
         for (uint32_t l = 0; l < cnt; ++l)
             {
                 DepRec &d = acc[base + l];
-                if (m_c.accumulate)
+                if (cfg_.accumulate)
                     {
                         d.x += sc.ax[l];
                         d.y += sc.ay[l];
@@ -153,7 +153,7 @@ template <class Policy> class GatherKernel
     {
         if (none(m))
             return;
-        const PointGrid &g = *m_c.grid;
+        const PointGrid &g = *cfg_.grid;
 
         // Padded AABB of the active lanes.
         float lo[3], hi[3];
@@ -213,8 +213,8 @@ template <class Policy> class GatherKernel
                     }
 
         const uint32_t *payload = g.Payload();
-        const bool plane = m_c.planeTol > 0.f;
-        const FloatP tol2(m_c.planeTol * m_c.planeTol);
+        const bool plane = cfg_.planeTol > 0.f;
+        const FloatP tol2(cfg_.planeTol * cfg_.planeTol);
         const UInt32P lane = enoki::arange<UInt32P>();
         const uint32_t nActive = n;
 
@@ -273,8 +273,8 @@ template <class Policy> class GatherKernel
             all[i] = i;
         const unsigned bits
             = LaneBits((UInt32P(base) + enoki::arange<UInt32P>())
-                       < UInt32P(m_c.hits->Size()));
-        LoadRecords<int(Policy::kWords)>(sc.hf, m_c.hits->Fat(), all, bits);
+                       < UInt32P(cfg_.hits->Size()));
+        LoadRecords<int(Policy::kWords)>(sc.hf, cfg_.hits->Fat(), all, bits);
         sc.hfReady = true;
     }
 
@@ -299,19 +299,19 @@ template <class Policy> class GatherKernel
 
         alignas(64) SimdVec pf[PointGrid::kWords];
         LoadRecords<int(PointGrid::kWords)>(
-            pf, m_c.grid->Payload(), reinterpret_cast<const uint32_t *>(&pr),
+            pf, cfg_.grid->Payload(), reinterpret_cast<const uint32_t *>(&pr),
             LaneBits(a));
 
         MaskP good(false);
         FloatP s(0.f);
-        m_c.policy->Eval(hf, pf, a, good, s);
+        cfg_.policy->Eval(hf, pf, a, good, s);
         good = good && a;
         SppmPhotonAccept(uint32_t(__builtin_popcount(LaneBits(good))));
 
         alignas(64) float xa[SimdLanes], ya[SimdLanes], za[SimdLanes];
-        enoki::store_unaligned(xa, m_c.policy->cieX * s);
-        enoki::store_unaligned(ya, m_c.policy->cieY * s);
-        enoki::store_unaligned(za, m_c.policy->cieZ * s);
+        enoki::store_unaligned(xa, cfg_.policy->cieX * s);
+        enoki::store_unaligned(ya, cfg_.policy->cieY * s);
+        enoki::store_unaligned(za, cfg_.policy->cieZ * s);
         for (unsigned b = LaneBits(good); b; b &= b - 1u)
             {
                 const unsigned i = unsigned(__builtin_ctz(b));

@@ -75,7 +75,7 @@ template <class PS> class TileJobCursorT
 {
   public:
     TileJobCursorT(const TileGrid &g, ClaimCounter &ctr, const PS *ps)
-        : m_g(g), m_ctr(ctr), m_ps(ps), m_nTiles(g.Count())
+        : grid_(g), m_ctr(ctr), m_ps(ps), m_nTiles(g.Count())
     {
     }
 
@@ -108,7 +108,7 @@ template <class PS> class TileJobCursorT
                         m_done = true;
                         return false;
                     }
-                m_g.Get(t, &m_tile.x0, &m_tile.y0, &m_tile.x1, &m_tile.y1);
+                grid_.Get(t, &m_tile.x0, &m_tile.y0, &m_tile.x1, &m_tile.y1);
                 m_pos = 0;
                 m_total = m_ps ? uint32_t(m_ps->TotalPixels(m_tile))
                                : uint32_t(m_tile.x1 - m_tile.x0)
@@ -117,7 +117,7 @@ template <class PS> class TileJobCursorT
     }
 
   private:
-    TileGrid m_g;
+    TileGrid grid_;
     ClaimCounter &m_ctr;
     const PS *m_ps;
     uint64_t m_nTiles;

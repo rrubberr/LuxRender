@@ -92,7 +92,7 @@ class BidirEyeConsumer
     using Lanes = EyeLanes;
 
     BidirEyeConsumer(const WalkCtx &c, PathStore *ps, SampleTable *tbl)
-        : m_c(c), m_ps(ps), m_tbl(tbl)
+        : ctx_(c), m_ps(ps), m_tbl(tbl)
     {
         // Start every lane dead.
         mL = EyeLanes::Fresh(PixelPlan{});
@@ -129,13 +129,13 @@ class BidirEyeConsumer
                 const MaskP &m)
     {
         MaskP emit = m && neq(h.lightID, UInt32P(LUX_NO_LIGHT));
-        emit = InActiveAreaGroup(m_c, h.lightID, emit);
+        emit = InActiveAreaGroup(ctx_, h.lightID, emit);
         if (!any(emit))
             return;
 
         const Vector3fP wo = -core.d;
         const LightPtr al
-            = enoki::gather<LightPtr>(m_c.areaPtrs.data(), h.lightID, emit);
+            = enoki::gather<LightPtr>(ctx_.areaPtrs.data(), h.lightID, emit);
         const SWCSpectrumP Le = al->Le(dg, core.sw, wo, emit);
         const SWCSpectrumP Lc = core.beta * Le;
         const MaskP cont = emit && (Lc > SWCSpectrumP(0.f));
@@ -151,7 +151,7 @@ class BidirEyeConsumer
         const FloatP cB = abs(dot(wDir, h.ngeo)); // v.coso
 
         const FloatP area
-            = enoki::gather<FloatP>(m_c.areaByLightId.data(), h.lightID, cont);
+            = enoki::gather<FloatP>(ctx_.areaByLightId.data(), h.lightID, cont);
         const FloatP emitPdf = abs(dot(wo, dg.n)) * INVPI; // v.pdf
 
         // O(1) MIS, s = 0.
@@ -160,22 +160,22 @@ class BidirEyeConsumer
         // pdfLightDirect uses lsD (the direct strategy's selection);
         // the light-path term uses lsP.
         const FloatP pLP
-            = enoki::gather<FloatP>(m_c.lsP->areaPSel.data(), h.lightID, cont);
+            = enoki::gather<FloatP>(ctx_.lsP->areaPSel.data(), h.lightID, cont);
         hp.pL0 = pLP * invp(area);
         hp.pL1 = emitPdf * mL.prevCosi * invD2;
         const FloatP pD
-            = enoki::gather<FloatP>(m_c.lsD->areaPSel.data(), h.lightID, cont);
+            = enoki::gather<FloatP>(ctx_.lsD->areaPSel.data(), h.lightID, cont);
         const FloatP pdfSolid
             = al->Pdf_L(mL.prevP, mL.prevN, h.p, dg.n, mL.prevRecvHasN, cont)
               * pD;
         hp.pD0 = ConvertDensity(mL.prevP, pdfSolid, h.p, h.ngeo);
 
-        const FloatP w = WeightHitLight(m_c, mL.misAns, mL.misB, mL.misRevPrev,
+        const FloatP w = WeightHitLight(ctx_, mL.misAns, mL.misB, mL.misRevPrev,
                                         mL.specPrev, hp);
 #ifdef LUX2_INTEGRATOR_DEBUG
         {
             BidirRecordFirefly(
-                m_c.diag, m_c.cfg.threshold,
+                ctx_.diag, ctx_.cfg.threshold,
                 enoki::gather<FloatP>(m_tbl->x.data(), mL.slot, cont),
                 enoki::gather<FloatP>(m_tbl->y.data(), mL.slot, cont), cont, Lc,
                 w, d2, Int32P(0), nE);
@@ -220,7 +220,7 @@ class BidirEyeConsumer
             AddEmission(core, ev.hit, ev.dg, validVtx && hitMask);
 
         // Depth limit!
-        alive &= !(validVtx && mL.v >= Int32P(m_c.eyeDepth));
+        alive &= !(validVtx && mL.v >= Int32P(ctx_.eyeDepth));
         const MaskP writeV = validVtx && alive;
         if (!any(writeV))
             return;
@@ -254,7 +254,7 @@ class BidirEyeConsumer
 
         // Lanes that continue, only when v+1 < depth.
         const MaskP sampleV
-            = writeV && ((mL.v + Int32P(1)) < Int32P(m_c.eyeDepth));
+            = writeV && ((mL.v + Int32P(1)) < Int32P(ctx_.eyeDepth));
 
         const VertexP vtx = MakeVertex(ev, sampleV, wo);
 
@@ -287,7 +287,7 @@ class BidirEyeConsumer
         const FloatP revPrev
             = select(sampOk, pdf * mL.prevCosi * invD2, FloatP(0.f));
         FloatP Ans, B;
-        MisStep<EyeLanes>::Run(m_c, mL, writeV, pFwd, specNow, revPrev,
+        MisStep<EyeLanes>::Run(ctx_, mL, writeV, pFwd, specNow, revPrev,
                                FloatP(1.f), &Ans, &B);
 
         // Inline NEE at this vertex (s = 1, t = v+1).
@@ -302,7 +302,7 @@ class BidirEyeConsumer
         mv.bits = select(specNow, UInt32P(1u), UInt32P(0u));
         StoreMis(m_ps->arena->misWords.data(), mv, rec, writeV);
 
-        const FloatP rrR = min(FloatP(1.f), max(m_c.eyeRR, f));
+        const FloatP rrR = min(FloatP(1.f), max(ctx_.eyeRR, f));
 
         // Russian roulette.
         const MaskP rrActive
@@ -316,7 +316,7 @@ class BidirEyeConsumer
         alive &= !(writeV && !sampleV);
 
         // Spawn the next ray.
-        SpawnContinuation(core, ev, m_sample.wi, m_c.hasMedia);
+        SpawnContinuation(core, ev, m_sample.wi, ctx_.hasMedia);
 
         // Cone handling.
         const MaskP coneSpecular
@@ -368,7 +368,7 @@ class BidirEyeConsumer
               const Vector3fP &wo, const FloatP &Ans, const FloatP &B,
               const FloatP &gPrev)
     {
-        if (!any(neeMask) || m_c.nLights == 0)
+        if (!any(neeMask) || ctx_.nLights == 0)
             return;
         const MaskP base = neeMask;
 
@@ -376,13 +376,13 @@ class BidirEyeConsumer
         const MaskP recvHasN = RecvHasNormal(hitMask, ev.bsdf);
         const UInt32P seed = src.seed, sidx = src.sidx;
         const int neeBase
-            = NeeBaseI(LightOriginBaseI(m_c.eyeDepth), m_c.lightDepth);
+            = NeeBaseI(LightOriginBaseI(ctx_.eyeDepth), ctx_.lightDepth);
         const Int32P ei = mL.v; // eye vertex index; t = v + 1
         const UInt32P nd = NeeDim(neeBase, ei);
 
         ForEachNeeLight(
-            m_c, src, base,
-            [&](uint32_t s) { return NeeAllDim(ei, m_c.lsD->TaskCount(), s); },
+            ctx_, src, base,
+            [&](uint32_t s) { return NeeAllDim(ei, ctx_.lsD->TaskCount(), s); },
             NeeOneDims{ nd, nd + UInt32P(1u), nd + UInt32P(3u) },
             [&](const auto &light, const UInt32P &lightIdx,
                 const UInt32P &shadowKey, const FloatP &infF,
@@ -396,7 +396,7 @@ class BidirEyeConsumer
                     const ShadowRng rng{ seed,      sidx,      ei + Int32P(1),
                                          Int32P(0), shadowKey, SHADOW_SALT };
                     const DirectEval de = ShadeDirect(
-                        m_c.shadow, evx, core.sw, li, rng,
+                        ctx_.shadow, evx, core.sw, li, rng,
                         [&](const Vector3fP &wiL)
                             {
                                 return select(mediumEvent, core.medium,
@@ -417,10 +417,10 @@ class BidirEyeConsumer
                     const FloatP cosL
                         = select(cosLraw > FloatP(0.f), cosLraw, FloatP(0.f));
                     const FloatP area = enoki::gather<FloatP>(
-                        m_c.areaByLightIdx.data(), lightIdx, cont);
+                        ctx_.areaByLightIdx.data(), lightIdx, cont);
                     const FloatP pLP = enoki::gather<FloatP>(
-                        m_c.lsP->pSel.data(), lightIdx, cont);
-                    const MaskP delta = IsDeltaLight(m_c, lightIdx, cont);
+                        ctx_.lsP->pSel.data(), lightIdx, cont);
+                    const MaskP delta = IsDeltaLight(ctx_, lightIdx, cont);
                     // Directional emission density toward the receiver.
                     const FloatP dirPdf
                         = light->Pdf_LeDir(-li.wi, cont && delta);
@@ -435,12 +435,12 @@ class BidirEyeConsumer
                     n.pL1 = select(delta, dirPdf * ecosi * invD2l,
                                    (cosL * INVPI) * ecosi * invD2l);
                     n.pL2 = ef.pdfRev * gPrev;
-                    const FloatP w = WeightNee(m_c, Ans, B, n);
+                    const FloatP w = WeightNee(ctx_, Ans, B, n);
                     AddToSample(m_tbl->L.data(), mL.slot, Lc * w, cont);
                 });
     }
 
-    const WalkCtx &m_c;
+    const WalkCtx &ctx_;
     PathStore *m_ps;
     SampleTable *m_tbl;
     EyeLanes mL;
@@ -458,7 +458,7 @@ class BidirLightConsumer
 
     BidirLightConsumer(const WalkCtx &c, PathStore *ps, SampleTable *tbl,
                        Film *film)
-        : m_c(c), m_ps(ps), m_tbl(tbl), m_film(film)
+        : ctx_(c), m_ps(ps), m_tbl(tbl), m_film(film)
     {
         mL = LightLanes::Fresh();
         mL.core.alive = MaskP(false);
@@ -498,7 +498,7 @@ class BidirLightConsumer
                 const LightPtr &selLight, const UInt32P &selIdx,
                 const FloatP &selPdf)
     {
-        const MaskP la = fill && (m_c.nLights > 0) && (m_c.lightDepth > 0);
+        const MaskP la = fill && (ctx_.nLights > 0) && (ctx_.lightDepth > 0);
         if (!any(la))
             return MaskP(false);
 
@@ -508,7 +508,7 @@ class BidirLightConsumer
         const Point2fP uDir = src.Get2D(lo + UInt32P(4u));
 
         const LightOriginSample os = SampleLightOrigin(
-            m_c, selLight, selIdx, mL.core.sw, uPos, uComp0, uDir, la);
+            ctx_, selLight, selIdx, mL.core.sw, uPos, uComp0, uDir, la);
         const DifferentialGeometryP &edg = os.dg;
         const Vector3fP &nVec = os.nVec;
         const Vector3fP wi0 = os.wi;
@@ -547,7 +547,7 @@ class BidirLightConsumer
         g.matID = UInt32P(0u);     // origin BSDF is the emitter
         // Origin medium.
         const UInt32P med
-            = enoki::gather<UInt32P>(m_c.lightMedium.data(), selIdx, fill);
+            = enoki::gather<UInt32P>(ctx_.lightMedium.data(), selIdx, fill);
         g.medID = UInt32P(LUX2_MEDIUM_CLEAR);
         g.medFront = med;
         g.medBack = med;
@@ -555,7 +555,7 @@ class BidirLightConsumer
         StoreGeom(m_ps->arena->geomWords.data(), g, rec0, ok);
 
         // Origin record {A, B, gPrev, bits}.
-        const float k = m_c.cfg.misPower;
+        const float k = ctx_.cfg.misPower;
         VertexMisP mv;
         mv.A = select(ok, invp(pw(aF0, k)), FloatP(0.f));
         mv.B = FloatP(0.f);
@@ -606,7 +606,7 @@ class BidirLightConsumer
         if (!any(validVtx))
             return;
 
-        alive &= !(validVtx && mL.v >= Int32P(m_c.lightDepth));
+        alive &= !(validVtx && mL.v >= Int32P(ctx_.lightDepth));
         const MaskP writeV = validVtx && alive;
         if (!any(writeV))
             return;
@@ -636,7 +636,7 @@ class BidirLightConsumer
             directPdf1 = PatchDirectPdf1(src, ev, v1);
 
         const MaskP sampleV
-            = writeV && ((mL.v + Int32P(1)) < Int32P(m_c.lightDepth));
+            = writeV && ((mL.v + Int32P(1)) < Int32P(ctx_.lightDepth));
 
         const VertexP vtx = MakeVertex(ev, sampleV, wi);
 
@@ -666,14 +666,14 @@ class BidirLightConsumer
         const MaskP specNow = sampleV && specular;
 
         // O(1) MIS recursion step.
-        const float k = m_c.cfg.misPower;
+        const float k = ctx_.cfg.misPower;
         const FloatP pFwd = mL.prevPdf * cB * invD2;
         const FloatP revPrev
             = select(sampOk, pdfR * mL.prevCosi * invD2, FloatP(0.f));
         const FloatP f1
             = select(v1, pw(directPdf1, k) * mL.misAns, FloatP(1.f));
         FloatP Ans, B;
-        MisStep<LightLanes>::Run(m_c, mL, writeV, pFwd, specNow, revPrev, f1,
+        MisStep<LightLanes>::Run(ctx_, mL, writeV, pFwd, specNow, revPrev, f1,
                                  &Ans, &B);
 
         // Store the vertex MIS record {A, B, gPrev, bits}.
@@ -689,7 +689,7 @@ class BidirLightConsumer
         LightVertexToCamera(src, core, ev, writeV && (mL.v >= Int32P(1)), vtx,
                             core.beta, Ans, B, gPrev);
 
-        const FloatP rr = min(FloatP(1.f), max(m_c.lightRR, f));
+        const FloatP rr = min(FloatP(1.f), max(ctx_.lightRR, f));
 
         // Russian roulette uses light.rr (forward).
         const MaskP rrActive
@@ -701,7 +701,7 @@ class BidirLightConsumer
         // A vertex written at the depth limit has no continuation!
         alive &= !(writeV && !sampleV);
 
-        SpawnContinuation(core, ev, m_sample.wi, m_c.hasMedia);
+        SpawnContinuation(core, ev, m_sample.wi, ctx_.hasMedia);
 
         mL.prevPdf = select(writeV, pdf, mL.prevPdf);
         mL.prevCosi = select(writeV, cN, mL.prevCosi);
@@ -752,7 +752,7 @@ class BidirLightConsumer
 
         FloatP px(0.f), py(0.f), We(0.f), cosCam(0.f);
         const MaskP inView
-            = m_c.camera->Project(ewi, &px, &py, &We, &cosCam, gate, E0);
+            = ctx_.camera->Project(ewi, &px, &py, &We, &cosCam, gate, E0);
         if (!any(inView))
             return;
 
@@ -774,7 +774,7 @@ class BidirLightConsumer
                              Int32P(0),
                              ConnKey(mL.lpSlot, Int32P(1), mL.v + Int32P(1)),
                              BDPT_CONN_SALT };
-        const Occlusion oc = Occlude(m_c.shadow, E0, ewi, m_c.cameraMediumID,
+        const Occlusion oc = Occlude(ctx_.shadow, E0, ewi, ctx_.cameraMediumID,
                                      tmax, core.sw, rng, pre);
         const MaskP cont = oc.ok && (tmax > FloatP(0.f));
         if (!any(cont))
@@ -786,7 +786,7 @@ class BidirLightConsumer
             = select(vtx.isMedium, FloatP(1.f), abs(dot(lwi, vtx.dg.ng)));
         const FloatP pE_m = We * lcoso * invD2c;
         const FloatP pE_mm1 = lf.pdf * gPrev;
-        const FloatP w = WeightLightCam(m_c, Ans, B, pE_m, pE_mm1);
+        const FloatP w = WeightLightCam(ctx_, Ans, B, pE_m, pE_mm1);
         m_film->SplatLight(px, py, Lc * w, core.sw, cont);
     }
 
@@ -807,9 +807,9 @@ class BidirLightConsumer
             selIdx = enoki::load_unaligned<UInt32P>(idxA);
         }
         const LightPtr selLight
-            = enoki::gather<LightPtr>(m_c.lightPtrs.data(), selIdx, v1);
+            = enoki::gather<LightPtr>(ctx_.lightPtrs.data(), selIdx, v1);
         const FloatP pD
-            = enoki::gather<FloatP>(m_c.lsD->pSel.data(), selIdx, v1);
+            = enoki::gather<FloatP>(ctx_.lsD->pSel.data(), selIdx, v1);
         // Vertex 1 may be a scatter so its normal is ev.dg.n
         const MaskP recvHasN = RecvHasNormal(ev.surface, ev.bsdf);
         const FloatP pdfSolid
@@ -817,11 +817,11 @@ class BidirLightConsumer
               * pD;
         const FloatP areaD = ConvertDensity(ev.hit.p, pdfSolid, o.p, o.dg.ng);
         // Delta f1 = pw(pD,k) * A[0] = (pD/pLP)^k.
-        const MaskP delta = IsDeltaLight(m_c, selIdx, v1);
+        const MaskP delta = IsDeltaLight(ctx_, selIdx, v1);
         return select(delta, pD, areaD);
     }
 
-    const WalkCtx &m_c;
+    const WalkCtx &ctx_;
     PathStore *m_ps;
     SampleTable *m_tbl;
     Film *m_film;

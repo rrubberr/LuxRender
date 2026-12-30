@@ -108,7 +108,7 @@ class FFTPlan
     using V = fft_detail::V;
 
     // n must be a power of two >= 2.
-    explicit FFTPlan(int n) : m_n(n), m_twRe(size_t(n)), m_twIm(size_t(n))
+    explicit FFTPlan(int n) : count_(n), m_twRe(size_t(n)), m_twIm(size_t(n))
     {
         assert(IsPowerOfTwo(n) && n >= 2);
         // e^{-2 pi i k / n}, built one packet at a time.
@@ -128,7 +128,7 @@ class FFTPlan
     int
     N() const
     {
-        return m_n;
+        return count_;
     }
 
     // Forward DFT. re[k]/im[k] hold sample k of every lane signal.
@@ -136,7 +136,7 @@ class FFTPlan
     Forward(V *re, V *im, V *scratch) const
     {
         using namespace fft_detail;
-        const int n = m_n;
+        const int n = count_;
         V *xR = re, *xI = im;
         V *yR = scratch, *yI = scratch + n;
 
@@ -213,8 +213,8 @@ class FFTPlan
     Inverse(V *re, V *im, V *scratch) const
     {
         Forward(im, re, scratch);
-        const V scale(1.f / float(m_n));
-        for (int k = 0; k < m_n; ++k)
+        const V scale(1.f / float(count_));
+        for (int k = 0; k < count_; ++k)
             {
                 re[k] *= scale;
                 im[k] *= scale;
@@ -222,7 +222,7 @@ class FFTPlan
     }
 
   private:
-    int m_n;
+    int count_;
     // e^{-2 pi i k / n}
     std::vector<float> m_twRe, m_twIm;
 };
@@ -231,7 +231,7 @@ class FFTPlan
 class FFT2DPlan
 {
   public:
-    FFT2DPlan(int w, int h) : m_rows(w), m_cols(h), m_w(w), m_h(h)
+    FFT2DPlan(int w, int h) : m_rows(w), m_cols(h), width_(w), height_(h)
     {
         assert(IsPowerOfTwo(w) && w >= fft_detail::kLanes);
         assert(IsPowerOfTwo(h) && h >= fft_detail::kLanes);
@@ -240,12 +240,12 @@ class FFT2DPlan
     int
     W() const
     {
-        return m_w;
+        return width_;
     }
     int
     H() const
     {
-        return m_h;
+        return height_;
     }
 
     // Inplace forward DFT of the planes.
@@ -253,7 +253,7 @@ class FFT2DPlan
     Forward(float *re, float *im) const
     {
         using namespace fft_detail;
-        const int W = m_w, H = m_h;
+        const int W = width_, H = height_;
 
         // L rows per task, lane j = row y0 + j.
         tbb::parallel_for(
@@ -344,7 +344,7 @@ class FFT2DPlan
     {
         using namespace fft_detail;
         Forward(im, re);
-        const size_t n = size_t(m_w) * size_t(m_h);
+        const size_t n = size_t(width_) * size_t(height_);
         const float inv = 1.f / float(n);
         tbb::parallel_for(tbb::blocked_range<size_t>(0, n, 16384),
                           [&](const tbb::blocked_range<size_t> &r)
@@ -359,7 +359,7 @@ class FFT2DPlan
 
   private:
     FFTPlan m_rows, m_cols;
-    int m_w, m_h;
+    int width_, height_;
 };
 
 // Pointwise complex product a *= b over n samples in float planes.

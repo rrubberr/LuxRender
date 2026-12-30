@@ -66,13 +66,13 @@ class VirtualReserve
         if (p != MAP_FAILED)
             {
                 madvise(p, bytes, MADV_HUGEPAGE); // best effort
-                m_p = p;
+                data_ = p;
                 m_bytes = bytes;
                 m_mapped = true;
                 return;
             }
 #endif
-        m_p = HugeAlloc(bytes);
+        data_ = HugeAlloc(bytes);
         m_bytes = bytes;
         m_mapped = false;
     }
@@ -80,7 +80,7 @@ class VirtualReserve
     void *
     data() const
     {
-        return m_p;
+        return data_;
     }
     std::size_t
     bytes() const
@@ -92,19 +92,19 @@ class VirtualReserve
     void
     Release()
     {
-        if (!m_p)
+        if (!data_)
             return;
 #ifdef __linux__
         if (m_mapped)
-            munmap(m_p, m_bytes);
+            munmap(data_, m_bytes);
         else
 #endif
-            HugeFree(m_p, m_bytes);
-        m_p = nullptr;
+            HugeFree(data_, m_bytes);
+        data_ = nullptr;
         m_bytes = 0;
     }
 
-    void *m_p = nullptr;
+    void *data_ = nullptr;
     std::size_t m_bytes = 0;
     bool m_mapped = false;
 };
@@ -139,7 +139,7 @@ template <class T> class ParBuffer
         while (cap < n)
             cap += cap / 2u + 1u;
         Free();
-        m_p = static_cast<T *>(HugeAlloc(cap * sizeof(T)));
+        data_ = static_cast<T *>(HugeAlloc(cap * sizeof(T)));
         m_cap = cap;
     }
 
@@ -150,19 +150,19 @@ template <class T> class ParBuffer
         if (n <= m_cap)
             return;
         Free();
-        m_p = static_cast<T *>(HugeAlloc(n * sizeof(T)));
+        data_ = static_cast<T *>(HugeAlloc(n * sizeof(T)));
         m_cap = n;
     }
 
     T *
     data()
     {
-        return m_p;
+        return data_;
     }
     const T *
     data() const
     {
-        return m_p;
+        return data_;
     }
     std::size_t
     capacity() const
@@ -172,31 +172,31 @@ template <class T> class ParBuffer
     T &
     operator[](std::size_t i)
     {
-        return m_p[i];
+        return data_[i];
     }
     const T &
     operator[](std::size_t i) const
     {
-        return m_p[i];
+        return data_[i];
     }
 
   private:
     void
     Free()
     {
-        if (m_p)
-            HugeFree(m_p, m_cap * sizeof(T));
-        m_p = nullptr;
+        if (data_)
+            HugeFree(data_, m_cap * sizeof(T));
+        data_ = nullptr;
         m_cap = 0;
     }
     void
     Swap(ParBuffer &o)
     {
-        std::swap(m_p, o.m_p);
+        std::swap(data_, o.data_);
         std::swap(m_cap, o.m_cap);
     }
 
-    T *m_p = nullptr;
+    T *data_ = nullptr;
     std::size_t m_cap = 0;
 };
 

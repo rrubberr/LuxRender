@@ -1,11 +1,10 @@
 # Commits to ignore in `git blame`.
-#
+
 # Enable with:
 #   git config blame.ignoreRevsFile .git-blame-ignore-revs
-#
-# Each entry is a full commit SHA whose changes should be skipped by blame,
-# so that mass reformatting/rename commits do not mask the true author of a
-# line. Add new SHAs below as further campaign phases are committed.
 
-# Phase 2 — codebase-wide clang-format reformat (STYLE.md §5).
+# Codebase wide reformat.
 57aba05cef02491476be36cea2c64388e8977b54
+
+# Rename of single letter tokens.
+07830fdce2a36cbdd7bef7669b7d8a3c945134bd

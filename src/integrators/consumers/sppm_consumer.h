@@ -99,7 +99,7 @@ class SppmEyeConsumer : public PathConsumer
 {
   public:
     SppmEyeConsumer(const TileCtx &c, const PathConfig &cfg, const EyeHooks &h)
-        : PathConsumer(c, cfg), m_h(h)
+        : PathConsumer(c, cfg), hooks_(h)
     {
     }
 
@@ -111,7 +111,7 @@ class SppmEyeConsumer : public PathConsumer
                     const Int32P &bounce, const Int32P &depth,
                     const MaskP &inMed)
     {
-        if (!kEquiangular || !m_cfg.NEE || !m_c.hasMedia)
+        if (!kEquiangular || !m_cfg.NEE || !ctx_.hasMedia)
             return;
         const MaskP gate = inMed && (mL.depth < Int32P(m_cfg.maxDepth));
         if (!any(gate))
@@ -124,7 +124,7 @@ class SppmEyeConsumer : public PathConsumer
         const UInt32P z(0u);
 
         ForEachNeeLight(
-            m_c, src, gate, [&](uint32_t) { return z; }, NeeOneDims{ z, z, z },
+            ctx_, src, gate, [&](uint32_t) { return z; }, NeeOneDims{ z, z, z },
             [&](const auto &light, const UInt32P &lightIdx, const UInt32P &key,
                 const FloatP &infF, const FloatP &pSel, const Point2fP &u2,
                 const FloatP &uc, const MaskP &la)
@@ -132,7 +132,7 @@ class SppmEyeConsumer : public PathConsumer
                     // Equiangular handles finite area lights only so point/
                     // spot keep their Sample_Li volume NEE in OnVertex.
                     const MaskP isArea
-                        = enoki::gather<FloatP>(m_c.areaByLightIdx.data(),
+                        = enoki::gather<FloatP>(ctx_.areaByLightIdx.data(),
                                                 lightIdx, la)
                           > FloatP(0.f);
                     MaskP m = la && (infF < FloatP(0.5f)) && isArea;
@@ -205,7 +205,7 @@ class SppmEyeConsumer : public PathConsumer
                                         key | UInt32P(0x40000000u),
                                         SHADOW_SALT };
                     const DirectEval de
-                        = ShadeDirect(m_c.shadow, v, sw, li, sr,
+                        = ShadeDirect(ctx_.shadow, v, sw, li, sr,
                                       [&](const Vector3fP &) { return medID; });
                     if (!any(de.ok))
                         return;
@@ -218,7 +218,7 @@ class SppmEyeConsumer : public PathConsumer
                                         key | UInt32P(0x20000000u),
                                         SHADOW_SALT };
                     const Occlusion eye
-                        = Occlude(m_c.shadow, o, d, medID, t, sw, er, de.ok);
+                        = Occlude(ctx_.shadow, o, d, medID, t, sw, er, de.ok);
 
                     // Sample_Le gives area density only, so the geometric
                     // term (cosL / r^2) is applied explicitly.
@@ -279,18 +279,18 @@ class SppmEyeConsumer : public PathConsumer
                 const MaskP hasGlossyT
                     = hitMask && has_flag(bflags, BSDFType::GlossyTransmission);
                 storeSurf = hasDiffuse
-                            || (hasGlossy && MaskP(m_h.prm->storeGlossy)
+                            || (hasGlossy && MaskP(hooks_.prm->storeGlossy)
                                 && !hasGlossyT);
             }
-        const MaskP storeVol = mediumEvent && MaskP(m_h.prm->storeVolume);
+        const MaskP storeVol = mediumEvent && MaskP(hooks_.prm->storeVolume);
 
         // NEE.
-        if (m_cfg.NEE && m_c.nLights > 0)
+        if (m_cfg.NEE && ctx_.nLights > 0)
             {
-                const uint32_t nT = m_c.lsD->TaskCount();
+                const uint32_t nT = ctx_.lsD->TaskCount();
                 const DimsT dims = Dims();
                 ForEachNeeLight(
-                    m_c, src, vtxAlive,
+                    ctx_, src, vtxAlive,
                     [&](uint32_t s) { return NeeAllDim(bounce, nT, s); },
                     NeeOneDims{ dims.sel, dims.pos, dims.comp },
                     [&](const auto &light, const UInt32P &lightIdx,
@@ -302,7 +302,7 @@ class SppmEyeConsumer : public PathConsumer
                             // medium vertex so disable their surface NEE.
                             const MaskP isArea
                                 = enoki::gather<FloatP>(
-                                      m_c.areaByLightIdx.data(), lightIdx, la)
+                                      ctx_.areaByLightIdx.data(), lightIdx, la)
                                   > FloatP(0.f);
                             const MaskP lb
                                 = la
@@ -318,7 +318,7 @@ class SppmEyeConsumer : public PathConsumer
                                                  bounce,    depth,
                                                  shadowKey, SHADOW_SALT };
                             const DirectEval de = ShadeDirect(
-                                m_c.shadow, vtx, sw, li, rng,
+                                ctx_.shadow, vtx, sw, li, rng,
                                 [&](const Vector3fP &wiL)
                                     {
                                         return select(mediumEvent, core.medium,
@@ -333,10 +333,10 @@ class SppmEyeConsumer : public PathConsumer
                                          SWCSpectrumP(0.f));
                             L = L + contrib;
 #ifdef LUX2_SPPM_DEBUG
-                            SppmRecordNee(m_h.diag, m_h.diagThreshold, m_h.pass,
-                                          mL.x, mL.y, de.ok, contrib,
-                                          FloatP(throughput), FloatP(li.Le),
-                                          de.Tr, li.pdfL, depth);
+                            SppmRecordNee(hooks_.diag, hooks_.diagThreshold,
+                                          hooks_.pass, mL.x, mL.y, de.ok,
+                                          contrib, FloatP(throughput),
+                                          FloatP(li.Le), de.Tr, li.pdfL, depth);
 #endif
                         });
             }
@@ -355,7 +355,7 @@ class SppmEyeConsumer : public PathConsumer
         const DimsT dims = Dims();
         const Point2fP u2s = src.Get2D(dims.base);
         Point2fP u2 = u2s;
-        if (m_c.hasMedia && any(mediumEvent && contAlive))
+        if (ctx_.hasMedia && any(mediumEvent && contAlive))
             {
                 // Medium lanes draw from the +1 stream.
                 const Point2fP u2m = src.Get2D(dims.base + UInt32P(1u));
@@ -398,12 +398,13 @@ class SppmEyeConsumer : public PathConsumer
     {
         const Int32P ix = enoki::floor2int<Int32P>(mL.x);
         const Int32P iy = enoki::floor2int<Int32P>(mL.y);
-        const MaskP inCrop = active && (ix >= Int32P(m_h.xStart))
-                             && (iy >= Int32P(m_h.yStart))
-                             && (ix < Int32P(int32_t(m_h.xStart + m_h.xCount)))
-                             && (iy < Int32P(int32_t(m_h.yStart + m_h.hCount)));
-        *pix = UInt32P(iy - Int32P(m_h.yStart)) * UInt32P(m_h.xCount)
-               + UInt32P(ix - Int32P(m_h.xStart));
+        const MaskP inCrop
+            = active && (ix >= Int32P(hooks_.xStart))
+              && (iy >= Int32P(hooks_.yStart))
+              && (ix < Int32P(int32_t(hooks_.xStart + hooks_.xCount)))
+              && (iy < Int32P(int32_t(hooks_.yStart + hooks_.hCount)));
+        *pix = UInt32P(iy - Int32P(hooks_.yStart)) * UInt32P(hooks_.xCount)
+               + UInt32P(ix - Int32P(hooks_.xStart));
         return inCrop && !m_claimed;
     }
 
@@ -433,9 +434,9 @@ class SppmEyeConsumer : public PathConsumer
         r.med = core.medium & UInt32P(0xFFFFu);
         alignas(64) recx::VecT f[HV_WORDS];
         ForEachTag(HvTag::All{}, [&](auto t) { GetReg(r, f, t); });
-        if (AppendRecords<HV_WORDS>(*m_h.logV, *m_h.poolV, f, okS, &pix))
+        if (AppendRecords<HV_WORDS>(*hooks_.logV, *hooks_.poolV, f, okS, &pix))
             {
-                m_h.boxV->Add(okS, ev.hit.p.x(), ev.hit.p.y(), ev.hit.p.z());
+                hooks_.boxV->Add(okS, ev.hit.p.x(), ev.hit.p.y(), ev.hit.p.z());
                 m_claimed |= okS;
             }
     }
@@ -474,15 +475,15 @@ class SppmEyeConsumer : public PathConsumer
         // Words past the last field are padding but define them.
         alignas(64) recx::VecT f[HP_WORDS] = {};
         ForEachTag(HpTag::All{}, [&](auto t) { GetReg(r, f, t); });
-        if (AppendRecords<HP_WORDS>(*m_h.logS, *m_h.poolS, f, m, &pix))
+        if (AppendRecords<HP_WORDS>(*hooks_.logS, *hooks_.poolS, f, m, &pix))
             {
-                m_h.boxS->Add(m, h.p.x(), h.p.y(), h.p.z());
+                hooks_.boxS->Add(m, h.p.x(), h.p.y(), h.p.z());
                 m_claimed |= m;
             }
     }
 
     MaskP m_claimed = MaskP(false);
-    EyeHooks m_h;
+    EyeHooks hooks_;
 };
 
 // ------------------------------------------------------------------
@@ -522,7 +523,7 @@ class PhotonConsumer
 
     PhotonConsumer(const TileCtx &c, const PhotonHooks &h,
                    const SpectrumWavelengthsP &passSw)
-        : m_c(c), m_h(h)
+        : ctx_(c), hooks_(h)
     {
         mL.core.alive = MaskP(false);
         mL.core.sw = passSw;
@@ -578,15 +579,15 @@ class PhotonConsumer
         mL.photon = select(fill, photonIdx, mL.photon);
         const SamplerSource src{ sampler, mL.core.seed, mL.core.sampleIdx };
 
-        const MaskP la = fill && MaskP(m_c.nLights > 0);
+        const MaskP la = fill && MaskP(ctx_.nLights > 0);
         const LightOriginPick pick
-            = PickLightPathOrigin(m_c, *m_c.lsP, src.Get1D(UInt32P(0u)), la);
+            = PickLightPathOrigin(ctx_, *ctx_.lsP, src.Get1D(UInt32P(0u)), la);
         const Point2fP uPos = src.Get2D(UInt32P(1u));
         const FloatP uComp = src.Get1D(UInt32P(3u));
         const Point2fP uDir = src.Get2D(UInt32P(4u));
 
         const LightOriginSample os = SampleLightOrigin(
-            m_c, pick.light, pick.idx, mL.core.sw, uPos, uComp, uDir, la);
+            ctx_, pick.light, pick.idx, mL.core.sw, uPos, uComp, uDir, la);
         const DifferentialGeometryP &edg = os.dg;
         const Vector3fP wi = os.wi;
 
@@ -613,7 +614,7 @@ class PhotonConsumer
         // The photon starts in the medium enclosing its light's
         // emission point.
         const UInt32P lmed
-            = enoki::gather<UInt32P>(m_c.lightMedium.data(), pick.idx, fill);
+            = enoki::gather<UInt32P>(ctx_.lightMedium.data(), pick.idx, fill);
         mL.core.medium = select(fill, lmed, mL.core.medium);
     }
 
@@ -626,10 +627,10 @@ class PhotonConsumer
         if (!any(valid))
             return;
         MaskP &alive = core.alive;
-        const int maxD = (m_h.prm->maxPhotonVolumeDepth >= 0)
-                             ? m_h.prm->maxPhotonVolumeDepth
-                             : m_h.prm->maxPhotonDepth;
-        alive &= !(hitMask && mL.depth >= Int32P(m_h.prm->maxPhotonDepth));
+        const int maxD = (hooks_.prm->maxPhotonVolumeDepth >= 0)
+                             ? hooks_.prm->maxPhotonVolumeDepth
+                             : hooks_.prm->maxPhotonDepth;
+        alive &= !(hitMask && mL.depth >= Int32P(hooks_.prm->maxPhotonDepth));
         alive &= !(mediumEvent && mL.depth >= Int32P(maxD));
         const MaskP vtxAlive = valid && alive;
         if (!any(vtxAlive))
@@ -642,7 +643,7 @@ class PhotonConsumer
 
         // depth counts ALL scatterings (surface, specular, and medium).
         const MaskP indirectOk
-            = (mL.depth > Int32P(0)) || MaskP(!m_h.prm->directLightSampling);
+            = (mL.depth > Int32P(0)) || MaskP(!hooks_.prm->directLightSampling);
 
         if (any(surfAlive))
             {
@@ -652,10 +653,11 @@ class PhotonConsumer
                                       || has_flag(bf, BSDFType::Glossy))
                                   && indirectOk;
                 if (any(dep))
-                    LogVertex(*m_h.logS, *m_h.poolS, *m_h.boxS, core, ev, dep);
+                    LogVertex(*hooks_.logS, *hooks_.poolS, *hooks_.boxS, core,
+                              ev, dep);
             }
-        if (m_h.poolV && any(medAlive && indirectOk))
-            LogVertex(*m_h.logV, *m_h.poolV, *m_h.boxV, core, ev,
+        if (hooks_.poolV && any(medAlive && indirectOk))
+            LogVertex(*hooks_.logV, *hooks_.poolV, *hooks_.boxV, core, ev,
                       medAlive && indirectOk);
 
         // Importance transport.
@@ -690,13 +692,13 @@ class PhotonConsumer
 
         // Kill a photon that has reached its depth limit before
         // spawning.
-        const int maxD = (m_h.prm->maxPhotonVolumeDepth >= 0)
-                             ? m_h.prm->maxPhotonVolumeDepth
-                             : m_h.prm->maxPhotonDepth;
-        const int limit = std::max(m_h.prm->maxPhotonDepth, maxD);
+        const int maxD = (hooks_.prm->maxPhotonVolumeDepth >= 0)
+                             ? hooks_.prm->maxPhotonVolumeDepth
+                             : hooks_.prm->maxPhotonDepth;
+        const int limit = std::max(hooks_.prm->maxPhotonDepth, maxD);
         core.alive &= (mL.depth + Int32P(1)) < Int32P(limit);
 
-        SpawnContinuation(core, ev, m_sample.wi, m_c.hasMedia);
+        SpawnContinuation(core, ev, m_sample.wi, ctx_.hasMedia);
 
         mL.depth = select(valid, mL.depth + Int32P(1), mL.depth);
         mL.bounce = select(valid, mL.bounce + Int32P(1), mL.bounce);
@@ -722,8 +724,8 @@ class PhotonConsumer
             box.Add(m, ev.hit.p.x(), ev.hit.p.y(), ev.hit.p.z());
     }
 
-    const TileCtx &m_c;
-    PhotonHooks m_h;
+    const TileCtx &ctx_;
+    PhotonHooks hooks_;
     PhotonLanes mL;
     BSDFSampleP m_sample;
     MaskP m_mediumEvent = MaskP(false);

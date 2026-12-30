@@ -121,7 +121,7 @@ class PointLight : public Light
     }
 
   private:
-    std::shared_ptr<ColorTexture> m_L;
+    std::shared_ptr<ColorTexture> emission_;
     float m_gain;  // effective = baseGain * photometric normalization
     Point3f m_pos; // world space position
 

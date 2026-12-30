@@ -46,7 +46,7 @@ class PixelSampler;
 class SPPMIntegrator : public SurfaceIntegrator
 {
   public:
-    explicit SPPMIntegrator(const sppm::Params &p) : m_p(p) {}
+    explicit SPPMIntegrator(const sppm::Params &p) : params_(p) {}
     ~SPPMIntegrator() override;
 
     int
@@ -67,7 +67,7 @@ class SPPMIntegrator : public SurfaceIntegrator
     uint64_t
     PhotonsPerPass() const override
     {
-        return m_p.photonsPerPass;
+        return params_.photonsPerPass;
     }
 
     void Start(const Scene &scene) override;
@@ -109,7 +109,7 @@ class SPPMIntegrator : public SurfaceIntegrator
     // Fused progressive update + resolve in one sweep over the pixels.
     void UpdateAndResolve(Film &dest, uint32_t pass);
 
-    sppm::Params m_p;
+    sppm::Params params_;
     const Scene *m_scene = nullptr;
 
     std::vector<LightsSamplingStrategy> m_lsD, m_lsP;

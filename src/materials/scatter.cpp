@@ -40,8 +40,8 @@ ScatterMaterial::coefficients(const DifferentialGeometryP &dg,
     // Legacy ScatterMaterial::GetBSDF evaluates Kd with NO clamp (unlike
     // matte). g is clamped to [-1,1] before deriving Schlick k.
     *R = m_Kd->Evaluate(dg, sw, active);
-    const FloatP g = enoki::clamp(m_g->Evaluate(dg, sw, active), FloatP(-1.f),
-                                  FloatP(1.f));
+    const FloatP g = enoki::clamp(anisotropy_->Evaluate(dg, sw, active),
+                                  FloatP(-1.f), FloatP(1.f));
     // Legacy SchlickScatter ctor: k = g * (1.55 - 0.55 * g^2).
     *k = g * (FloatP(1.55f) - FloatP(0.55f) * g * g);
 }

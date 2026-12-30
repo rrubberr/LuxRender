@@ -37,15 +37,15 @@ SellmeierTexture::Evaluate(const DifferentialGeometryP &,
     // Legacy ior2 = A + sum_i B_i * w^2 / (w^2 - C_i), eta = sqrt(ior2).
     const FloatP w = sw.w;
     const FloatP w2 = w * w;
-    FloatP ior2(m_a);
-    for (std::size_t i = 0; i < m_b.size(); ++i)
+    FloatP ior2(coeffA_);
+    for (std::size_t i = 0; i < coeffB_.size(); ++i)
         {
             // Keep the sign of the denominator, floor its magnitude.
-            const FloatP den = w2 - FloatP(m_c[i]);
+            const FloatP den = w2 - FloatP(coeffC_[i]);
             const FloatP safeDen
                 = select(den >= FloatP(0.f), max(den, FloatP(EPS_DENOM)),
                          min(den, FloatP(-EPS_DENOM)));
-            ior2 += FloatP(m_b[i]) * w2 / safeDen;
+            ior2 += FloatP(coeffB_[i]) * w2 / safeDen;
         }
 
     FresnelGeneralP f;

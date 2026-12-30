@@ -416,7 +416,8 @@ BuildPreset(const std::string &name, std::vector<float> *wl,
 TabulatedFresnel::TabulatedFresnel(const std::vector<float> &wl,
                                    const std::vector<float> &n,
                                    const std::vector<float> &k)
-    : m_n(ResampleIrregular(wl, n, 5.f)), m_k(ResampleIrregular(wl, k, 5.f))
+    : etaTable_(ResampleIrregular(wl, n, 5.f)),
+      kTable_(ResampleIrregular(wl, k, 5.f))
 {
 }
 

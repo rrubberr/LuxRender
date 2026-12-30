@@ -126,7 +126,7 @@ class SpotLight : public Light
     // Quartic edge falloff for a world direction light -> receiver.
     FloatP Falloff(const Vector3fP &wWorld) const;
 
-    std::shared_ptr<ColorTexture> m_L;
+    std::shared_ptr<ColorTexture> emission_;
     float m_gain; // effective = baseGain * photometric normalization
     Point3f m_pos;
     Vector3f m_axisWorld;     // emission axis in world space

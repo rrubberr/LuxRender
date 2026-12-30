@@ -37,7 +37,7 @@ ColorDepthTexture::Evaluate(const DifferentialGeometryP &dg,
 {
     // Legacy Ln(color->Evaluate(sw, dg).Clamp(1e-9f, 1.f)) / d.
     const FloatP c = m_color->Evaluate(dg, sw, active);
-    return enoki::log(clamp(c, FloatP(1e-9f), FloatP(1.f))) / FloatP(m_d);
+    return enoki::log(clamp(c, FloatP(1e-9f), FloatP(1.f))) / FloatP(depth_);
 }
 
 std::shared_ptr<ColorTexture>
