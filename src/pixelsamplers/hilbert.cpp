@@ -46,7 +46,7 @@ HilbertPixelSampler::HilberCurve(uint32_t n, int xo, int yo, int xd, int yd,
     if (n <= 1)
         {
             if ((xo <= xEnd) && (yo <= yEnd))
-                m_curve.emplace_back(xo, yo);
+                curve_.emplace_back(xo, yo);
             return;
         }
     const uint32_t n2 = n >> 1;
@@ -63,18 +63,18 @@ HilbertPixelSampler::HilberCurve(uint32_t n, int xo, int yo, int xd, int yd,
 void
 HilbertPixelSampler::EnsureBuilt(const Tile &tile) const
 {
-    if (m_hasBuilt && tile.x0 == m_built.x0 && tile.x1 == m_built.x1
-        && tile.y0 == m_built.y0 && tile.y1 == m_built.y1)
+    if (hasBuilt_ && tile.x0 == built_.x0 && tile.x1 == built_.x1
+        && tile.y0 == built_.y0 && tile.y1 == built_.y1)
         return;
 
     const int xSize = tile.x1 - tile.x0;
     const int ySize = tile.y1 - tile.y0;
     uint32_t n = RoundUpPow2(uint32_t(std::max(xSize, ySize)));
-    m_curve.clear();
-    m_curve.reserve(size_t(xSize) * size_t(ySize));
+    curve_.clear();
+    curve_.reserve(size_t(xSize) * size_t(ySize));
     HilberCurve(n, tile.x0, tile.y0, 0, 1, 1, 0, tile.x1 - 1, tile.y1 - 1);
-    m_built = tile;
-    m_hasBuilt = true;
+    built_ = tile;
+    hasBuilt_ = true;
 }
 
 LUX2_REGISTER_PIXELSAMPLER(HilbertPixelSampler, "hilbert");

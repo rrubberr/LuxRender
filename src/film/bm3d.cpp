@@ -538,18 +538,18 @@ void
 BM3DEffect::ApplyXYZ(std::vector<XYZColor> &xyz, const FilmEffectContext &ctx)
 {
     const int w = ctx.xCount, h = ctx.yCount;
-    if (!m_enabled || !(m_strength > 0.f) || w < kPatch || h < kPatch)
+    if (!enabled_ || !(strength_ > 0.f) || w < kPatch || h < kPatch)
         return;
 
     auto same = [](const XYZColor &a, const XYZColor &b)
         { return a[0] == b[0] && a[1] == b[1] && a[2] == b[2]; };
-    if (w == m_cacheW && h == m_cacheH && m_strength == m_cacheStrength
-        && std::equal(xyz.begin(), xyz.end(), m_in.begin(), m_in.end(), same))
+    if (w == cacheW_ && h == cacheH_ && strength_ == cacheStrength_
+        && std::equal(xyz.begin(), xyz.end(), in_.begin(), in_.end(), same))
         {
-            xyz = m_out;
+            xyz = out_;
             return;
         }
-    m_in = xyz;
+    in_ = xyz;
 
     // Square root of each white scaled channel.
     Planes img(w, h);
@@ -625,8 +625,8 @@ BM3DEffect::ApplyXYZ(std::vector<XYZColor> &xyz, const FilmEffectContext &ctx)
 
     static const DCT8 kDct;
     static const Tables kWin;
-    const Planes basic = RunStep(img, nullptr, noise, kDct, kWin, m_strength);
-    const Planes den = RunStep(img, &basic, noise, kDct, kWin, m_strength);
+    const Planes basic = RunStep(img, nullptr, noise, kDct, kWin, strength_);
+    const Planes den = RunStep(img, &basic, noise, kDct, kWin, strength_);
 
     // Back to XYZ. E[v] = E[sqrt v]^2 + Var(sqrt v).
     tbb::parallel_for(
@@ -688,10 +688,10 @@ BM3DEffect::ApplyXYZ(std::vector<XYZColor> &xyz, const FilmEffectContext &ctx)
                     }
             });
 
-    m_out = xyz;
-    m_cacheW = w;
-    m_cacheH = h;
-    m_cacheStrength = m_strength;
+    out_ = xyz;
+    cacheW_ = w;
+    cacheH_ = h;
+    cacheStrength_ = strength_;
 }
 
 void
@@ -700,10 +700,10 @@ BM3DEffect::SetParameterValue(luxComponentParameters param, double value)
     switch (param)
         {
         case LUX_FILM_BM3D_ENABLED:
-            m_enabled = value != 0.0;
+            enabled_ = value != 0.0;
             break;
         case LUX_FILM_BM3D_STRENGTH:
-            m_strength = float(value);
+            strength_ = float(value);
             break;
         default:
             break;
@@ -717,10 +717,10 @@ BM3DEffect::TryGetParameterValue(luxComponentParameters param,
     switch (param)
         {
         case LUX_FILM_BM3D_ENABLED:
-            out = m_enabled ? 1.0 : 0.0;
+            out = enabled_ ? 1.0 : 0.0;
             return true;
         case LUX_FILM_BM3D_STRENGTH:
-            out = m_strength;
+            out = strength_;
             return true;
         default:
             return false;

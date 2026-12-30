@@ -77,12 +77,12 @@ class FlexImageFilm : public Film
     int
     XRes() const override
     {
-        return m_xres;
+        return xres_;
     }
     int
     YRes() const override
     {
-        return m_yres;
+        return yres_;
     }
 
     // Zero the accumulation buffers and sample count.
@@ -92,22 +92,22 @@ class FlexImageFilm : public Film
     int
     XStart() const override
     {
-        return m_xStart;
+        return xStart_;
     }
     int
     YStart() const override
     {
-        return m_yStart;
+        return yStart_;
     }
     int
     XCount() const override
     {
-        return m_xCount;
+        return xCount_;
     }
     int
     YCount() const override
     {
-        return m_yCount;
+        return yCount_;
     }
 
     // Accumulation at the generating pixel.
@@ -128,8 +128,8 @@ class FlexImageFilm : public Film
     double
     SampleCount() const override
     {
-        const double n = m_totalCommitted.load(std::memory_order_relaxed);
-        const size_t nPix = size_t(m_xCount) * size_t(m_yCount);
+        const double n = totalCommitted_.load(std::memory_order_relaxed);
+        const size_t nPix = size_t(xCount_) * size_t(yCount_);
         return nPix ? n / double(nPix) : 0.0;
     }
 
@@ -137,7 +137,7 @@ class FlexImageFilm : public Film
     void
     AddSampleCount(double n) override
     {
-        AtomicFetchAdd(m_totalCommitted, n);
+        AtomicFetchAdd(totalCommitted_, n);
     }
 
     bool WriteImage(ImageType type) override;
@@ -228,91 +228,91 @@ class FlexImageFilm : public Film
     int
     GroupCount() const
     {
-        return int(m_groups.size());
+        return int(groups_.size());
     }
 
     // Active lightgroup.
     void
     SetActiveGroup(int g) override
     {
-        m_activeGroup = (g >= 0 && g < int(m_groups.size())) ? g : 0;
+        activeGroup_ = (g >= 0 && g < int(groups_.size())) ? g : 0;
     }
     int
     ActiveGroup() const
     {
-        return m_activeGroup;
+        return activeGroup_;
     }
 
     // Composite modifiers.
     void
     SetGroupEnable(int g, bool on)
     {
-        if (g >= 0 && g < int(m_gmod.size()))
-            m_gmod[g].enable = on;
+        if (g >= 0 && g < int(gmod_.size()))
+            gmod_[g].enable = on;
     }
     void
     SetGroupGlobalScale(int g, float s)
     {
-        if (g >= 0 && g < int(m_gmod.size()))
-            m_gmod[g].globalScale = s;
+        if (g >= 0 && g < int(gmod_.size()))
+            gmod_[g].globalScale = s;
     }
     void
     SetGroupTemperature(int g, float t)
     {
-        if (g >= 0 && g < int(m_gmod.size()))
-            m_gmod[g].temperature = t;
+        if (g >= 0 && g < int(gmod_.size()))
+            gmod_[g].temperature = t;
     }
     void
     SetGroupRGBScale(int g, const RGBColor &s)
     {
-        if (g >= 0 && g < int(m_gmod.size()))
-            m_gmod[g].rgbScale = s;
+        if (g >= 0 && g < int(gmod_.size()))
+            gmod_[g].rgbScale = s;
     }
 
     // Group modifiers.
     bool
     GetGroupEnable(int g) const
     {
-        return (g >= 0 && g < int(m_gmod.size())) ? m_gmod[g].enable : true;
+        return (g >= 0 && g < int(gmod_.size())) ? gmod_[g].enable : true;
     }
     float
     GetGroupScale(int g) const
     {
-        return (g >= 0 && g < int(m_gmod.size())) ? m_gmod[g].globalScale : 1.f;
+        return (g >= 0 && g < int(gmod_.size())) ? gmod_[g].globalScale : 1.f;
     }
     RGBColor
     GetGroupRGBScale(int g) const
     {
-        return (g >= 0 && g < int(m_gmod.size())) ? m_gmod[g].rgbScale
-                                                  : RGBColor(1.f);
+        return (g >= 0 && g < int(gmod_.size())) ? gmod_[g].rgbScale
+                                                 : RGBColor(1.f);
     }
     float
     GetGroupTemperature(int g) const
     {
-        return (g >= 0 && g < int(m_gmod.size())) ? m_gmod[g].temperature : 0.f;
+        return (g >= 0 && g < int(gmod_.size())) ? gmod_[g].temperature : 0.f;
     }
     std::string
     GetGroupName(int g) const
     {
-        return (g >= 0 && g < int(m_groupNames.size())) ? m_groupNames[g]
-                                                        : std::string();
+        return (g >= 0 && g < int(groupNames_.size())) ? groupNames_[g]
+                                                       : std::string();
     }
     void
     SetGroupName(int g, const std::string &name)
     {
-        if (g >= int(m_groupNames.size()))
-            m_groupNames.resize(size_t(g) + 1);
+        if (g >= int(groupNames_.size()))
+            groupNames_.resize(size_t(g) + 1);
         if (g >= 0)
-            m_groupNames[size_t(g)] = name;
+            groupNames_[size_t(g)] = name;
     }
 
     // True when group g is enabled with unit scale/temperature/rgbScale.
     bool
     GroupConvertIsIdentity(int g) const override
     {
-        if (g < 0 || g >= int(m_gmod.size()))
+        if (g < 0 || g >= int(gmod_.size()))
             return true;
-        const GroupModifier &m = m_gmod[g];
+        const GroupModifier &m = gmod_[g];
         return m.enable && m.globalScale == 1.f && m.temperature == 0.f
                && m.rgbScale[0] == 1.f && m.rgbScale[1] == 1.f
                && m.rgbScale[2] == 1.f;
@@ -322,156 +322,156 @@ class FlexImageFilm : public Film
     void
     SetLightGroupNames(const std::vector<std::string> &names) override
     {
-        m_groupNames = names;
+        groupNames_ = names;
     }
     void
     SetBakeGroupState(bool on) override
     {
-        m_bakeGroupState = on;
+        bakeGroupState_ = on;
     }
 
     // Output configuration.
     const std::string &
     FileName() const
     {
-        return m_filename;
+        return filename_;
     }
     void
     SetFileName(const std::string &f) override
     {
-        m_filename = f;
+        filename_ = f;
     }
     bool
     WriteEXR() const
     {
-        return m_writeEXR;
+        return writeEXR_;
     }
     bool
     WriteEXRHalf() const
     {
-        return m_writeEXRHalf;
+        return writeEXRHalf_;
     }
     bool
     WriteEXRApplyImaging() const
     {
-        return m_writeEXRApplyImaging;
+        return writeEXRApplyImaging_;
     }
     bool
     WritePNG() const
     {
-        return m_writePNG;
+        return writePNG_;
     }
     bool
     WritePNG16() const
     {
-        return m_writePNG16;
+        return writePNG16_;
     }
     bool
     PremultiplyAlpha() const
     {
-        return m_premultiplyAlpha;
+        return premultiplyAlpha_;
     }
     int
     WriteInterval() const override
     {
-        return m_writeInterval;
+        return writeInterval_;
     }
     int
     FlmWriteInterval() const override
     {
-        return m_flmWriteInterval;
+        return flmWriteInterval_;
     }
     int
     DisplayInterval() const override
     {
-        return m_displayInterval;
+        return displayInterval_;
     }
     int
     HaltSpp() const override
     {
-        return m_haltspp;
+        return haltspp_;
     }
     int
     HaltTime() const override
     {
-        return m_halttime;
+        return halttime_;
     }
     void
     SetHaltSpp(int spp) override
     {
-        m_haltspp = spp;
+        haltspp_ = spp;
     }
 
     // Tonemap/colorspace state.
     int
     TonemapKernelValue() const
     {
-        return m_tonemapKernel;
+        return tonemapKernel_;
     }
     float
     Gamma() const
     {
-        return m_gamma;
+        return gamma_;
     }
     float
     LinearSensitivity() const
     {
-        return m_linearSensitivity;
+        return linearSensitivity_;
     }
     float
     LinearExposure() const
     {
-        return m_linearExposure;
+        return linearExposure_;
     }
     float
     LinearFStop() const
     {
-        return m_linearFStop;
+        return linearFStop_;
     }
     float
     LinearGamma() const
     {
-        return m_linearGamma;
+        return linearGamma_;
     }
     float
     ReinhardPreScale() const
     {
-        return m_reinhardPreScale;
+        return reinhardPreScale_;
     }
     float
     ReinhardPostScale() const
     {
-        return m_reinhardPostScale;
+        return reinhardPostScale_;
     }
     float
     ReinhardBurn() const
     {
-        return m_reinhardBurn;
+        return reinhardBurn_;
     }
     float
     ContrastYwa() const
     {
-        return m_contrastYwa;
+        return contrastYwa_;
     }
     const float *
     ColorspaceRed() const
     {
-        return m_csRed;
+        return csRed_;
     }
     const float *
     ColorspaceGreen() const
     {
-        return m_csGreen;
+        return csGreen_;
     }
     const float *
     ColorspaceBlue() const
     {
-        return m_csBlue;
+        return csBlue_;
     }
     const float *
     ColorspaceWhite() const
     {
-        return m_csWhite;
+        return csWhite_;
     }
 
     // One completed pass for the active group's indirect estimate. Used
@@ -542,15 +542,15 @@ class FlexImageFilm : public Film
     BufferSet &
     Active()
     {
-        return m_groups[m_activeGroup];
+        return groups_[activeGroup_];
     }
     const BufferSet &
     Active() const
     {
-        return m_groups[m_activeGroup];
+        return groups_[activeGroup_];
     }
 
-    // Size m_groups/m_gmod to groupCount (>=1) and zero every set to the
+    // Size groups_/gmod_ to groupCount (>=1) and zero every set to the
     // current crop area.
     void AllocateSets(int groupCount);
 
@@ -596,111 +596,111 @@ class FlexImageFilm : public Film
     void RebuildCameraResponse();
 
     // Registered post-processing effects.
-    mutable std::vector<std::unique_ptr<FilmEffect>> m_effects;
+    mutable std::vector<std::unique_ptr<FilmEffect>> effects_;
 
-    int m_xres, m_yres;
-    int m_xStart, m_xCount, m_yStart, m_yCount;
+    int xres_, yres_;
+    int xStart_, xCount_, yStart_, yCount_;
 
     // Crop window sized accumulation buffer per lightgroup.
-    std::vector<BufferSet> m_groups;
-    std::vector<GroupModifier> m_gmod;
+    std::vector<BufferSet> groups_;
+    std::vector<GroupModifier> gmod_;
     // Written by GroupRenderPass between joined passes.
-    int m_activeGroup = 0;
+    int activeGroup_ = 0;
     // Group names for multichannel EXR AOV prefixes.
-    std::vector<std::string> m_groupNames;
+    std::vector<std::string> groupNames_;
     // Bake GUI convert into exported AOVs.
-    bool m_bakeGroupState = false;
+    bool bakeGroupState_ = false;
 
     // Total eye samples committed across the frame.
-    std::atomic<double> m_totalCommitted{ 0.0 };
+    std::atomic<double> totalCommitted_{ 0.0 };
 
     // Mutex Merge() into a shared master film.
-    mutable std::mutex m_mergeMutex;
+    mutable std::mutex mergeMutex_;
 
     // Serialize WriteImage() for display timer and render thread.
-    mutable std::mutex m_writeMutex;
+    mutable std::mutex writeMutex_;
 
     // Display buffers.
-    std::vector<unsigned char> m_frameBuffer;
-    std::vector<float> m_floatFrameBuffer;
-    std::vector<float> m_alphaBuffer;
+    std::vector<unsigned char> frameBuffer_;
+    std::vector<float> floatFrameBuffer_;
+    std::vector<float> alphaBuffer_;
 
     // Z-buffer state.
-    HugeVector<float> m_zV, m_zW; // sum of depths, sample count
-    std::vector<float> m_zFlat;   // GetZBuffer() scratch
-    bool m_writeEXRZBuf = false;
-    int m_zbufNormalization = 0; // 0 none, 1 camera_start_end (stub), 2 minmax
+    HugeVector<float> zV_, zW_; // sum of depths, sample count
+    std::vector<float> zFlat_;  // GetZBuffer() scratch
+    bool writeEXRZBuf_ = false;
+    int zbufNormalization_ = 0; // 0 none, 1 camera_start_end (stub), 2 minmax
 
-    const Filter *m_filter; // owned by the Scene
-    bool m_premultiplyAlpha;
-    std::string m_filename;
+    const Filter *filter_; // owned by the Scene
+    bool premultiplyAlpha_;
+    std::string filename_;
 
     // Output configuration.
-    bool m_writeEXR = false;
-    bool m_writeEXRHalf = true;
-    bool m_writeEXRApplyImaging = true;
-    bool m_writePNG = true;
-    bool m_writePNG16 = false;
-    int m_writeInterval = 60;
-    int m_flmWriteInterval = 60;
+    bool writeEXR_ = false;
+    bool writeEXRHalf_ = true;
+    bool writeEXRApplyImaging_ = true;
+    bool writePNG_ = true;
+    bool writePNG16_ = false;
+    int writeInterval_ = 60;
+    int flmWriteInterval_ = 60;
     // Resume film state (parsed from write_resume_flm/restart_resume_flm).
-    bool m_writeResumeFlm = false;
-    bool m_restartResumeFlm = false;
-    int m_displayInterval = 12;
-    int m_haltspp = -1;
-    int m_halttime = -1;
+    bool writeResumeFlm_ = false;
+    bool restartResumeFlm_ = false;
+    int displayInterval_ = 12;
+    int haltspp_ = -1;
+    int halttime_ = -1;
 
     // Tonemap/colorspace state and defaults.
-    int m_tonemapKernel = TMK_AUTOLINEAR;
-    int m_dTonemapKernel = TMK_AUTOLINEAR;
-    float m_reinhardPreScale = 1.f, m_dReinhardPreScale = 1.f;
-    float m_reinhardPostScale = 1.f, m_dReinhardPostScale = 1.f;
-    float m_reinhardBurn = 6.f, m_dReinhardBurn = 6.f;
-    float m_contrastYwa = 1.f, m_dContrastYwa = 1.f;
-    float m_linearSensitivity = 50.f, m_dLinearSensitivity = 50.f;
-    float m_linearExposure = 1.f, m_dLinearExposure = 1.f;
-    float m_linearFStop = 2.8f, m_dLinearFStop = 2.8f;
-    float m_linearGamma = 1.f, m_dLinearGamma = 1.f;
+    int tonemapKernel_ = TMK_AUTOLINEAR;
+    int dTonemapKernel_ = TMK_AUTOLINEAR;
+    float reinhardPreScale_ = 1.f, dReinhardPreScale_ = 1.f;
+    float reinhardPostScale_ = 1.f, dReinhardPostScale_ = 1.f;
+    float reinhardBurn_ = 6.f, dReinhardBurn_ = 6.f;
+    float contrastYwa_ = 1.f, dContrastYwa_ = 1.f;
+    float linearSensitivity_ = 50.f, dLinearSensitivity_ = 50.f;
+    float linearExposure_ = 1.f, dLinearExposure_ = 1.f;
+    float linearFStop_ = 2.8f, dLinearFStop_ = 2.8f;
+    float linearGamma_ = 1.f, dLinearGamma_ = 1.f;
     // Display gamma for the viewport and PNG.
-    float m_gamma = 2.2f, m_dGamma = 2.2f;
+    float gamma_ = 2.2f, dGamma_ = 2.2f;
     // LDR clamp 0=lum, 1=hue, 2=cut, 3=darken.
-    int m_ldrClampMethod = 2, m_dLdrClampMethod = 2;
-    mutable bool m_tonemapWarned = false;
+    int ldrClampMethod_ = 2, dLdrClampMethod_ = 2;
+    mutable bool tonemapWarned_ = false;
     // SMPTE primaries + white point.
-    float m_csRed[2] = { 0.63f, 0.34f };
-    float m_csGreen[2] = { 0.31f, 0.595f };
-    float m_csBlue[2] = { 0.155f, 0.07f };
-    float m_csWhite[2] = { 0.314275f, 0.329411f };
-    float m_dCsRed[2] = { 0.63f, 0.34f };
-    float m_dCsGreen[2] = { 0.31f, 0.595f };
-    float m_dCsBlue[2] = { 0.155f, 0.07f };
-    float m_dCsWhite[2] = { 0.314275f, 0.329411f };
+    float csRed_[2] = { 0.63f, 0.34f };
+    float csGreen_[2] = { 0.31f, 0.595f };
+    float csBlue_[2] = { 0.155f, 0.07f };
+    float csWhite_[2] = { 0.314275f, 0.329411f };
+    float dCsRed_[2] = { 0.63f, 0.34f };
+    float dCsGreen_[2] = { 0.31f, 0.595f };
+    float dCsBlue_[2] = { 0.155f, 0.07f };
+    float dCsWhite_[2] = { 0.314275f, 0.329411f };
 
     // Effect defaults.
-    bool m_dBloomEnabled = false;
-    bool m_dVignettingEnabled = false;
-    bool m_dAberrationEnabled = false;
-    float m_dBloomRadius = 0.07f;
-    float m_dBloomWeight = 0.25f;
-    float m_dVignettingScale = 0.4f;
-    float m_dAberrationAmount = 0.005f;
-    bool m_dGlareEnabled = false;
-    float m_dGlareAmount = 0.03f;
-    float m_dGlareRadius = 0.03f;
-    int m_dGlareBlades = 3;
-    float m_dGlareThreshold = 0.5f;
+    bool dBloomEnabled_ = false;
+    bool dVignettingEnabled_ = false;
+    bool dAberrationEnabled_ = false;
+    float dBloomRadius_ = 0.07f;
+    float dBloomWeight_ = 0.25f;
+    float dVignettingScale_ = 0.4f;
+    float dAberrationAmount_ = 0.005f;
+    bool dGlareEnabled_ = false;
+    float dGlareAmount_ = 0.03f;
+    float dGlareRadius_ = 0.03f;
+    int dGlareBlades_ = 3;
+    float dGlareThreshold_ = 0.5f;
     std::string d_glarePupilFile, d_glareLashesFile;
-    bool m_dBM3DEnabled = false;
-    float m_dBM3DStrength = 1.f;
+    bool dBM3DEnabled_ = false;
+    float dBM3DStrength_ = 1.f;
 
     // Camera response function state and defaults.
-    bool m_cameraResponseEnabled = false;
+    bool cameraResponseEnabled_ = false;
     bool d_cameraResponseEnabled = false;
-    std::string m_cameraResponseFile;
+    std::string cameraResponseFile_;
     std::string d_cameraResponseFile;
     // BuildDisplayImage only reads the cache.
-    std::shared_ptr<CameraResponse> m_cameraResponse;
-    mutable std::mutex m_crfMutex;
+    std::shared_ptr<CameraResponse> cameraResponse_;
+    mutable std::mutex crfMutex_;
 };
 
 } // namespace lux2

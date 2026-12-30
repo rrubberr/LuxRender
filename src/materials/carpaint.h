@@ -47,11 +47,11 @@ class CarPaintMaterial : public Material, public BSDF
         std::shared_ptr<FloatTexture> R3, std::shared_ptr<FloatTexture> M1,
         std::shared_ptr<FloatTexture> M2, std::shared_ptr<FloatTexture> M3,
         std::shared_ptr<FloatTexture> bumpMap = nullptr, float energyCap = 0.f)
-        : m_Kd(std::move(Kd)), m_Ka(std::move(Ka)), m_depth(std::move(depth)),
-          m_Ks1(std::move(Ks1)), m_Ks2(std::move(Ks2)), m_Ks3(std::move(Ks3)),
-          m_R1(std::move(R1)), m_R2(std::move(R2)), m_R3(std::move(R3)),
-          m_M1(std::move(M1)), m_M2(std::move(M2)), m_M3(std::move(M3)),
-          m_bumpMap(std::move(bumpMap)), m_energyCap(energyCap)
+        : Kd_(std::move(Kd)), Ka_(std::move(Ka)), depth_(std::move(depth)),
+          Ks1_(std::move(Ks1)), Ks2_(std::move(Ks2)), Ks3_(std::move(Ks3)),
+          R1_(std::move(R1)), R2_(std::move(R2)), R3_(std::move(R3)),
+          M1_(std::move(M1)), M2_(std::move(M2)), M3_(std::move(M3)),
+          bumpMap_(std::move(bumpMap)), energyCap_(energyCap)
     {
     }
 
@@ -91,14 +91,14 @@ class CarPaintMaterial : public Material, public BSDF
     static std::shared_ptr<Material> CreateMaterial(const PluginContext &ctx);
 
   private:
-    std::shared_ptr<ColorTexture> m_Kd, m_Ka;
-    std::shared_ptr<FloatTexture> m_depth;
-    std::shared_ptr<ColorTexture> m_Ks1, m_Ks2, m_Ks3;
-    std::shared_ptr<FloatTexture> m_R1, m_R2, m_R3;
-    std::shared_ptr<FloatTexture> m_M1, m_M2, m_M3;
-    std::shared_ptr<FloatTexture> m_bumpMap;
+    std::shared_ptr<ColorTexture> Kd_, Ka_;
+    std::shared_ptr<FloatTexture> depth_;
+    std::shared_ptr<ColorTexture> Ks1_, Ks2_, Ks3_;
+    std::shared_ptr<FloatTexture> R1_, R2_, R3_;
+    std::shared_ptr<FloatTexture> M1_, M2_, M3_;
+    std::shared_ptr<FloatTexture> bumpMap_;
     // Biased cap on throughput f (0 = off).
-    float m_energyCap;
+    float energyCap_;
 };
 
 } // namespace lux2

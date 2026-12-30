@@ -42,7 +42,7 @@ VignettingEffect::ApplyRGB(std::vector<RGBColor> &rgb,
     const int w = ctx.xCount, h = ctx.yCount;
     const float invXRes = 1.f / float(ctx.xRes);
     const float invYRes = 1.f / float(ctx.yRes);
-    const float scale = m_scale;
+    const float scale = scale_;
     RGBColor *out = rgb.data();
 
     tbb::parallel_for(
@@ -79,10 +79,10 @@ VignettingEffect::SetParameterValue(luxComponentParameters param, double value)
     switch (param)
         {
         case LUX_FILM_VIGNETTING_ENABLED:
-            m_enabled = value != 0.f;
+            enabled_ = value != 0.f;
             break;
         case LUX_FILM_VIGNETTING_SCALE:
-            m_scale = float(value);
+            scale_ = float(value);
             break;
         default:
             break;
@@ -96,10 +96,10 @@ VignettingEffect::TryGetParameterValue(luxComponentParameters param,
     switch (param)
         {
         case LUX_FILM_VIGNETTING_ENABLED:
-            out = m_enabled ? 1.0 : 0.0;
+            out = enabled_ ? 1.0 : 0.0;
             return true;
         case LUX_FILM_VIGNETTING_SCALE:
-            out = m_scale;
+            out = scale_;
             return true;
         default:
             return false;

@@ -106,9 +106,8 @@ FmtPercent(double p, const char *suffix)
 // ---------------------------------------------------------------------------
 RenderStatistics::RenderStatistics(const Film &film, unsigned int threadCount,
                                    bool wholeFrame, double photonsPerPass)
-    : Queryable("renderer_statistics"), m_film(film),
-      m_threadCount(threadCount), m_wholeFrame(wholeFrame),
-      m_photonsPerPass(photonsPerPass)
+    : Queryable("renderer_statistics"), film_(film), threadCount_(threadCount),
+      wholeFrame_(wholeFrame), photonsPerPass_(photonsPerPass)
 {
     AddDoubleAttribute(*this, "elapsedTime", "Elapsed rendering time",
                        [this] { return ElapsedTime(); });
@@ -165,89 +164,89 @@ RenderStatistics::~RenderStatistics() = default;
 void
 RenderStatistics::Reset()
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    m_accumulated = 0.0;
-    m_running = false;
-    m_windowStartTime = 0.0;
-    m_windowSampleCount = 0.0;
-    m_exponentialMovingAverage = 0.0;
+    std::lock_guard<std::mutex> lock(mutex_);
+    accumulated_ = 0.0;
+    running_ = false;
+    windowStartTime_ = 0.0;
+    windowSampleCount_ = 0.0;
+    exponentialMovingAverage_ = 0.0;
 }
 
 void
 RenderStatistics::Start()
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    if (!m_running)
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!running_)
         {
-            m_runStart = Clock::now();
-            m_running = true;
+            runStart_ = Clock::now();
+            running_ = true;
         }
 }
 
 void
 RenderStatistics::Stop()
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    if (m_running)
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (running_)
         {
-            m_accumulated
-                += std::chrono::duration<double>(Clock::now() - m_runStart)
+            accumulated_
+                += std::chrono::duration<double>(Clock::now() - runStart_)
                        .count();
-            m_running = false;
+            running_ = false;
         }
 }
 
 double
 RenderStatistics::ElapsedTime() const
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    double t = m_accumulated;
-    if (m_running)
-        t += std::chrono::duration<double>(Clock::now() - m_runStart).count();
+    std::lock_guard<std::mutex> lock(mutex_);
+    double t = accumulated_;
+    if (running_)
+        t += std::chrono::duration<double>(Clock::now() - runStart_).count();
     return t;
 }
 
 void
 RenderStatistics::UpdateWindow()
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    double now = m_accumulated;
-    if (m_running)
-        now += std::chrono::duration<double>(Clock::now() - m_runStart).count();
+    std::lock_guard<std::mutex> lock(mutex_);
+    double now = accumulated_;
+    if (running_)
+        now += std::chrono::duration<double>(Clock::now() - runStart_).count();
     // Convert to total samples to match legacy samples/sec.
-    const double sampleCount = m_film.SampleCount() * PixelCount();
+    const double sampleCount = film_.SampleCount() * PixelCount();
     // Rebase the count to prevent negative values.
-    if (sampleCount < m_windowSampleCount)
+    if (sampleCount < windowSampleCount_)
         {
-            m_windowSampleCount = sampleCount;
-            m_windowStartTime = now;
+            windowSampleCount_ = sampleCount;
+            windowStartTime_ = now;
             return;
         }
-    const double dt = now - m_windowStartTime;
+    const double dt = now - windowStartTime_;
     if (dt != 0.0)
         {
-            const double sps = (sampleCount - m_windowSampleCount) / dt;
-            if (m_exponentialMovingAverage == 0.0)
-                m_exponentialMovingAverage = sps;
-            m_exponentialMovingAverage
+            const double sps = (sampleCount - windowSampleCount_) / dt;
+            if (exponentialMovingAverage_ == 0.0)
+                exponentialMovingAverage_ = sps;
+            exponentialMovingAverage_
                 += std::min(1.0, dt / statisticsWindowSize)
-                   * (sps - m_exponentialMovingAverage);
+                   * (sps - exponentialMovingAverage_);
         }
-    m_windowSampleCount = sampleCount;
-    m_windowStartTime = now;
+    windowSampleCount_ = sampleCount;
+    windowStartTime_ = now;
 }
 
 double
 RenderStatistics::HaltSpp() const
 {
-    const int h = m_film.HaltSpp();
+    const int h = film_.HaltSpp();
     return h > 0 ? double(h) : kInfinity;
 }
 
 double
 RenderStatistics::HaltTime() const
 {
-    const int h = m_film.HaltTime();
+    const int h = film_.HaltTime();
     return h > 0 ? double(h) : kInfinity;
 }
 
@@ -286,46 +285,46 @@ RenderStatistics::RemainingTime() const
 int
 RenderStatistics::DisplayInterval() const
 {
-    return m_film.DisplayInterval();
+    return film_.DisplayInterval();
 }
 
 double
 RenderStatistics::SampleCount() const
 {
-    return m_film.SampleCount();
+    return film_.SampleCount();
 }
 
 double
 RenderStatistics::PassCount() const
 {
-    return m_film.SampleCount();
+    return film_.SampleCount();
 }
 
 double
 RenderStatistics::PixelCount() const
 {
-    return double(m_film.XCount()) * double(m_film.YCount());
+    return double(film_.XCount()) * double(film_.YCount());
 }
 
 double
 RenderStatistics::SamplesPerPixel() const
 {
     // Film::SampleCount() is already the average samples per pixel.
-    return m_film.SampleCount();
+    return film_.SampleCount();
 }
 
 double
 RenderStatistics::SamplesPerSecond() const
 {
     const double et = ElapsedTime();
-    return et == 0.0 ? 0.0 : (m_film.SampleCount() * PixelCount()) / et;
+    return et == 0.0 ? 0.0 : (film_.SampleCount() * PixelCount()) / et;
 }
 
 double
 RenderStatistics::SamplesPerSecondWindow() const
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    return m_exponentialMovingAverage;
+    std::lock_guard<std::mutex> lock(mutex_);
+    return exponentialMovingAverage_;
 }
 
 // samples/sec = pixelCount x passes/sec for a full-frame integrator.
@@ -339,7 +338,7 @@ RenderStatistics::PassesPerSecondWindow() const
 double
 RenderStatistics::PhotonCount() const
 {
-    return m_photonsPerPass * PassCount();
+    return photonsPerPass_ * PassCount();
 }
 
 double

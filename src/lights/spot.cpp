@@ -73,12 +73,12 @@ SpotLight::SpotLight(std::shared_ptr<ColorTexture> L, float baseGain,
                      float power, float efficacy, const Point3f &worldPos,
                      const Vector3f &axisWorld, const Transform &worldToLight,
                      float cosTotalWidth, float cosFalloffStart)
-    : emission_(std::move(L)), m_pos(worldPos), m_axisWorld(axisWorld),
-      m_worldToLight(worldToLight), m_cosTotalWidth(cosTotalWidth),
-      m_cosFalloffStart(cosFalloffStart),
-      m_conePdf(1.f / (2.f * PI * (1.f - cosTotalWidth))),
-      m_emit(cosTotalWidth, cosFalloffStart,
-             1.f / (2.f * PI * (1.f - cosTotalWidth)))
+    : emission_(std::move(L)), pos_(worldPos), axisWorld_(axisWorld),
+      worldToLight_(worldToLight), cosTotalWidth_(cosTotalWidth),
+      cosFalloffStart_(cosFalloffStart),
+      conePdf_(1.f / (2.f * PI * (1.f - cosTotalWidth))),
+      emit_(cosTotalWidth, cosFalloffStart,
+            1.f / (2.f * PI * (1.f - cosTotalWidth)))
 {
     // Legacy gainFactor = power*efficacy /
     //   (2*PI * Y * (1 - 0.5*(cosFalloffStart + cosTotalWidth))).
@@ -91,25 +91,25 @@ SpotLight::SpotLight(std::shared_ptr<ColorTexture> L, float baseGain,
         LOG(LUX_WARNING, LUX_SYSTEM)
             << "SpotLight: power/efficacy requested but emission "
                "luminance is unknown; normalization skipped.";
-    m_gain = baseGain * gf;
+    gain_ = baseGain * gf;
 }
 
 FloatP
 SpotLight::Falloff(const Vector3fP &wWorld) const
 {
     // Rotate the world direction into the light frame.
-    const Vector3fP rot = m_worldToLight * wWorld;
+    const Vector3fP rot = worldToLight_ * wWorld;
     const FloatP cosT = rot.z() / max(norm(rot), FloatP(EPS_DENOM));
-    return FalloffFromCos(cosT, m_cosTotalWidth, m_cosFalloffStart);
+    return FalloffFromCos(cosT, cosTotalWidth_, cosFalloffStart_);
 }
 
 FloatP
 SpotLight::Pdf_LeDir(const Vector3fP &wFromLight, MaskP active) const
 {
-    const Vector3fP rot = m_worldToLight * wFromLight;
+    const Vector3fP rot = worldToLight_ * wFromLight;
     const FloatP cosT = rot.z() / max(norm(rot), FloatP(EPS_DENOM));
-    const MaskP in = active && (cosT >= FloatP(m_cosTotalWidth));
-    return select(in, FloatP(m_conePdf), FloatP(0.f));
+    const MaskP in = active && (cosT >= FloatP(cosTotalWidth_));
+    return select(in, FloatP(conePdf_), FloatP(0.f));
 }
 
 MaskP
@@ -119,7 +119,7 @@ SpotLight::Sample_Li(const SpectrumWavelengthsP &sw, const Point3fP &p,
                      Normal3fP *lightN, FloatP *pdf, SWCSpectrumP *LeOut, MaskP,
                      MaskP active) const
 {
-    const Point3fP lp(FloatP(m_pos.x()), FloatP(m_pos.y()), FloatP(m_pos.z()));
+    const Point3fP lp(FloatP(pos_.x()), FloatP(pos_.y()), FloatP(pos_.z()));
 
     const Vector3fP delta(lp - p);
     const FloatP distSq = enoki::dot(delta, delta);
@@ -142,7 +142,7 @@ SpotLight::Sample_Li(const SpectrumWavelengthsP &sw, const Point3fP &p,
     const FloatP invDistSq
         = select(distSq > FloatP(EPS_DENOM),
                  FloatP(1.f) / max(distSq, FloatP(EPS_DENOM)), FloatP(0.f));
-    enoki::masked(*LeOut, active) = base * (FloatP(m_gain) * fall * invDistSq);
+    enoki::masked(*LeOut, active) = base * (FloatP(gain_) * fall * invDistSq);
 
     return valid;
 }
@@ -153,25 +153,25 @@ SpotLight::Sample_Le(const SpectrumWavelengthsP &sw, const FloatP &,
                      DifferentialGeometryP *dg, FloatP *pdfArea,
                      SWCSpectrumP *LeOut, MaskP active) const
 {
-    const Point3fP lp(FloatP(m_pos.x()), FloatP(m_pos.y()), FloatP(m_pos.z()));
+    const Point3fP lp(FloatP(pos_.x()), FloatP(pos_.y()), FloatP(pos_.z()));
 
     DifferentialGeometryP d;
     d.p = lp;
     // The emission axis is the shading/geometric normal.
-    d.n = Normal3fP(m_axisWorld.x(), m_axisWorld.y(), m_axisWorld.z());
+    d.n = Normal3fP(axisWorld_.x(), axisWorld_.y(), axisWorld_.z());
     d.ng = d.n;
     d.entering = MaskP(false);
     d.uv_u = FloatP(0.f);
     d.uv_v = FloatP(0.f);
     *dg = d;
 
-    enoki::masked(*bsdf, active) = BSDFPtr(&m_emit);
+    enoki::masked(*bsdf, active) = BSDFPtr(&emit_);
     // Dirac positional coefficient 1, so aF0 = selPdf.
     enoki::masked(*pdfArea, active) = FloatP(1.f);
 
     const SWCSpectrumP base
         = emission_->Evaluate(DifferentialGeometryP(), sw, active);
-    enoki::masked(*LeOut, active) = base * FloatP(m_gain);
+    enoki::masked(*LeOut, active) = base * FloatP(gain_);
     return active;
 }
 
@@ -181,10 +181,10 @@ SpotLight::Power() const
     // Legacy Lbase->Y() * gain * 2*PI * (1 - 0.5*(cosFalloffStart +
     // cosTotalWidth)).
     const std::optional<float> Y = emission_->IntegratedLuminance();
-    const float dirAvg = 1.f - 0.5f * (m_cosFalloffStart + m_cosTotalWidth);
+    const float dirAvg = 1.f - 0.5f * (cosFalloffStart_ + cosTotalWidth_);
     if (!Y.has_value())
-        return m_gain;
-    return 2.f * PI * (*Y) * m_gain * dirAvg;
+        return gain_;
+    return 2.f * PI * (*Y) * gain_ * dirAvg;
 }
 
 // SpotEmissionBSDF
@@ -204,15 +204,14 @@ SpotLight::SpotEmissionBSDF::SampleF(const SpectrumWavelengthsP &sw,
           && ((typeMask & uint32_t(BSDFType::DiffuseReflection)) != 0u);
 
     // Uniform cone sample about the emission axis.
-    const Vector3fP wi = SampleCone(dg.n, m_cosTotalWidth, u0, u1);
+    const Vector3fP wi = SampleCone(dg.n, cosTotalWidth_, u0, u1);
     const FloatP cosT = dot(wi, dg.n);
-    const FloatP fall
-        = FalloffFromCos(cosT, m_cosTotalWidth, m_cosFalloffStart);
+    const FloatP fall = FalloffFromCos(cosT, cosTotalWidth_, cosFalloffStart_);
 
     enoki::masked(s->wi, ok) = wi;
     // f carries the falloff profile.
     enoki::masked(s->f, ok) = SWCSpectrumP(fall);
-    enoki::masked(s->pdf, ok) = FloatP(m_conePdf);
+    enoki::masked(s->pdf, ok) = FloatP(conePdf_);
     enoki::masked(s->eta, ok) = FloatP(1.f);
     enoki::masked(s->sampledType, ok)
         = UInt32P(uint32_t(BSDFType::DiffuseReflection));
@@ -227,8 +226,8 @@ SpotLight::SpotEmissionBSDF::Pdf(const SpectrumWavelengthsP &sw,
 {
     (void)sw;
     const FloatP cosT = dot(wi, dg.n);
-    return select(active && (cosT >= FloatP(m_cosTotalWidth)),
-                  FloatP(m_conePdf), FloatP(0.f));
+    return select(active && (cosT >= FloatP(cosTotalWidth_)), FloatP(conePdf_),
+                  FloatP(0.f));
 }
 
 void
@@ -240,8 +239,7 @@ SpotLight::SpotEmissionBSDF::Eval(const SpectrumWavelengthsP &sw,
 {
     (void)mode;
     const FloatP cosT = dot(wi, dg.n);
-    const FloatP fall
-        = FalloffFromCos(cosT, m_cosTotalWidth, m_cosFalloffStart);
+    const FloatP fall = FalloffFromCos(cosT, cosTotalWidth_, cosFalloffStart_);
     enoki::masked(out->f, active) = SWCSpectrumP(fall);
     const FloatP p = Pdf(sw, wi, Vector3fP(0.f), dg, typeMask,
                          TransportMode::Importance, active);

@@ -33,7 +33,7 @@ namespace lux2
 class EVOp : public ToneMap
 {
   public:
-    explicit EVOp(float gamma) : m_gamma(gamma) {}
+    explicit EVOp(float gamma) : gamma_(gamma) {}
     virtual ~EVOp() {}
 
     virtual void Map(std::vector<XYZColor> &xyz, int xRes, int yRes,
@@ -42,7 +42,7 @@ class EVOp : public ToneMap
     static std::unique_ptr<ToneMap> CreateToneMap(const ParamSet &ps);
 
   private:
-    const float m_gamma;
+    const float gamma_;
 };
 
 // Linear tonemap using fixed exposure factor.

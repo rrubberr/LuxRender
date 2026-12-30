@@ -111,9 +111,9 @@ class SppmEyeConsumer : public PathConsumer
                     const Int32P &bounce, const Int32P &depth,
                     const MaskP &inMed)
     {
-        if (!kEquiangular || !m_cfg.NEE || !ctx_.hasMedia)
+        if (!kEquiangular || !cfg_.NEE || !ctx_.hasMedia)
             return;
-        const MaskP gate = inMed && (mL.depth < Int32P(m_cfg.maxDepth));
+        const MaskP gate = inMed && (mL.depth < Int32P(cfg_.maxDepth));
         if (!any(gate))
             return;
 
@@ -244,7 +244,7 @@ class SppmEyeConsumer : public PathConsumer
         const Int32P &bounce = mL.bounce;
         const SpectrumWavelengthsP &sw = core.sw;
 
-        const MaskP mediumEvent = m_mediumEvent;
+        const MaskP mediumEvent = mediumEvent_;
         const MaskP hitMask = ev.surface;
         const MaskP valid = hitMask || mediumEvent;
         if (!any(valid))
@@ -253,7 +253,7 @@ class SppmEyeConsumer : public PathConsumer
 
         const VertexP vtx = MakeVertex(ev, valid, wo);
 
-        alive &= !(valid && depth >= Int32P(m_cfg.maxDepth));
+        alive &= !(valid && depth >= Int32P(cfg_.maxDepth));
         const MaskP vtxAlive = valid && alive;
         if (!any(vtxAlive))
             return;
@@ -285,7 +285,7 @@ class SppmEyeConsumer : public PathConsumer
         const MaskP storeVol = mediumEvent && MaskP(hooks_.prm->storeVolume);
 
         // NEE.
-        if (m_cfg.NEE && ctx_.nLights > 0)
+        if (cfg_.NEE && ctx_.nLights > 0)
             {
                 const uint32_t nT = ctx_.lsD->TaskCount();
                 const DimsT dims = Dims();
@@ -363,7 +363,7 @@ class SppmEyeConsumer : public PathConsumer
                               select(mediumEvent, u2m.y(), u2s.y()));
             }
         const FloatP ucomp = src.Get1D(dims.base + UInt32P(1u));
-        m_urr = src.Get1D(dims.base + UInt32P(2u));
+        urr_ = src.Get1D(dims.base + UInt32P(2u));
 
         BSDFSampleP sSpec, sAll;
         const MaskP mSpec = contAlive && storeSurf;
@@ -380,15 +380,15 @@ class SppmEyeConsumer : public PathConsumer
                          TransportMode::Radiance, uint32_t(BSDFType::Specular));
         if (any(mAll))
             SampleVertex(vtx, sw, u2.x(), u2.y(), ucomp, &sAll, mAll);
-        m_sample = MergeSample(mSpec, sSpec, sAll);
-        alive &= !(contAlive && (m_sample.pdf <= FloatP(0.f)));
+        sample_ = MergeSample(mSpec, sSpec, sAll);
+        alive &= !(contAlive && (sample_.pdf <= FloatP(0.f)));
     }
 
     // A lane's pixel is unique within a pass.
     void
     ResetClaims(const MaskP &fresh)
     {
-        m_claimed &= !fresh;
+        claimed_ &= !fresh;
     }
 
   private:
@@ -405,7 +405,7 @@ class SppmEyeConsumer : public PathConsumer
               && (iy < Int32P(int32_t(hooks_.yStart + hooks_.hCount)));
         *pix = UInt32P(iy - Int32P(hooks_.yStart)) * UInt32P(hooks_.xCount)
                + UInt32P(ix - Int32P(hooks_.xStart));
-        return inCrop && !m_claimed;
+        return inCrop && !claimed_;
     }
 
     void
@@ -437,7 +437,7 @@ class SppmEyeConsumer : public PathConsumer
         if (AppendRecords<HV_WORDS>(*hooks_.logV, *hooks_.poolV, f, okS, &pix))
             {
                 hooks_.boxV->Add(okS, ev.hit.p.x(), ev.hit.p.y(), ev.hit.p.z());
-                m_claimed |= okS;
+                claimed_ |= okS;
             }
     }
 
@@ -478,11 +478,11 @@ class SppmEyeConsumer : public PathConsumer
         if (AppendRecords<HP_WORDS>(*hooks_.logS, *hooks_.poolS, f, m, &pix))
             {
                 hooks_.boxS->Add(m, h.p.x(), h.p.y(), h.p.z());
-                m_claimed |= m;
+                claimed_ |= m;
             }
     }
 
-    MaskP m_claimed = MaskP(false);
+    MaskP claimed_ = MaskP(false);
     EyeHooks hooks_;
 };
 
@@ -565,7 +565,7 @@ class PhotonConsumer
     void
     OnEvent(LaneCore &core, const Event &ev)
     {
-        m_mediumEvent = ev.scatter;
+        mediumEvent_ = ev.scatter;
         core.alive &= !(core.alive && (ev.escape || ev.absorbed));
     }
 
@@ -621,7 +621,7 @@ class PhotonConsumer
     void
     OnVertex(const SamplerSource &src, LaneCore &core, const Event &ev)
     {
-        const MaskP mediumEvent = m_mediumEvent;
+        const MaskP mediumEvent = mediumEvent_;
         const MaskP hitMask = ev.surface;
         const MaskP valid = hitMask || mediumEvent;
         if (!any(valid))
@@ -667,10 +667,10 @@ class PhotonConsumer
         // Medium lanes reuse the surface dims.
         const Point2fP u2 = src.Get2D(base);
         const FloatP uc = src.Get1D(base + UInt32P(1u));
-        m_urr = src.Get1D(base + UInt32P(2u));
-        SampleVertex(vtx, sw, u2.x(), u2.y(), uc, &m_sample, vtxAlive,
+        urr_ = src.Get1D(base + UInt32P(2u));
+        SampleVertex(vtx, sw, u2.x(), u2.y(), uc, &sample_, vtxAlive,
                      TransportMode::Importance);
-        alive &= !(vtxAlive && (m_sample.pdf <= FloatP(0.f)));
+        alive &= !(vtxAlive && (sample_.pdf <= FloatP(0.f)));
     }
 
     // Efficiency RR on the sampled spectrum ratio.
@@ -680,15 +680,15 @@ class PhotonConsumer
         const MaskP rr = core.alive && (mL.depth >= Int32P(RR_START));
         if (!any(rr))
             return;
-        const FloatP q = min(FloatP(1.f), max(m_sample.f, FloatP(0.f)));
-        RussianRoulette(core.beta, core.alive, rr, q, m_urr);
+        const FloatP q = min(FloatP(1.f), max(sample_.f, FloatP(0.f)));
+        RussianRoulette(core.beta, core.alive, rr, q, urr_);
     }
 
     void
     PostVertex(LaneCore &core, const Event &ev)
     {
-        const MaskP valid = ev.surface || m_mediumEvent;
-        core.beta = select(core.alive, core.beta * m_sample.f, core.beta);
+        const MaskP valid = ev.surface || mediumEvent_;
+        core.beta = select(core.alive, core.beta * sample_.f, core.beta);
 
         // Kill a photon that has reached its depth limit before
         // spawning.
@@ -698,7 +698,7 @@ class PhotonConsumer
         const int limit = std::max(hooks_.prm->maxPhotonDepth, maxD);
         core.alive &= (mL.depth + Int32P(1)) < Int32P(limit);
 
-        SpawnContinuation(core, ev, m_sample.wi, ctx_.hasMedia);
+        SpawnContinuation(core, ev, sample_.wi, ctx_.hasMedia);
 
         mL.depth = select(valid, mL.depth + Int32P(1), mL.depth);
         mL.bounce = select(valid, mL.bounce + Int32P(1), mL.bounce);
@@ -727,9 +727,9 @@ class PhotonConsumer
     const TileCtx &ctx_;
     PhotonHooks hooks_;
     PhotonLanes mL;
-    BSDFSampleP m_sample;
-    MaskP m_mediumEvent = MaskP(false);
-    FloatP m_urr = FloatP(0.f);
+    BSDFSampleP sample_;
+    MaskP mediumEvent_ = MaskP(false);
+    FloatP urr_ = FloatP(0.f);
 };
 
 } // namespace sppm

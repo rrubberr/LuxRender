@@ -78,19 +78,19 @@ MakeSW()
 class RampTexture : public FloatTexture
 {
   public:
-    explicit RampTexture(float scale = 1.f) : m_scale(scale) {}
+    explicit RampTexture(float scale = 1.f) : scale_(scale) {}
     FloatP
     Evaluate(const DifferentialGeometryP &, const SpectrumWavelengthsP &,
              MaskP = MaskP(true)) const override
     {
         FloatP r;
         for (size_t i = 0; i < PACKET_WIDTH; ++i)
-            r[i] = float(i) * m_scale;
+            r[i] = float(i) * scale_;
         return r;
     }
 
   private:
-    float m_scale;
+    float scale_;
 };
 
 void

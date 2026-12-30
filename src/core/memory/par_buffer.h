@@ -55,7 +55,7 @@ class VirtualReserve
     void
     Reserve(std::size_t bytes)
     {
-        if (bytes <= m_bytes)
+        if (bytes <= bytes_)
             return;
         Release();
         constexpr std::size_t kHuge = 2u * 1024u * 1024u;
@@ -67,14 +67,14 @@ class VirtualReserve
             {
                 madvise(p, bytes, MADV_HUGEPAGE); // best effort
                 data_ = p;
-                m_bytes = bytes;
-                m_mapped = true;
+                bytes_ = bytes;
+                mapped_ = true;
                 return;
             }
 #endif
         data_ = HugeAlloc(bytes);
-        m_bytes = bytes;
-        m_mapped = false;
+        bytes_ = bytes;
+        mapped_ = false;
     }
 
     void *
@@ -85,7 +85,7 @@ class VirtualReserve
     std::size_t
     bytes() const
     {
-        return m_bytes;
+        return bytes_;
     }
 
   private:
@@ -95,18 +95,18 @@ class VirtualReserve
         if (!data_)
             return;
 #ifdef __linux__
-        if (m_mapped)
-            munmap(data_, m_bytes);
+        if (mapped_)
+            munmap(data_, bytes_);
         else
 #endif
-            HugeFree(data_, m_bytes);
+            HugeFree(data_, bytes_);
         data_ = nullptr;
-        m_bytes = 0;
+        bytes_ = 0;
     }
 
     void *data_ = nullptr;
-    std::size_t m_bytes = 0;
-    bool m_mapped = false;
+    std::size_t bytes_ = 0;
+    bool mapped_ = false;
 };
 
 // Grow only typed array over HugeAlloc. Trivial T only.
@@ -132,26 +132,26 @@ template <class T> class ParBuffer
     void
     Reserve(std::size_t n)
     {
-        if (n <= m_cap)
+        if (n <= cap_)
             return;
         // 1.5x so a count that varies pass to pass does not reallocate.
-        std::size_t cap = m_cap ? m_cap : 1024;
+        std::size_t cap = cap_ ? cap_ : 1024;
         while (cap < n)
             cap += cap / 2u + 1u;
         Free();
         data_ = static_cast<T *>(HugeAlloc(cap * sizeof(T)));
-        m_cap = cap;
+        cap_ = cap;
     }
 
     // Exact size, for buffers allocated once.
     void
     ReserveExact(std::size_t n)
     {
-        if (n <= m_cap)
+        if (n <= cap_)
             return;
         Free();
         data_ = static_cast<T *>(HugeAlloc(n * sizeof(T)));
-        m_cap = n;
+        cap_ = n;
     }
 
     T *
@@ -167,7 +167,7 @@ template <class T> class ParBuffer
     std::size_t
     capacity() const
     {
-        return m_cap;
+        return cap_;
     }
     T &
     operator[](std::size_t i)
@@ -185,19 +185,19 @@ template <class T> class ParBuffer
     Free()
     {
         if (data_)
-            HugeFree(data_, m_cap * sizeof(T));
+            HugeFree(data_, cap_ * sizeof(T));
         data_ = nullptr;
-        m_cap = 0;
+        cap_ = 0;
     }
     void
     Swap(ParBuffer &o)
     {
         std::swap(data_, o.data_);
-        std::swap(m_cap, o.m_cap);
+        std::swap(cap_, o.cap_);
     }
 
     T *data_ = nullptr;
-    std::size_t m_cap = 0;
+    std::size_t cap_ = 0;
 };
 
 } // namespace lux2

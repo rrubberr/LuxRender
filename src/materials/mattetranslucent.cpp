@@ -42,13 +42,12 @@ MatteTranslucentMaterial::coefficients(const DifferentialGeometryP &dg,
                                        FloatP *B) const
 {
     // lordcrc clamp where Kr/Kt are [0,1] to avoid >1 reflection.
-    *R = min(max(m_Kr->Evaluate(dg, sw, active), FloatP(0.f)), FloatP(1.f));
-    *T = min(max(m_Kt->Evaluate(dg, sw, active), FloatP(0.f)), FloatP(1.f));
-    if (m_energyConserving)
+    *R = min(max(Kr_->Evaluate(dg, sw, active), FloatP(0.f)), FloatP(1.f));
+    *T = min(max(Kt_->Evaluate(dg, sw, active), FloatP(0.f)), FloatP(1.f));
+    if (energyConserving_)
         *T = (*T) * (FloatP(1.f) - *R);
 
-    const OrenNayarCoeffs c
-        = orenNayarCoeffs(m_sigma->Evaluate(dg, sw, active));
+    const OrenNayarCoeffs c = orenNayarCoeffs(sigma_->Evaluate(dg, sw, active));
     *A = c.A;
     *B = c.B;
 }
@@ -122,7 +121,7 @@ MatteTranslucentMaterial::SampleF(const SpectrumWavelengthsP &sw,
     f = select(ok, f * modeJacobian(mode, st), SWCSpectrumP(0.f));
     // Relative mode applies to the reflection lane only; transmission can
     // legitimately exceed 1 by the eta^2 radiance Jacobian.
-    f = applyEnergyCap(f, m_energyCap, st > FloatP(0.f));
+    f = applyEnergyCap(f, energyCap_, st > FloatP(0.f));
     pdf = select(ok, pdf, FloatP(0.f));
 
     enoki::masked(sample->wi, active) = wi;
@@ -197,7 +196,7 @@ MatteTranslucentMaterial::Eval(const SpectrumWavelengthsP &sw,
                  select(st < FloatP(0.f), fTrans, SWCSpectrumP(0.f)));
     f = f * modeJacobian(mode, st);
     // Relative mode is SampleF-only; Eval keeps absolute-only.
-    f = applyEnergyCap(f, m_energyCap, MaskP(true), false);
+    f = applyEnergyCap(f, energyCap_, MaskP(true), false);
 
     enoki::masked(out->f, active) = f;
 

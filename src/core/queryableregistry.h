@@ -48,9 +48,9 @@ class QueryableRegistry
     const char *GetContent();
 
   private:
-    mutable std::mutex m_mutex;
-    std::map<std::string, Queryable *> m_objects;
-    std::string m_xmlString;
+    mutable std::mutex mutex_;
+    std::map<std::string, Queryable *> objects_;
+    std::string xmlString_;
 };
 
 } // namespace lux2

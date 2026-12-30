@@ -36,7 +36,7 @@ class SubtractTexture : public Texture<FloatP>
   public:
     SubtractTexture(std::shared_ptr<Texture<FloatP>> t1,
                     std::shared_ptr<Texture<FloatP>> t2)
-        : m_t1(std::move(t1)), m_t2(std::move(t2))
+        : t1_(std::move(t1)), t2_(std::move(t2))
     {
     }
 
@@ -44,7 +44,7 @@ class SubtractTexture : public Texture<FloatP>
     Evaluate(const DifferentialGeometryP &dg, const SpectrumWavelengthsP &sw,
              MaskP active = MaskP(true)) const override
     {
-        return m_t1->Evaluate(dg, sw, active) - m_t2->Evaluate(dg, sw, active);
+        return t1_->Evaluate(dg, sw, active) - t2_->Evaluate(dg, sw, active);
     }
 
     void
@@ -52,8 +52,8 @@ class SubtractTexture : public Texture<FloatP>
            FloatP *dv) const override
     {
         FloatP du1, dv1, du2, dv2;
-        m_t1->GetDuv(dg, &du1, &dv1);
-        m_t2->GetDuv(dg, &du2, &dv2);
+        t1_->GetDuv(dg, &du1, &dv1);
+        t2_->GetDuv(dg, &du2, &dv2);
         *du = du1 - du2;
         *dv = dv1 - dv2;
     }
@@ -61,7 +61,7 @@ class SubtractTexture : public Texture<FloatP>
     bool
     IsConstant() const override
     {
-        return m_t1->IsConstant() && m_t2->IsConstant();
+        return t1_->IsConstant() && t2_->IsConstant();
     }
 
     static std::shared_ptr<FloatTexture>
@@ -70,8 +70,8 @@ class SubtractTexture : public Texture<FloatP>
     CreateColorTexture(const PluginContext &ctx);
 
   private:
-    std::shared_ptr<Texture<FloatP>> m_t1;
-    std::shared_ptr<Texture<FloatP>> m_t2;
+    std::shared_ptr<Texture<FloatP>> t1_;
+    std::shared_ptr<Texture<FloatP>> t2_;
 };
 
 } // namespace lux2

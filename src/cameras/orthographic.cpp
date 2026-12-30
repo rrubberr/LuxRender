@@ -36,25 +36,25 @@ namespace lux2
 OrthoCamera::OrthoCamera(const Transform &cameraToWorld, const float screen[4],
                          float hither, float yon, float shutterOpen, int xRes,
                          int yRes)
-    : m_cameraToWorld(cameraToWorld), m_worldToCamera(cameraToWorld.inverse()),
-      m_screenX0(screen[0]), m_screenX1(screen[1]), m_screenY0(screen[2]),
-      m_screenY1(screen[3]), m_hither(hither), m_yon(yon),
-      m_shutterOpen(shutterOpen), m_xRes(xRes), m_yRes(yRes)
+    : cameraToWorld_(cameraToWorld), worldToCamera_(cameraToWorld.inverse()),
+      screenX0_(screen[0]), screenX1_(screen[1]), screenY0_(screen[2]),
+      screenY1_(screen[3]), hither_(hither), yon_(yon),
+      shutterOpen_(shutterOpen), xRes_(xRes), yRes_(yRes)
 {
-    (void)m_shutterOpen; // static transform
+    (void)shutterOpen_; // static transform
 
     // Constant forward view direction in world space.
-    m_normal = normalize(m_cameraToWorld
-                         * Vector3fP(FloatP(0.f), FloatP(0.f), FloatP(1.f)));
+    normal_ = normalize(cameraToWorld_
+                        * Vector3fP(FloatP(0.f), FloatP(0.f), FloatP(1.f)));
 
     // Physical film area per pixel.
     const float screenDx = screen[1] - screen[0];
     const float screenDy = screen[3] - screen[2];
     const float xPixelWidth = screenDx / float(xRes);
     const float yPixelHeight = screenDy / float(yRes);
-    m_apixel = xPixelWidth * yPixelHeight;
+    apixel_ = xPixelWidth * yPixelHeight;
     // Legacy posPdf == (xRes*yRes)/(screenDx*screenDy) == 1/apixel.
-    m_posPdf = 1.f / m_apixel;
+    posPdf_ = 1.f / apixel_;
 }
 
 void
@@ -64,20 +64,20 @@ OrthoCamera::GenerateRay(const FloatP &x, const FloatP &y, const FloatP &time,
 {
     // Raster -> film-plane screen coords (same mapping as perspective,
     // minus the tanHalf scale; y is flipped so raster row 0 == +Y).
-    const FloatP fx = x / FloatP(float(m_xRes));
-    const FloatP fy = y / FloatP(float(m_yRes));
-    const FloatP screenX = m_screenX0 + (m_screenX1 - m_screenX0) * fx;
-    const FloatP screenY = m_screenY1 + (m_screenY0 - m_screenY1) * fy;
+    const FloatP fx = x / FloatP(float(xRes_));
+    const FloatP fy = y / FloatP(float(yRes_));
+    const FloatP screenX = screenX0_ + (screenX1_ - screenX0_) * fx;
+    const FloatP screenY = screenY1_ + (screenY0_ - screenY1_) * fy;
 
     // Origin on the film plane at camera-space z == 0.
     const Point3fP originWorld
-        = m_cameraToWorld * Point3fP(screenX, screenY, FloatP(0.f));
+        = cameraToWorld_ * Point3fP(screenX, screenY, FloatP(0.f));
 
     enoki::masked(ray->o, active) = originWorld;
-    enoki::masked(ray->d, active) = m_normal; // parallel rays
+    enoki::masked(ray->d, active) = normal_; // parallel rays
     // Axial unit ray path distance == axial distance, so clip.
-    enoki::masked(ray->mint, active) = FloatP(m_hither);
-    enoki::masked(ray->maxt, active) = FloatP(m_yon);
+    enoki::masked(ray->mint, active) = FloatP(hither_);
+    enoki::masked(ray->maxt, active) = FloatP(yon_);
     enoki::masked(ray->time, active) = time;
     if (weight)
         enoki::masked(*weight, active) = FloatP(1.f);
@@ -89,8 +89,8 @@ OrthoCamera::SampleRay(const FloatP &uPixelX, const FloatP &uPixelY,
                        FloatP *weight, MaskP active, const FloatP &uLensX,
                        const FloatP &uLensY) const
 {
-    const FloatP x = uPixelX * FloatP(float(m_xRes));
-    const FloatP y = uPixelY * FloatP(float(m_yRes));
+    const FloatP x = uPixelX * FloatP(float(xRes_));
+    const FloatP y = uPixelY * FloatP(float(yRes_));
     GenerateRay(x, y, time, ray, weight, active, uLensX, uLensY);
     enoki::masked(*pdf, active) = Pdf(*ray, active);
 }
@@ -101,16 +101,16 @@ OrthoCamera::Pdf(const RayP &ray, MaskP active) const
     // An ortho primary ray is a directional delta over the film plane.
     // Density is the area density 1/apixel.
     const Vector3fP d = normalize(ray.d);
-    const FloatP cosT = dot(d, m_normal);
+    const FloatP cosT = dot(d, normal_);
     MaskP valid = active && (cosT > FloatP(1.f - EPS_ONE));
 
-    const Point3fP oCam = m_worldToCamera * ray.o;
-    valid = valid && (oCam.x() >= FloatP(m_screenX0))
-            && (oCam.x() <= FloatP(m_screenX1))
-            && (oCam.y() >= FloatP(m_screenY0))
-            && (oCam.y() <= FloatP(m_screenY1));
+    const Point3fP oCam = worldToCamera_ * ray.o;
+    valid = valid && (oCam.x() >= FloatP(screenX0_))
+            && (oCam.x() <= FloatP(screenX1_))
+            && (oCam.y() >= FloatP(screenY0_))
+            && (oCam.y() <= FloatP(screenY1_));
 
-    return select(valid, FloatP(m_posPdf), FloatP(0.f));
+    return select(valid, FloatP(posPdf_), FloatP(0.f));
 }
 
 MaskP
@@ -119,22 +119,22 @@ OrthoCamera::Project(const Vector3fP &dirWorld, FloatP *x, FloatP *y,
                      const Point3fP &origin) const
 {
     // Film coordinates are the camera vertex's lateral position.
-    const Vector3fP d = normalize(m_worldToCamera * dirWorld);
+    const Vector3fP d = normalize(worldToCamera_ * dirWorld);
     const FloatP cosT = d.z();
     MaskP valid = active && (cosT > FloatP(1.f - EPS_ONE));
 
-    const Point3fP oCam = m_worldToCamera * origin;
+    const Point3fP oCam = worldToCamera_ * origin;
     const FloatP fx
-        = (oCam.x() - FloatP(m_screenX0)) / FloatP(m_screenX1 - m_screenX0);
+        = (oCam.x() - FloatP(screenX0_)) / FloatP(screenX1_ - screenX0_);
     const FloatP fy
-        = (oCam.y() - FloatP(m_screenY1)) / FloatP(m_screenY0 - m_screenY1);
-    enoki::masked(*x, active) = fx * FloatP(float(m_xRes));
-    enoki::masked(*y, active) = fy * FloatP(float(m_yRes));
+        = (oCam.y() - FloatP(screenY1_)) / FloatP(screenY0_ - screenY1_);
+    enoki::masked(*x, active) = fx * FloatP(float(xRes_));
+    enoki::masked(*y, active) = fy * FloatP(float(yRes_));
     enoki::masked(*cosCam, active) = cosT;
-    enoki::masked(*We, active) = FloatP(m_posPdf);
+    enoki::masked(*We, active) = FloatP(posPdf_);
 
-    return valid && (*x >= FloatP(0.f)) && (*x < FloatP(float(m_xRes)))
-           && (*y >= FloatP(0.f)) && (*y < FloatP(float(m_yRes)));
+    return valid && (*x >= FloatP(0.f)) && (*x < FloatP(float(xRes_)))
+           && (*y >= FloatP(0.f)) && (*y < FloatP(float(yRes_)));
 }
 
 std::shared_ptr<Camera>

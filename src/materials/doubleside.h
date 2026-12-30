@@ -41,16 +41,15 @@ class DoubleSideMaterial : public Material, public BSDF
     DoubleSideMaterial(std::shared_ptr<Material> frontMat,
                        std::shared_ptr<Material> backMat, bool useFrontForFront,
                        bool useFrontForBack)
-        : m_frontMat(std::move(frontMat)), m_backMat(std::move(backMat)),
-          m_useFrontForFront(useFrontForFront),
-          m_useFrontForBack(useFrontForBack)
+        : frontMat_(std::move(frontMat)), backMat_(std::move(backMat)),
+          useFrontForFront_(useFrontForFront), useFrontForBack_(useFrontForBack)
     {
     }
 
     uint32_t
     flags() const override
     {
-        return m_frontMat->flags() | m_backMat->flags();
+        return frontMat_->flags() | backMat_->flags();
     }
 
     const BSDF *
@@ -82,8 +81,8 @@ class DoubleSideMaterial : public Material, public BSDF
     static std::shared_ptr<Material> CreateMaterial(const PluginContext &ctx);
 
   private:
-    std::shared_ptr<Material> m_frontMat, m_backMat;
-    bool m_useFrontForFront, m_useFrontForBack;
+    std::shared_ptr<Material> frontMat_, backMat_;
+    bool useFrontForFront_, useFrontForBack_;
 };
 
 } // namespace lux2

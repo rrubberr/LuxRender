@@ -105,7 +105,7 @@ ShinyMetalMaterial::SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
         return;
 
     FloatP roughness, anisotropy;
-    schlickParams(dg, sw, active, m_nu, m_nv, &roughness, &anisotropy);
+    schlickParams(dg, sw, active, nu_, nv_, &roughness, &anisotropy);
     const SchlickDistribution md(roughness, anisotropy);
     const Frame fr = makeFrame(dg);
     const Vector3fP woL = fr.toLocal(wo);
@@ -115,7 +115,7 @@ ShinyMetalMaterial::SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
     // conductor Fresnel at CosTheta(wo).
     const FloatP cosiL = woL.z();
     const FresnelGeneralP fgSp
-        = conductorFresnel(min(m_Kr->Evaluate(dg, sw, active), FloatP(1.f)));
+        = conductorFresnel(min(Kr_->Evaluate(dg, sw, active), FloatP(1.f)));
     const FloatP Fsp = FresnelGeneralEvaluate(fgSp, cosiL);
 
     const bool mfIn = (typeMask & uint32_t(BSDFType::GlossyReflection)) != 0u;
@@ -142,7 +142,7 @@ ShinyMetalMaterial::SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
     const FloatP G = md.G(woL, wiMfL, whL);
     const FloatP factor = d * abs(cosThetaH) / max(mfPdf, EPS_DENOM) * G;
     const FresnelGeneralP fgMf
-        = conductorFresnel(min(m_Ks->Evaluate(dg, sw, active), FloatP(1.f)));
+        = conductorFresnel(min(Ks_->Evaluate(dg, sw, active), FloatP(1.f)));
     const FloatP Fmf = FresnelGeneralEvaluate(fgMf, cosThetaH);
     // reverse=true (Radiance) divides by |wo.z|; reverse=false by |wi.z|.
     FloatP fMf = mode == TransportMode::Radiance
@@ -157,8 +157,8 @@ ShinyMetalMaterial::SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
     const Vector3fP wiSpL
         = fmadd(nn, FloatP(2.f) * cosiL, woL * (-FloatP(1.f)));
     SWCSpectrumP fSp = Fsp;
-    const FloatP film = m_film->Evaluate(dg, sw, active);
-    const FloatP filmindex = m_filmindex->Evaluate(dg, sw, active);
+    const FloatP film = film_->Evaluate(dg, sw, active);
+    const FloatP filmindex = filmindex_->Evaluate(dg, sw, active);
     const MaskP hasFilm = film > FloatP(0.f);
     if (any(hasFilm))
         {
@@ -186,7 +186,7 @@ ShinyMetalMaterial::SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
 
     // Legacy applies the ng Jacobian only when reverse=false (Importance).
     f = select(ok, f * modeJacobian(mode, st), SWCSpectrumP(0.f));
-    f = applyEnergyCap(f, m_energyCap);
+    f = applyEnergyCap(f, energyCap_);
     pdf = select(ok, pdf, FloatP(0.f));
 
     enoki::masked(sample->wi, active) = wi;
@@ -228,7 +228,7 @@ ShinyMetalMaterial::Pdf(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
     if (mfIn)
         {
             FloatP roughness, anisotropy;
-            schlickParams(dg, sw, active, m_nu, m_nv, &roughness, &anisotropy);
+            schlickParams(dg, sw, active, nu_, nv_, &roughness, &anisotropy);
             const SchlickDistribution md(roughness, anisotropy);
             mfPdf = md.Pdf(whL)
                     / (FloatP(4.f) * max(abs(dot(woL, whL)), EPS_DENOM));
@@ -238,7 +238,7 @@ ShinyMetalMaterial::Pdf(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
     const FloatP wSp
         = spIn ? FresnelGeneralEvaluate(
                      conductorFresnel(
-                         min(m_Kr->Evaluate(dg, sw, active), FloatP(1.f))),
+                         min(Kr_->Evaluate(dg, sw, active), FloatP(1.f))),
                      woL.z())
                : FloatP(0.f);
     const FloatP total
@@ -262,7 +262,7 @@ ShinyMetalMaterial::Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
     const bool spIn = (typeMask & uint32_t(BSDFType::SpecularReflection)) != 0u;
 
     FloatP roughness, anisotropy;
-    schlickParams(dg, sw, active, m_nu, m_nv, &roughness, &anisotropy);
+    schlickParams(dg, sw, active, nu_, nv_, &roughness, &anisotropy);
     const SchlickDistribution md(roughness, anisotropy);
     const Frame fr = makeFrame(dg);
     const Vector3fP lightL = fr.toLocal(wi);
@@ -279,7 +279,7 @@ ShinyMetalMaterial::Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
 
     const FloatP cosThetaH = dot(eyeL, whL);
     const FresnelGeneralP fgMf
-        = conductorFresnel(min(m_Ks->Evaluate(dg, sw, active), FloatP(1.f)));
+        = conductorFresnel(min(Ks_->Evaluate(dg, sw, active), FloatP(1.f)));
     const FloatP Fmf = FresnelGeneralEvaluate(fgMf, cosThetaH);
 
     SWCSpectrumP f = md.D(whL) * md.G(lightL, eyeL, whL)
@@ -293,12 +293,12 @@ ShinyMetalMaterial::Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
     const MaskP ok = valid && (st > FloatP(0.f));
     f = select(ok, f * modeJacobian(mode, st), SWCSpectrumP(0.f));
     // Relative mode is SampleF-only; Eval keeps absolute-only.
-    f = applyEnergyCap(f, m_energyCap, MaskP(true), false);
+    f = applyEnergyCap(f, energyCap_, MaskP(true), false);
 
     enoki::masked(out->f, active) = f;
     // Mixture solid angle densities for MIS (MultiBSDF::Pdf).
     const FresnelGeneralP fgSp
-        = conductorFresnel(min(m_Kr->Evaluate(dg, sw, active), FloatP(1.f)));
+        = conductorFresnel(min(Kr_->Evaluate(dg, sw, active), FloatP(1.f)));
     const FloatP wSpEye
         = spIn ? FresnelGeneralEvaluate(fgSp, eyeL.z()) : FloatP(0.f);
     const FloatP wSpLight

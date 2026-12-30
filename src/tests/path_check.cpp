@@ -92,17 +92,17 @@ First(const FloatP &p)
 class LuminanceProbe : public Film
 {
   public:
-    LuminanceProbe(int xres, int yres) : m_xres(xres), m_yres(yres) {}
+    LuminanceProbe(int xres, int yres) : xres_(xres), yres_(yres) {}
 
     int
     XRes() const override
     {
-        return m_xres;
+        return xres_;
     }
     int
     YRes() const override
     {
-        return m_yres;
+        return yres_;
     }
 
     void
@@ -124,8 +124,8 @@ class LuminanceProbe : public Film
             {
                 if (actArr[i] != 0u && enoki::isfinite(lumArr[i]))
                     {
-                        m_sumLuminance += double(lumArr[i]);
-                        m_count += 1.0;
+                        sumLuminance_ += double(lumArr[i]);
+                        count_ += 1.0;
                     }
             }
     }
@@ -136,9 +136,9 @@ class LuminanceProbe : public Film
         LuminanceProbe *o = dynamic_cast<LuminanceProbe *>(other);
         if (!o)
             return;
-        m_sumLuminance += o->m_sumLuminance;
-        m_count += o->m_count;
-        m_sampleCount += o->m_sampleCount;
+        sumLuminance_ += o->sumLuminance_;
+        count_ += o->count_;
+        sampleCount_ += o->sampleCount_;
     }
 
     bool
@@ -150,25 +150,25 @@ class LuminanceProbe : public Film
     void
     AddSampleCount(double n) override
     {
-        m_sampleCount += n;
+        sampleCount_ += n;
     }
     double
     SampleCount() const override
     {
-        return m_sampleCount;
+        return sampleCount_;
     }
 
     double
     MeanLuminance() const
     {
-        return m_count > 0.0 ? m_sumLuminance / m_count : 0.0;
+        return count_ > 0.0 ? sumLuminance_ / count_ : 0.0;
     }
 
   private:
-    int m_xres, m_yres;
-    double m_sumLuminance = 0.0;
-    double m_count = 0.0;
-    double m_sampleCount = 0.0;
+    int xres_, yres_;
+    double sumLuminance_ = 0.0;
+    double count_ = 0.0;
+    double sampleCount_ = 0.0;
 };
 
 // Mean luminance of a white (1,1,1) emitter of radiance `Le`, averaged over

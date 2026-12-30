@@ -65,7 +65,7 @@ AberrationEffect::ApplyRGB(std::vector<RGBColor> &rgb,
     const int w = ctx.xCount, h = ctx.yCount;
     const float invXRes = 1.f / float(ctx.xRes);
     const float invYRes = 1.f / float(ctx.yRes);
-    const float amount = m_amount;
+    const float amount = amount_;
 
     // Every output pixel reads arbitrary source pixels.
     const std::vector<RGBColor> src = rgb;
@@ -122,10 +122,10 @@ AberrationEffect::SetParameterValue(luxComponentParameters param, double value)
     switch (param)
         {
         case LUX_FILM_ABERRATION_ENABLED:
-            m_enabled = value != 0.f;
+            enabled_ = value != 0.f;
             break;
         case LUX_FILM_ABERRATION_AMOUNT:
-            m_amount = float(value);
+            amount_ = float(value);
             break;
         default:
             break;
@@ -139,10 +139,10 @@ AberrationEffect::TryGetParameterValue(luxComponentParameters param,
     switch (param)
         {
         case LUX_FILM_ABERRATION_ENABLED:
-            out = m_enabled ? 1.0 : 0.0;
+            out = enabled_ ? 1.0 : 0.0;
             return true;
         case LUX_FILM_ABERRATION_AMOUNT:
-            out = m_amount;
+            out = amount_;
             return true;
         default:
             return false;

@@ -94,7 +94,7 @@ ImageTextureBase::MapUV(const DifferentialGeometryP &dg, float *s, float *t,
 {
     // One path for every mapping kind.
     FloatP S, T, dsdu, dtdu, dsdv, dtdv;
-    m_map.MapDuv(dg, &S, &T, &dsdu, &dtdu, &dsdv, &dtdv);
+    map_.MapDuv(dg, &S, &T, &dsdu, &dtdu, &dsdv, &dtdv);
     const FloatP stretch = max(enoki::sqrt(dsdu * dsdu + dtdu * dtdu),
                                enoki::sqrt(dsdv * dsdv + dtdv * dtdv));
     enoki::store_unaligned(s, S);
@@ -120,17 +120,17 @@ ImageColorTexture::Evaluate(const DifferentialGeometryP &dg,
     for (size_t i = 0; i < PACKET_WIDTH; ++i)
         {
             float rgb[3];
-            m_mipmap->LookupRGB(uArr[i], vArr[i], wArr[i], rgb);
+            mipmap_->LookupRGB(uArr[i], vArr[i], wArr[i], rgb);
             // MIPMapGammaImpl: pow(gain * raw, gamma) per component.
-            rArr[i] = std::pow(m_gain * rgb[0], m_gamma);
-            gArr[i] = std::pow(m_gain * rgb[1], m_gamma);
-            bArr[i] = std::pow(m_gain * rgb[2], m_gamma);
+            rArr[i] = std::pow(gain_ * rgb[0], gamma_);
+            gArr[i] = std::pow(gain_ * rgb[1], gamma_);
+            bArr[i] = std::pow(gain_ * rgb[2], gamma_);
         }
 
     const RGBColorP rgb(enoki::load_unaligned<FloatP>(rArr),
                         enoki::load_unaligned<FloatP>(gArr),
                         enoki::load_unaligned<FloatP>(bArr));
-    return RGBToSmitsSPD(rgb, sw, m_isIlluminant);
+    return RGBToSmitsSPD(rgb, sw, isIlluminant_);
 }
 
 std::shared_ptr<ColorTexture>
@@ -159,8 +159,8 @@ ImageFloatTexture::Evaluate(const DifferentialGeometryP &dg,
     for (size_t i = 0; i < PACKET_WIDTH; ++i)
         {
             const float raw
-                = m_mipmap->LookupFloat(m_channel, uArr[i], vArr[i], wArr[i]);
-            out[i] = std::pow(m_gain * raw, m_gamma);
+                = mipmap_->LookupFloat(channel_, uArr[i], vArr[i], wArr[i]);
+            out[i] = std::pow(gain_ * raw, gamma_);
         }
     return enoki::load_unaligned<FloatP>(out);
 }
@@ -172,7 +172,7 @@ ImageFloatTexture::GetDuv(const DifferentialGeometryP &dg, FloatP *du,
     // Central difference of the height in mapped (s,t) space gives dH/ds
     // and dH/dt.
     FloatP S, T, dsdu, dtdu, dsdv, dtdv;
-    m_map.MapDuv(dg, &S, &T, &dsdu, &dtdu, &dsdv, &dtdv);
+    map_.MapDuv(dg, &S, &T, &dsdu, &dtdu, &dsdv, &dtdv);
 
     alignas(64) float sArr[PACKET_WIDTH], tArr[PACKET_WIDTH];
     alignas(64) float wArr[PACKET_WIDTH];
@@ -198,8 +198,8 @@ ImageFloatTexture::GetDuv(const DifferentialGeometryP &dg, FloatP *du,
             const float step = (w > 1e-6f) ? w : 1e-4f;
             auto H = [&](float s, float t)
                 {
-                    const float raw = m_mipmap->LookupFloat(m_channel, s, t, w);
-                    return std::pow(m_gain * raw, m_gamma);
+                    const float raw = mipmap_->LookupFloat(channel_, s, t, w);
+                    return std::pow(gain_ * raw, gamma_);
                 };
             dHds[i] = (H(sArr[i] + step, tArr[i]) - H(sArr[i] - step, tArr[i]))
                       / (2.f * step);
@@ -286,7 +286,7 @@ NormalMapTexture::GetDuv(const DifferentialGeometryP &dg, FloatP *du,
         {
             // Decode tangent space normal from RGBA texel.
             float rgba[4];
-            m_mipmap->LookupRGBA(uArr[i], vArr[i], wArr[i], rgba);
+            mipmap_->LookupRGBA(uArr[i], vArr[i], wArr[i], rgba);
             float tn[3] = { 2.f * rgba[0] - 1.f, 2.f * rgba[1] - 1.f,
                             2.f * rgba[2] - 1.f };
 

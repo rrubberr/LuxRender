@@ -143,13 +143,13 @@ template <typename T> class ConstantTexture : public Texture<T>
 {
   public:
     // Construct with a single value broadcast.
-    explicit ConstantTexture(const T &value) : m_value(value) {}
+    explicit ConstantTexture(const T &value) : value_(value) {}
 
     T
     Evaluate(const DifferentialGeometryP &, const SpectrumWavelengthsP &,
              MaskP = MaskP(true)) const override
     {
-        return m_value;
+        return value_;
     }
 
     bool
@@ -164,7 +164,7 @@ template <typename T> class ConstantTexture : public Texture<T>
     {
         if constexpr (std::is_same_v<T, FloatP>)
             {
-                const float v = m_value[0];
+                const float v = value_[0];
                 return ValueRange{ v, v };
             }
         else
@@ -172,7 +172,7 @@ template <typename T> class ConstantTexture : public Texture<T>
     }
 
   private:
-    T m_value;
+    T value_;
 };
 
 // ---------------------------------------------------------------------------
@@ -185,7 +185,7 @@ class ConstantColorTexture : public Texture<SWCSpectrumP>
   public:
     explicit ConstantColorTexture(const RGBColorP &color,
                                   bool illuminant = false)
-        : m_color(color), m_illuminant(illuminant)
+        : color_(color), illuminant_(illuminant)
     {
         Rebuild();
     }
@@ -196,15 +196,15 @@ class ConstantColorTexture : public Texture<SWCSpectrumP>
     {
         // Spectrum table.
         const SWCSpectrumP r
-            = SampleRegular1(m_tbl.data(), sw.binRGB, sw.offsetRGB);
-        return m_illuminant ? ClampedLane(r) : r;
+            = SampleRegular1(tbl_.data(), sw.binRGB, sw.offsetRGB);
+        return illuminant_ ? ClampedLane(r) : r;
     }
 
     // Switch between the reflectant (E) and illuminant (D65) bases.
     void
     SetIlluminant()
     {
-        m_illuminant = true;
+        illuminant_ = true;
         Rebuild();
     }
 
@@ -218,17 +218,17 @@ class ConstantColorTexture : public Texture<SWCSpectrumP>
     std::optional<float>
     IntegratedLuminance() const override
     {
-        if (!m_illuminant)
+        if (!illuminant_)
             return std::nullopt;
         return RGBIlluminanceY(
-            RGBColor(m_color.r()[0], m_color.g()[0], m_color.b()[0]));
+            RGBColor(color_.r()[0], color_.g()[0], color_.b()[0]));
     }
 
     // min/max of the Smits table Evaluate samples from.
     std::optional<ValueRange>
     Range() const override
     {
-        const auto [mn, mx] = std::minmax_element(m_tbl.begin(), m_tbl.end());
+        const auto [mn, mx] = std::minmax_element(tbl_.begin(), tbl_.end());
         return ValueRange{ *mn, *mx };
     }
 
@@ -236,12 +236,12 @@ class ConstantColorTexture : public Texture<SWCSpectrumP>
     void
     Rebuild()
     {
-        BuildSmitsTable(m_color, m_illuminant, m_tbl.data());
+        BuildSmitsTable(color_, illuminant_, tbl_.data());
     }
 
-    RGBColorP m_color;
-    bool m_illuminant;
-    std::array<float, SMITS_BINS> m_tbl{};
+    RGBColorP color_;
+    bool illuminant_;
+    std::array<float, SMITS_BINS> tbl_{};
 };
 
 } // namespace lux2

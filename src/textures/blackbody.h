@@ -42,7 +42,7 @@ class BlackBodyTexture : public ColorTexture
     Evaluate(const DifferentialGeometryP &, const SpectrumWavelengthsP &sw,
              MaskP = MaskP(true)) const override
     {
-        return m_spd.SampleP(sw.w);
+        return spd_.SampleP(sw.w);
     }
 
     bool
@@ -55,15 +55,15 @@ class BlackBodyTexture : public ColorTexture
     std::optional<float>
     IntegratedLuminance() const override
     {
-        return m_lum;
+        return lum_;
     }
 
     static std::shared_ptr<ColorTexture>
     CreateColorTexture(const PluginContext &ctx);
 
   private:
-    RegularSPDTable m_spd;
-    float m_lum;
+    RegularSPDTable spd_;
+    float lum_;
 };
 
 } // namespace lux2

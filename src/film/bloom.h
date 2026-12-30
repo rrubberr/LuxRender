@@ -32,7 +32,7 @@ class BloomEffect final : public FilmEffect
 {
   public:
     BloomEffect(bool enabled, float radius, float weight)
-        : m_enabled(enabled), m_radius(radius), m_weight(weight)
+        : enabled_(enabled), radius_(radius), weight_(weight)
     {
     }
 
@@ -52,23 +52,23 @@ class BloomEffect final : public FilmEffect
     void
     ForceUpdate() override
     {
-        m_dirty = true;
+        dirty_ = true;
     }
 
     bool
     Enabled() const
     {
-        return m_enabled;
+        return enabled_;
     }
     float
     Radius() const
     {
-        return m_radius;
+        return radius_;
     }
     float
     Weight() const
     {
-        return m_weight;
+        return weight_;
     }
 
     static std::unique_ptr<FilmEffect> CreateFilmEffect(const ParamSet &ps);
@@ -77,21 +77,21 @@ class BloomEffect final : public FilmEffect
     bool
     Active() const
     {
-        return m_enabled && m_radius > 0.f && m_weight > 0.f;
+        return enabled_ && radius_ > 0.f && weight_ > 0.f;
     }
 
-    // Separable approximate blur of src into m_layer.
+    // Separable approximate blur of src into layer_.
     void RebuildLayer(const std::vector<XYZColor> &src,
                       const FilmEffectContext &ctx);
 
-    bool m_enabled;
-    float m_radius, m_weight;
+    bool enabled_;
+    float radius_, weight_;
 
     // Persistent layer.
-    bool m_dirty = true;
-    bool m_haveLayer = false;
-    int m_layerW = 0, m_layerH = 0;
-    std::vector<XYZColor> m_layer;
+    bool dirty_ = true;
+    bool haveLayer_ = false;
+    int layerW_ = 0, layerH_ = 0;
+    std::vector<XYZColor> layer_;
 };
 
 } // namespace lux2

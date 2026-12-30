@@ -58,7 +58,7 @@ class PixelBlockSource
     // `ps` may be null, in which case pixels are enumerated in scanline order.
     PixelBlockSource(PixelBlockShared &sh, const PixelSampler *ps, Film &film,
                      StopFn stop)
-        : m_sh(sh), m_ps(ps), m_film(film), m_stop(std::move(stop))
+        : sh_(sh), ps_(ps), film_(film), stop_(std::move(stop))
     {
     }
 
@@ -66,28 +66,28 @@ class PixelBlockSource
     bool
     NextPixel(int &x, int &y)
     {
-        if (m_pos == m_end)
+        if (pos_ == end_)
             {
-                if (m_done)
+                if (done_)
                     return false;
-                if (m_stop())
+                if (stop_())
                     {
-                        m_done = true;
+                        done_ = true;
                         return false;
                     }
-                const uint32_t b = m_sh.cursor.fetch_add(
-                    m_sh.block, std::memory_order_relaxed);
-                if (b >= m_sh.totalPixels)
+                const uint32_t b = sh_.cursor.fetch_add(
+                    sh_.block, std::memory_order_relaxed);
+                if (b >= sh_.totalPixels)
                     {
-                        m_done = true;
-                        m_exhausted = true;
+                        done_ = true;
+                        exhausted_ = true;
                         return false;
                     }
-                m_pos = b;
-                m_end = std::min(m_sh.totalPixels, b + m_sh.block);
-                m_claimed += m_end - m_pos;
+                pos_ = b;
+                end_ = std::min(sh_.totalPixels, b + sh_.block);
+                claimed_ += end_ - pos_;
             }
-        GetXY(m_pos++, x, y);
+        GetXY(pos_++, x, y);
         return true;
     }
 
@@ -95,10 +95,10 @@ class PixelBlockSource
     void
     Finish()
     {
-        if (m_claimed != 0ull)
+        if (claimed_ != 0ull)
             {
-                m_film.AddSampleCount(double(m_claimed) * double(m_sh.spp));
-                m_claimed = 0ull;
+                film_.AddSampleCount(double(claimed_) * double(sh_.spp));
+                claimed_ = 0ull;
             }
     }
 
@@ -106,36 +106,36 @@ class PixelBlockSource
     bool
     Exhausted() const
     {
-        return m_exhausted;
+        return exhausted_;
     }
     // Stopped before the counter ran dry (pause or halt).
     bool
     Stopped() const
     {
-        return m_done && !m_exhausted;
+        return done_ && !exhausted_;
     }
 
   private:
     void
     GetXY(uint32_t pos, int &x, int &y) const
     {
-        if (m_ps)
+        if (ps_)
             {
-                m_ps->GetPixel(pos, m_sh.full, &x, &y);
+                ps_->GetPixel(pos, sh_.full, &x, &y);
                 return;
             }
-        const uint32_t w = uint32_t(m_sh.full.x1 - m_sh.full.x0);
-        x = m_sh.full.x0 + int(pos % w);
-        y = m_sh.full.y0 + int(pos / w);
+        const uint32_t w = uint32_t(sh_.full.x1 - sh_.full.x0);
+        x = sh_.full.x0 + int(pos % w);
+        y = sh_.full.y0 + int(pos / w);
     }
 
-    PixelBlockShared &m_sh;
-    const PixelSampler *m_ps;
-    Film &m_film;
-    StopFn m_stop;
-    uint32_t m_pos = 0u, m_end = 0u;
-    bool m_done = false, m_exhausted = false;
-    uint64_t m_claimed = 0ull;
+    PixelBlockShared &sh_;
+    const PixelSampler *ps_;
+    Film &film_;
+    StopFn stop_;
+    uint32_t pos_ = 0u, end_ = 0u;
+    bool done_ = false, exhausted_ = false;
+    uint64_t claimed_ = 0ull;
 };
 
 } // namespace lux2

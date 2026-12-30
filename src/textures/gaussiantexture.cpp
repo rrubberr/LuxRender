@@ -57,9 +57,9 @@ GaussianTexture::GaussianTexture(float mean, float width, float refl)
             const float x = wl - mean;
             samples[i] = std::max(0.f, refl * std::exp(x * x * scale2));
         }
-    m_spd = RegularSPDTable(GAUSS_CACHE_START, GAUSS_CACHE_END, samples.data(),
-                            samples.size());
-    m_lum = m_spd.Luminance();
+    spd_ = RegularSPDTable(GAUSS_CACHE_START, GAUSS_CACHE_END, samples.data(),
+                           samples.size());
+    lum_ = spd_.Luminance();
 }
 
 std::shared_ptr<ColorTexture>

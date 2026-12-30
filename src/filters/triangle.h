@@ -36,46 +36,46 @@ struct PluginContext;
 class TriangleFilter : public Filter
 {
   public:
-    TriangleFilter(float xw, float yw) : m_xWidth(xw), m_yWidth(yw) {}
+    TriangleFilter(float xw, float yw) : xWidth_(xw), yWidth_(yw) {}
 
     float
     GetXWidth() const override
     {
-        return m_xWidth;
+        return xWidth_;
     }
     float
     GetYWidth() const override
     {
-        return m_yWidth;
+        return yWidth_;
     }
 
     // Separable 1D kernels.
     float
     EvaluateX(float dx) const override
     {
-        return std::max(0.f, m_xWidth - std::abs(dx));
+        return std::max(0.f, xWidth_ - std::abs(dx));
     }
     float
     EvaluateY(float dy) const override
     {
-        return std::max(0.f, m_yWidth - std::abs(dy));
+        return std::max(0.f, yWidth_ - std::abs(dy));
     }
 
     FloatP
     EvaluateXP(const FloatP &dx) const override
     {
-        return enoki::max(FloatP(0.f), FloatP(m_xWidth) - enoki::abs(dx));
+        return enoki::max(FloatP(0.f), FloatP(xWidth_) - enoki::abs(dx));
     }
     FloatP
     EvaluateYP(const FloatP &dy) const override
     {
-        return enoki::max(FloatP(0.f), FloatP(m_yWidth) - enoki::abs(dy));
+        return enoki::max(FloatP(0.f), FloatP(yWidth_) - enoki::abs(dy));
     }
 
     static std::shared_ptr<Filter> CreateFilter(const PluginContext &ctx);
 
   private:
-    float m_xWidth, m_yWidth;
+    float xWidth_, yWidth_;
 };
 
 } // namespace lux2

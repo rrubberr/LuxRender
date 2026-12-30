@@ -906,35 +906,35 @@ ClothMaterial::ClothMaterial(
     std::shared_ptr<ColorTexture> warpKd, std::shared_ptr<ColorTexture> warpKs,
     std::shared_ptr<ColorTexture> weftKd, std::shared_ptr<ColorTexture> weftKs,
     WeaveData weave, std::shared_ptr<FloatTexture> bumpMap, float energyCap)
-    : m_warpKd(std::move(warpKd)), m_warpKs(std::move(warpKs)),
-      m_weftKd(std::move(weftKd)), m_weftKs(std::move(weftKs)),
-      m_weave(std::move(weave)), m_bumpMap(std::move(bumpMap)),
-      m_energyCap(energyCap)
+    : warpKd_(std::move(warpKd)), warpKs_(std::move(warpKs)),
+      weftKd_(std::move(weftKd)), weftKs_(std::move(weftKs)),
+      weave_(std::move(weave)), bumpMap_(std::move(bumpMap)),
+      energyCap_(energyCap)
 {
     // Flatten the yarn table for gather-based per-lane lookup.
-    const size_t ny = m_weave.yarns.size();
-    m_yPsi.resize(ny);
-    m_yUmax.resize(ny);
-    m_yKappa.resize(ny);
-    m_yWidth.resize(ny);
-    m_yLength.resize(ny);
-    m_yCenterU.resize(ny);
-    m_yCenterV.resize(ny);
-    m_yWarp.resize(ny);
+    const size_t ny = weave_.yarns.size();
+    yPsi_.resize(ny);
+    yUmax_.resize(ny);
+    yKappa_.resize(ny);
+    yWidth_.resize(ny);
+    yLength_.resize(ny);
+    yCenterU_.resize(ny);
+    yCenterV_.resize(ny);
+    yWarp_.resize(ny);
     for (size_t i = 0; i < ny; ++i)
         {
-            const Yarn &y = m_weave.yarns[i];
-            m_yPsi[i] = y.psi;
-            m_yUmax[i] = y.umax;
-            m_yKappa[i] = y.kappa;
-            m_yWidth[i] = y.width;
-            m_yLength[i] = y.length;
-            m_yCenterU[i] = y.centerU;
-            m_yCenterV[i] = y.centerV;
-            m_yWarp[i] = y.warp ? 1.f : 0.f;
+            const Yarn &y = weave_.yarns[i];
+            yPsi_[i] = y.psi;
+            yUmax_[i] = y.umax;
+            yKappa_[i] = y.kappa;
+            yWidth_[i] = y.width;
+            yLength_[i] = y.length;
+            yCenterU_[i] = y.centerU;
+            yCenterV_[i] = y.centerV;
+            yWarp_[i] = y.warp ? 1.f : 0.f;
         }
 
-    m_specularNormalization = estimateSpecularNormalization(m_weave);
+    specularNormalization_ = estimateSpecularNormalization(weave_);
 }
 
 namespace
@@ -1064,19 +1064,19 @@ ClothMaterial::SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
 
     // Weave lookup at the hit UV.
     const YarnLane Y
-        = lookupYarn(m_weave, m_yPsi, m_yUmax, m_yKappa, m_yWidth, m_yLength,
-                     m_yCenterU, m_yCenterV, m_yWarp, dg.uv_u, dg.uv_v);
+        = lookupYarn(weave_, yPsi_, yUmax_, yKappa_, yWidth_, yLength_,
+                     yCenterU_, yCenterV_, yWarp_, dg.uv_u, dg.uv_v);
 
     // Yarn colour, warp and weft texture, clamped to [0,1].
-    const SWCSpectrumP kdW = m_warpKd->Evaluate(dg, sw, active);
-    const SWCSpectrumP kdE = m_weftKd->Evaluate(dg, sw, active);
-    const SWCSpectrumP ksW = m_warpKs->Evaluate(dg, sw, active);
-    const SWCSpectrumP ksE = m_weftKs->Evaluate(dg, sw, active);
+    const SWCSpectrumP kdW = warpKd_->Evaluate(dg, sw, active);
+    const SWCSpectrumP kdE = weftKd_->Evaluate(dg, sw, active);
+    const SWCSpectrumP ksW = warpKs_->Evaluate(dg, sw, active);
+    const SWCSpectrumP ksE = weftKs_->Evaluate(dg, sw, active);
     const SWCSpectrumP R
         = min(max(select(Y.isWarp, kdW, kdE), FloatP(0.f)), FloatP(1.f));
     const SWCSpectrumP Ks
         = min(max(select(Y.isWarp, ksW, ksE), FloatP(0.f)), FloatP(1.f));
-    const FloatP specNorm = FloatP(m_specularNormalization) * Y.scale;
+    const FloatP specNorm = FloatP(specularNormalization_) * Y.scale;
 
     // Shared lobe pdf (BxDF::Pdf) |wi.z|/pi on the same hemisphere.
     const FloatP pdfLobe = select(sameHemi, abs(wiL.z()) * INVPI, FloatP(0.f));
@@ -1089,7 +1089,7 @@ ClothMaterial::SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
 
     // The Irawan integrand is symmetric in its two directions.
     const FloatP scale
-        = vecEvalSpecular(m_weave, woL, wiL, Y.uvx, Y.uvy, Y.umaxMod, Y.psi,
+        = vecEvalSpecular(weave_, woL, wiL, Y.uvx, Y.uvy, Y.umaxMod, Y.psi,
                           Y.kappa, Y.width, Y.length, Y.isWarp);
 
     // Picked lobe's folded value (lobe SampleF, before *pdf).
@@ -1125,7 +1125,7 @@ ClothMaterial::SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
     const MaskP ok = active && (n > 0) && sameHemi && (st > FloatP(0.f))
                      && (pdf > FloatP(0.f));
     f = select(ok, f * modeJacobian(mode, st), SWCSpectrumP(0.f));
-    f = applyEnergyCap(f, m_energyCap);
+    f = applyEnergyCap(f, energyCap_);
 
     enoki::masked(sample->wi, active) = wi;
     enoki::masked(sample->f, active) = f;
@@ -1175,26 +1175,26 @@ ClothMaterial::Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
     const Vector3fP lightL = fr.toLocal(wi), eyeL = fr.toLocal(wo);
 
     const YarnLane Y
-        = lookupYarn(m_weave, m_yPsi, m_yUmax, m_yKappa, m_yWidth, m_yLength,
-                     m_yCenterU, m_yCenterV, m_yWarp, dg.uv_u, dg.uv_v);
-    const SWCSpectrumP kdW = m_warpKd->Evaluate(dg, sw, active);
-    const SWCSpectrumP kdE = m_weftKd->Evaluate(dg, sw, active);
-    const SWCSpectrumP ksW = m_warpKs->Evaluate(dg, sw, active);
-    const SWCSpectrumP ksE = m_weftKs->Evaluate(dg, sw, active);
+        = lookupYarn(weave_, yPsi_, yUmax_, yKappa_, yWidth_, yLength_,
+                     yCenterU_, yCenterV_, yWarp_, dg.uv_u, dg.uv_v);
+    const SWCSpectrumP kdW = warpKd_->Evaluate(dg, sw, active);
+    const SWCSpectrumP kdE = weftKd_->Evaluate(dg, sw, active);
+    const SWCSpectrumP ksW = warpKs_->Evaluate(dg, sw, active);
+    const SWCSpectrumP ksE = weftKs_->Evaluate(dg, sw, active);
     const SWCSpectrumP R
         = min(max(select(Y.isWarp, kdW, kdE), FloatP(0.f)), FloatP(1.f));
     const SWCSpectrumP Ks
         = min(max(select(Y.isWarp, ksW, ksE), FloatP(0.f)), FloatP(1.f));
-    const FloatP specNorm = FloatP(m_specularNormalization) * Y.scale;
+    const FloatP specNorm = FloatP(specularNormalization_) * Y.scale;
 
     SWCSpectrumP f(0.f);
     if (diffuseIn)
         f = f + R * (INVPI * abs(lightL.z()));
     if (glossyIn)
         {
-            const FloatP scale = vecEvalSpecular(
-                m_weave, lightL, eyeL, Y.uvx, Y.uvy, Y.umaxMod, Y.psi, Y.kappa,
-                Y.width, Y.length, Y.isWarp);
+            const FloatP scale
+                = vecEvalSpecular(weave_, lightL, eyeL, Y.uvx, Y.uvy, Y.umaxMod,
+                                  Y.psi, Y.kappa, Y.width, Y.length, Y.isWarp);
             f = f + Ks * (scale * specNorm * abs(lightL.z()) * INVPI);
         }
 
@@ -1202,7 +1202,7 @@ ClothMaterial::Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
     f = select(active && (st > FloatP(0.f)), f * modeJacobian(mode, st),
                SWCSpectrumP(0.f));
     // Relative mode is SampleF-only; Eval keeps absolute-only.
-    f = applyEnergyCap(f, m_energyCap, MaskP(true), false);
+    f = applyEnergyCap(f, energyCap_, MaskP(true), false);
 
     const MaskP sameHemi = sameHemisphere(wo, wi, dg.n);
     const FloatP pdfFwd

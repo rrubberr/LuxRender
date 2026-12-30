@@ -63,7 +63,7 @@ NextSeed()
 } // namespace
 
 LowDiscrepancyPixelSampler::LowDiscrepancyPixelSampler()
-    : m_xSeed(NextSeed()), m_ySeed(NextSeed())
+    : xSeed_(NextSeed()), ySeed_(NextSeed())
 {
 }
 
@@ -73,8 +73,8 @@ LowDiscrepancyPixelSampler::GetPixel(uint32_t pos, const Tile &tile, int *x,
 {
     const int w = tile.x1 - tile.x0;
     const int h = tile.y1 - tile.y0;
-    int px = tile.x0 + int(VanDerCorput(pos, m_xSeed) * float(w));
-    int py = tile.y0 + int(Sobol2(pos, m_ySeed) * float(h));
+    int px = tile.x0 + int(VanDerCorput(pos, xSeed_) * float(w));
+    int py = tile.y0 + int(Sobol2(pos, ySeed_) * float(h));
     // Clamp against the tile bounds for safety.
     if (px < tile.x0)
         px = tile.x0;

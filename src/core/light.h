@@ -83,12 +83,12 @@ class Light
     float
     Importance() const
     {
-        return m_importance;
+        return importance_;
     }
     void
     SetImportance(float v)
     {
-        m_importance = v;
+        importance_ = v;
     }
 
     // Light group index.
@@ -98,7 +98,7 @@ class Light
     void
     SetGroup(UInt g)
     {
-        m_group = g;
+        group_ = g;
     }
 
     // Radiance emitted along `ray`.
@@ -188,8 +188,8 @@ class Light
 
   protected:
     // Group index backing the default group() override.
-    UInt m_group = 0;
-    float m_importance = 1.f; // RenderingHints default
+    UInt group_ = 0;
+    float importance_ = 1.f; // RenderingHints default
 };
 
 } // namespace lux2

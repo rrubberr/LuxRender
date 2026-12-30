@@ -36,12 +36,12 @@ UVMaskFloatTexture::Evaluate(const DifferentialGeometryP &dg,
                              const SpectrumWavelengthsP &sw, MaskP active) const
 {
     FloatP s, t;
-    m_map.Map(dg, &s, &t);
+    map_.Map(dg, &s, &t);
     // Inside the unit square -> inner, otherwise outer.
     const MaskP inside = (s >= FloatP(0.f)) && (s <= FloatP(1.f))
                          && (t >= FloatP(0.f)) && (t <= FloatP(1.f));
-    return select(inside, m_inner->Evaluate(dg, sw, active),
-                  m_outer->Evaluate(dg, sw, active));
+    return select(inside, inner_->Evaluate(dg, sw, active),
+                  outer_->Evaluate(dg, sw, active));
 }
 
 void
@@ -50,7 +50,7 @@ UVMaskFloatTexture::GetDuv(const DifferentialGeometryP &dg, FloatP *du,
 {
     // Drop the `delta` argument.
     FloatP s, t, dsdu, dtdu, dsdv, dtdv;
-    m_map.MapDuv(dg, &s, &t, &dsdu, &dtdu, &dsdv, &dtdv);
+    map_.MapDuv(dg, &s, &t, &dsdu, &dtdu, &dsdv, &dtdv);
     const FloatP ds = dsdu + dsdv;
     const FloatP dt = dtdu + dtdv;
 
@@ -74,8 +74,8 @@ UVMaskFloatTexture::GetDuv(const DifferentialGeometryP &dg, FloatP *du,
     *dv = select(tHi && !tLo, *dv - dtdv, *dv);
 
     // Scale by the height step across the boundary (legacy /delta == 1).
-    const FloatP d = m_inner->Evaluate(dg, SpectrumWavelengthsP())
-                     - m_outer->Evaluate(dg, SpectrumWavelengthsP());
+    const FloatP d = inner_->Evaluate(dg, SpectrumWavelengthsP())
+                     - outer_->Evaluate(dg, SpectrumWavelengthsP());
     *du *= d;
     *dv *= d;
 }

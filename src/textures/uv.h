@@ -35,7 +35,7 @@ class PluginContext;
 class UVTexture : public ColorTexture
 {
   public:
-    explicit UVTexture(const TextureMapping2D &map) : m_map(map) {}
+    explicit UVTexture(const TextureMapping2D &map) : map_(map) {}
 
     SWCSpectrumP Evaluate(const DifferentialGeometryP &dg,
                           const SpectrumWavelengthsP &sw,
@@ -50,7 +50,7 @@ class UVTexture : public ColorTexture
     CreateColorTexture(const PluginContext &ctx);
 
   private:
-    TextureMapping2D m_map;
+    TextureMapping2D map_;
 };
 
 } // namespace lux2

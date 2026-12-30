@@ -36,23 +36,23 @@ namespace lux2
 SphereShape::SphereShape(const Transform &toWorld, float radius, float zMin,
                          float zMax, float phiMaxDeg, int phiSegments,
                          int thetaSegments)
-    : m_toWorld(toWorld), m_radius(radius)
+    : toWorld_(toWorld), radius_(radius)
 {
-    m_zMin = enoki::clamp(zMin < zMax ? zMin : zMax, -radius, radius);
-    m_zMax = enoki::clamp(zMin < zMax ? zMax : zMin, -radius, radius);
-    m_thetaMin = std::acos(enoki::clamp(m_zMin / radius, -1.f, 1.f));
-    m_thetaMax = std::acos(enoki::clamp(m_zMax / radius, -1.f, 1.f));
-    m_phiMax = enoki::deg_to_rad(enoki::clamp(phiMaxDeg, 0.f, 360.f));
-    m_nu = phiSegments > 1 ? phiSegments : 2;
-    m_nv = thetaSegments > 1 ? thetaSegments : 2;
+    zMin_ = enoki::clamp(zMin < zMax ? zMin : zMax, -radius, radius);
+    zMax_ = enoki::clamp(zMin < zMax ? zMax : zMin, -radius, radius);
+    thetaMin_ = std::acos(enoki::clamp(zMin_ / radius, -1.f, 1.f));
+    thetaMax_ = std::acos(enoki::clamp(zMax_ / radius, -1.f, 1.f));
+    phiMax_ = enoki::deg_to_rad(enoki::clamp(phiMaxDeg, 0.f, 360.f));
+    nu_ = phiSegments > 1 ? phiSegments : 2;
+    nv_ = thetaSegments > 1 ? thetaSegments : 2;
 }
 
 BBox
 SphereShape::WorldBound() const
 {
     // Object space bound of the sphere.
-    const BBox ob(Point3f(-m_radius, -m_radius, m_zMin),
-                  Point3f(m_radius, m_radius, m_zMax));
+    const BBox ob(Point3f(-radius_, -radius_, zMin_),
+                  Point3f(radius_, radius_, zMax_));
     // Transform the 8 corners and union.
     BBox wb;
     for (int i = 0; i < 8; ++i)
@@ -60,7 +60,7 @@ SphereShape::WorldBound() const
             const Point3f c((i & 1) ? ob.pMax.x() : ob.pMin.x(),
                             (i & 2) ? ob.pMax.y() : ob.pMin.y(),
                             (i & 4) ? ob.pMax.z() : ob.pMin.z());
-            wb = Union(wb, m_toWorld * c);
+            wb = Union(wb, toWorld_ * c);
         }
     return wb;
 }
@@ -69,7 +69,7 @@ void
 SphereShape::Tessellate(const Transform & /*worldToCamera*/,
                         std::vector<TriangleDesc> &out) const
 {
-    const int NU = m_nu, NV = m_nv;
+    const int NU = nu_, NV = nv_;
     // Build the vertex/normal/uv grid and emit world space triangles.
     std::vector<Point3f> P(static_cast<size_t>(NU) * NV);
     std::vector<Normal3f> N(static_cast<size_t>(NU) * NV);
@@ -83,14 +83,14 @@ SphereShape::Tessellate(const Transform & /*worldToCamera*/,
                         = static_cast<float>(u) / static_cast<float>(NU - 1);
                     const float vv
                         = static_cast<float>(v) / static_cast<float>(NV - 1);
-                    const float phi = uu * m_phiMax;
+                    const float phi = uu * phiMax_;
                     const float theta
-                        = m_thetaMin + vv * (m_thetaMax - m_thetaMin);
+                        = thetaMin_ + vv * (thetaMax_ - thetaMin_);
                     const float sinT = std::sin(theta), cosT = std::cos(theta);
                     const float cosP = std::cos(phi), sinP = std::sin(phi);
                     const size_t idx = static_cast<size_t>(v) * NU + u;
-                    P[idx] = Point3f(m_radius * sinT * cosP,
-                                     m_radius * sinT * sinP, m_radius * cosT);
+                    P[idx] = Point3f(radius_ * sinT * cosP,
+                                     radius_ * sinT * sinP, radius_ * cosT);
                     N[idx] = enoki::normalize(
                         Normal3f(P[idx].x(), P[idx].y(), P[idx].z()));
                     uv[idx] = UV(uu, vv);
@@ -105,24 +105,24 @@ SphereShape::Tessellate(const Transform & /*worldToCamera*/,
                     const size_t a = VERT(u, v), b = VERT(u + 1, v),
                                  c = VERT(u + 1, v + 1), d = VERT(u, v + 1);
                     TriangleDesc t1;
-                    t1.v0 = m_toWorld * P[a];
-                    t1.v1 = m_toWorld * P[b];
-                    t1.v2 = m_toWorld * P[c];
-                    t1.n0 = m_toWorld * N[a];
-                    t1.n1 = m_toWorld * N[b];
-                    t1.n2 = m_toWorld * N[c];
+                    t1.v0 = toWorld_ * P[a];
+                    t1.v1 = toWorld_ * P[b];
+                    t1.v2 = toWorld_ * P[c];
+                    t1.n0 = toWorld_ * N[a];
+                    t1.n1 = toWorld_ * N[b];
+                    t1.n2 = toWorld_ * N[c];
                     t1.uv0 = uv[a];
                     t1.uv1 = uv[b];
                     t1.uv2 = uv[c];
                     out.push_back(t1);
 
                     TriangleDesc t2;
-                    t2.v0 = m_toWorld * P[a];
-                    t2.v1 = m_toWorld * P[c];
-                    t2.v2 = m_toWorld * P[d];
-                    t2.n0 = m_toWorld * N[a];
-                    t2.n1 = m_toWorld * N[c];
-                    t2.n2 = m_toWorld * N[d];
+                    t2.v0 = toWorld_ * P[a];
+                    t2.v1 = toWorld_ * P[c];
+                    t2.v2 = toWorld_ * P[d];
+                    t2.n0 = toWorld_ * N[a];
+                    t2.n1 = toWorld_ * N[c];
+                    t2.n2 = toWorld_ * N[d];
                     t2.uv0 = uv[a];
                     t2.uv1 = uv[c];
                     t2.uv2 = uv[d];

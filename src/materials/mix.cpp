@@ -78,9 +78,9 @@ MixMaterial::SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
         return;
 
     const Weights w
-        = evalWeights(dg, sw, active, m_amount, typeMask, m_mat1, m_mat2);
-    const BSDF *b1 = m_mat1->GetBSDF(dg);
-    const BSDF *b2 = m_mat2->GetBSDF(dg);
+        = evalWeights(dg, sw, active, amount_, typeMask, mat1_, mat2_);
+    const BSDF *b1 = mat1_->GetBSDF(dg);
+    const BSDF *b2 = mat2_->GetBSDF(dg);
 
     // totalWeight == 1 (weights are amt / 1-amt), so u3 selects directly by
     // mat1 first (add order), then mat2.
@@ -128,7 +128,7 @@ MixMaterial::SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
     const MaskP reflLane = has_flag(selType, BSDFType::Reflection);
     const SWCSpectrumP fOut
         = applyEnergyCap(select(ok, f / max(pdf, EPS_DENOM), SWCSpectrumP(0.f)),
-                         m_energyCap, reflLane);
+                         energyCap_, reflLane);
 
     enoki::masked(sample->wi, active) = wi;
     enoki::masked(sample->f, active) = fOut;
@@ -150,9 +150,9 @@ MixMaterial::Pdf(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
         return FloatP(0.f);
 
     const Weights w
-        = evalWeights(dg, sw, active, m_amount, typeMask, m_mat1, m_mat2);
-    const BSDF *b1 = m_mat1->GetBSDF(dg);
-    const BSDF *b2 = m_mat2->GetBSDF(dg);
+        = evalWeights(dg, sw, active, amount_, typeMask, mat1_, mat2_);
+    const BSDF *b1 = mat1_->GetBSDF(dg);
+    const BSDF *b2 = mat2_->GetBSDF(dg);
 
     const FloatP p1 = b1->Pdf(sw, wi, wo, dg, typeMask, mode,
                               active && (w.w1 > FloatP(0.f)));
@@ -173,9 +173,9 @@ MixMaterial::Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
         return;
 
     const Weights w
-        = evalWeights(dg, sw, active, m_amount, typeMask, m_mat1, m_mat2);
-    const BSDF *b1 = m_mat1->GetBSDF(dg);
-    const BSDF *b2 = m_mat2->GetBSDF(dg);
+        = evalWeights(dg, sw, active, amount_, typeMask, mat1_, mat2_);
+    const BSDF *b1 = mat1_->GetBSDF(dg);
+    const BSDF *b2 = mat2_->GetBSDF(dg);
 
     // Legacy MixBSDF::F = (w1*F1 + w2*F2) / totalWeight.
     BSDFEvalP e1, e2;
@@ -191,7 +191,7 @@ MixMaterial::Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
     enoki::masked(out->f, active)
         = applyEnergyCap(select(active, (w.w1 * e1.f + w.w2 * e2.f) * invTotal,
                                 SWCSpectrumP(0.f)),
-                         m_energyCap, MaskP(true), false);
+                         energyCap_, MaskP(true), false);
     enoki::masked(out->pdf, active) = select(
         active, (w.w1 * e1.pdf + w.w2 * e2.pdf) * invTotal, FloatP(0.f));
     enoki::masked(out->pdfRev, active) = select(
@@ -208,11 +208,11 @@ MixMaterial::ApplyBump(DifferentialGeometryP *dg, MaskP active) const
     // amount texture.
     const SpectrumWavelengthsP sw0{};
     const FloatP amt
-        = clamp(m_amount->Evaluate(*dg, sw0, active), FloatP(0.f), FloatP(1.f));
+        = clamp(amount_->Evaluate(*dg, sw0, active), FloatP(0.f), FloatP(1.f));
     const MaskP pick1 = amt <= FloatP(0.5f);
 
-    const BSDF *b1 = m_mat1->GetBSDF(*dg);
-    const BSDF *b2 = m_mat2->GetBSDF(*dg);
+    const BSDF *b1 = mat1_->GetBSDF(*dg);
+    const BSDF *b2 = mat2_->GetBSDF(*dg);
     // Each lane bumped by its dominant component only.
     b1->ApplyBump(dg, active && pick1);
     b2->ApplyBump(dg, active && (!pick1));
@@ -224,11 +224,11 @@ MixMaterial::PickChildID(const DifferentialGeometryP &dg,
                          MaskP active) const
 {
     const FloatP amt
-        = clamp(m_amount->Evaluate(dg, sw, active), FloatP(0.f), FloatP(1.f));
+        = clamp(amount_->Evaluate(dg, sw, active), FloatP(0.f), FloatP(1.f));
     // mat1 weight = 1 - amt (same convention as SampleF): picked while
     // u < w1. amt=1 -> always mat2; amt=0 -> always mat1.
     const MaskP pick1 = u < (FloatP(1.f) - amt);
-    return select(pick1, UInt32P(m_id1), UInt32P(m_id2));
+    return select(pick1, UInt32P(id1_), UInt32P(id2_));
 }
 
 std::shared_ptr<Material>

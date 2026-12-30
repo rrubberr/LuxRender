@@ -50,18 +50,15 @@ class BidirIntegrator : public SurfaceIntegrator
                     const std::string &lightPathStrategy = "one",
                     int wfSamples = 128, int wfLightPool = 0,
                     int wfHighWater = 0, int wfMinFill = -1)
-        : m_eyeDepth(eyeDepth), m_lightDepth(lightDepth),
-          m_eyeRRThreshold(eyeRRThreshold),
-          m_lightRRThreshold(lightRRThreshold), m_debug(debug),
-          m_diagCfg(diagCfg), m_lightStrategy(lightStrategy),
-          m_lightPathStrategy(lightPathStrategy),
-          m_wfSamples(wfSamples < 1 ? 1 : wfSamples),
-          m_wfLightPool(wfLightPool), m_wfHighWater(wfHighWater),
-          m_wfMinFill(wfMinFill)
+        : eyeDepth_(eyeDepth), lightDepth_(lightDepth),
+          eyeRRThreshold_(eyeRRThreshold), lightRRThreshold_(lightRRThreshold),
+          debug_(debug), diagCfg_(diagCfg), lightStrategy_(lightStrategy),
+          lightPathStrategy_(lightPathStrategy),
+          wfSamples_(wfSamples < 1 ? 1 : wfSamples), wfLightPool_(wfLightPool),
+          wfHighWater_(wfHighWater), wfMinFill_(wfMinFill)
     {
         // Total vertex cap for the O(1) MIS recursion.
-        m_vMax
-            = maxDepth >= 0 ? maxDepth : std::max(m_eyeDepth, m_lightDepth) + 1;
+        vMax_ = maxDepth >= 0 ? maxDepth : std::max(eyeDepth_, lightDepth_) + 1;
     }
 
     ~BidirIntegrator() override;
@@ -95,27 +92,27 @@ class BidirIntegrator : public SurfaceIntegrator
     int
     EyeDepth() const
     {
-        return m_eyeDepth;
+        return eyeDepth_;
     }
     int
     LightDepth() const
     {
-        return m_lightDepth;
+        return lightDepth_;
     }
     bool
     Debug() const
     {
-        return m_debug;
+        return debug_;
     }
     const std::string &
     LightStrategy() const
     {
-        return m_lightStrategy;
+        return lightStrategy_;
     }
     const std::string &
     LightPathStrategy() const
     {
-        return m_lightPathStrategy;
+        return lightPathStrategy_;
     }
 
     static std::shared_ptr<SurfaceIntegrator>
@@ -126,43 +123,43 @@ class BidirIntegrator : public SurfaceIntegrator
     const std::vector<LightsSamplingStrategy> &
     LsD() const
     {
-        return m_lsD;
+        return lsD_;
     }
 
-    int m_eyeDepth;
-    int m_lightDepth;
-    float m_eyeRRThreshold;
-    float m_lightRRThreshold;
-    bool m_debug;
-    std::string m_lightStrategy;
-    std::string m_lightPathStrategy;
+    int eyeDepth_;
+    int lightDepth_;
+    float eyeRRThreshold_;
+    float lightRRThreshold_;
+    bool debug_;
+    std::string lightStrategy_;
+    std::string lightPathStrategy_;
 
     // Wavefront pool sizing where wfLightPool/wfHighWater 0 means
     // derive from wfSamples = (light = Ns*nT, high-water = 2*Ns).
-    int m_wfSamples;
-    int m_wfLightPool;
-    int m_wfHighWater;
+    int wfSamples_;
+    int wfLightPool_;
+    int wfHighWater_;
     // Minimum queued items before a connector packet is dispatched.
-    int m_wfMinFill;
+    int wfMinFill_;
 
     // Light sampling tables.
-    std::vector<LightsSamplingStrategy> m_lsD;
-    std::vector<LightsSamplingStrategy> m_lsP;
+    std::vector<LightsSamplingStrategy> lsD_;
+    std::vector<LightsSamplingStrategy> lsP_;
 
     // Total vertex cap.
-    int m_vMax = 9;
+    int vMax_ = 9;
 
-    const Scene *m_scene = nullptr;
+    const Scene *scene_ = nullptr;
     // So diagnostics cannot flood the log.
-    std::atomic<bool> m_warnedLights{ false };
+    std::atomic<bool> warnedLights_{ false };
 #ifdef LUX2_INTEGRATOR_DEBUG
-    std::atomic<bool> m_densityChecked{ false };
+    std::atomic<bool> densityChecked_{ false };
 #endif
 
-    DiagConfig m_diagCfg;
+    DiagConfig diagCfg_;
 #ifdef LUX2_INTEGRATOR_DEBUG
     // Diagnostic tallies and firefly heap.
-    std::unique_ptr<BidirDiagStore> m_diagStore;
+    std::unique_ptr<BidirDiagStore> diagStore_;
 #endif
 };
 

@@ -41,7 +41,7 @@ namespace lux2
 void
 SPPMRenderer::Render(const Scene &scene, SurfaceIntegrator &integrator)
 {
-    m_state.store(SppmRenderState::Run);
+    state_.store(SppmRenderState::Run);
 
     if (!integrator.WholeFrame())
         {
@@ -71,7 +71,7 @@ SPPMRenderer::Render(const Scene &scene, SurfaceIntegrator &integrator)
         [&]
             {
                 uint32_t wpass = 0;
-                while (m_state.load() != SppmRenderState::Terminate)
+                while (state_.load() != SppmRenderState::Terminate)
                     {
                         if (haltTime > 0
                             && std::chrono::duration<double>(
@@ -94,21 +94,20 @@ SPPMRenderer::Render(const Scene &scene, SurfaceIntegrator &integrator)
                         ++wpass;
                         // RenderPass has returned, so the film is no longer
                         // being written.
-                        if (m_state.load() == SppmRenderState::Pause)
+                        if (state_.load() == SppmRenderState::Pause)
                             {
-                                m_parked.store(true, std::memory_order_release);
-                                while (m_state.load() == SppmRenderState::Pause)
+                                parked_.store(true, std::memory_order_release);
+                                while (state_.load() == SppmRenderState::Pause)
                                     std::this_thread::sleep_for(
                                         std::chrono::milliseconds(1));
-                                m_parked.store(false,
-                                               std::memory_order_release);
+                                parked_.store(false, std::memory_order_release);
                             }
                     }
             });
     integrator.End(scene);
     // Halt reached (or terminated), no longer rendering.
-    if (m_state.load() != SppmRenderState::Terminate)
-        m_state.store(SppmRenderState::Done);
+    if (state_.load() != SppmRenderState::Terminate)
+        state_.store(SppmRenderState::Done);
 }
 
 std::shared_ptr<Renderer>

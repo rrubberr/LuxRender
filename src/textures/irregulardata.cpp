@@ -66,8 +66,8 @@ IrregularDataTexture::IrregularDataTexture(const float *wl, const float *data,
                 }
         }
 
-    m_spd = RegularSPDTable(lambdaMin, lambdaMax, sam.data(), sn);
-    m_lum = m_spd.Luminance();
+    spd_ = RegularSPDTable(lambdaMin, lambdaMax, sam.data(), sn);
+    lum_ = spd_.Luminance();
 }
 
 std::shared_ptr<ColorTexture>

@@ -81,21 +81,21 @@ BrickCore::BrickCore(const TextureMapping3D &map,
                      float brickHeight, float brickDepth, float mortarSize,
                      float run, MasonryBond bond, float offX, float offY,
                      float offZ)
-    : m_map(map), m_tex1(std::move(tex1)), m_tex2(std::move(tex2)),
-      m_tex3(std::move(tex3)), m_brickWidth(brickWidth),
-      m_brickHeight(brickHeight), m_brickDepth(brickDepth),
-      m_mortarSize(mortarSize), m_run(run), m_bond(bond), m_offX(offX),
-      m_offY(offY), m_offZ(offZ), m_proportion(1.f), m_invProportion(1.f)
+    : map_(map), tex1_(std::move(tex1)), tex2_(std::move(tex2)),
+      tex3_(std::move(tex3)), brickWidth_(brickWidth),
+      brickHeight_(brickHeight), brickDepth_(brickDepth),
+      mortarSize_(mortarSize), run_(run), bond_(bond), offX_(offX), offY_(offY),
+      offZ_(offZ), proportion_(1.f), invProportion_(1.f)
 {
-    if (m_bond == MasonryBond::Herringbone || m_bond == MasonryBond::Basket)
+    if (bond_ == MasonryBond::Herringbone || bond_ == MasonryBond::Basket)
         {
-            m_proportion = std::floor(m_brickWidth / m_brickHeight);
-            m_brickDepth = m_brickHeight = m_brickWidth;
-            m_invProportion = 1.f / m_proportion;
+            proportion_ = std::floor(brickWidth_ / brickHeight_);
+            brickDepth_ = brickHeight_ = brickWidth_;
+            invProportion_ = 1.f / proportion_;
         }
-    m_mortarW = m_mortarSize / m_brickWidth;
-    m_mortarH = m_mortarSize / m_brickHeight;
-    m_mortarD = m_mortarSize / m_brickDepth;
+    mortarW_ = mortarSize_ / brickWidth_;
+    mortarH_ = mortarSize_ / brickHeight_;
+    mortarD_ = mortarSize_ / brickDepth_;
 }
 
 BrickCore::BondResult
@@ -103,21 +103,21 @@ BrickCore::EvalBond(const Point3fP &P) const
 {
     // Normalize per legacy x/width, y/depth, z/height (note the y/z swap),
     // then apply the bond offset.
-    FloatP px = P.x() / FloatP(m_brickWidth);
-    FloatP py = P.y() / FloatP(m_brickDepth);
-    FloatP pz = P.z() / FloatP(m_brickHeight);
-    px += FloatP(m_offX);
-    py += FloatP(m_offY);
-    pz += FloatP(m_offZ);
+    FloatP px = P.x() / FloatP(brickWidth_);
+    FloatP py = P.y() / FloatP(brickDepth_);
+    FloatP pz = P.z() / FloatP(brickHeight_);
+    px += FloatP(offX_);
+    py += FloatP(offY_);
+    pz += FloatP(offZ_);
 
-    const FloatP mortarW(m_mortarW), mortarH(m_mortarH), mortarD(m_mortarD),
-        run(m_run);
+    const FloatP mortarW(mortarW_), mortarH(mortarH_), mortarD(mortarD_),
+        run(run_);
 
     FloatP ix(0.f), iy(0.f), iz(0.f);
     FloatP bx(0.f), by(0.f), bz(0.f);
     MaskP isBrick(true);
 
-    switch (m_bond)
+    switch (bond_)
         {
         case MasonryBond::Running:
             {
@@ -136,7 +136,7 @@ BrickCore::EvalBond(const Point3fP &P) const
         case MasonryBond::Ketting:
             {
                 // RunningAlternate, nWhole = 1 (Flemish) or 2 (Ketting).
-                const int nWhole = (m_bond == MasonryBond::Flemish) ? 1 : 2;
+                const int nWhole = (bond_ == MasonryBond::Flemish) ? 1 : 2;
                 const FloatP sub(float(nWhole + 0.5f));
                 const FloatP rsub(std::ceil(float(nWhole + 0.5f)));
                 iz = enoki::floor(pz);
@@ -172,7 +172,7 @@ BrickCore::EvalBond(const Point3fP &P) const
             }
         case MasonryBond::Herringbone:
             {
-                const FloatP prop(m_proportion), invprop(m_invProportion);
+                const FloatP prop(proportion_), invprop(invProportion_);
                 iy = enoki::floor(prop * py);
                 const FloatP ppx = px + iy * invprop;
                 ix = enoki::floor(ppx);
@@ -195,7 +195,7 @@ BrickCore::EvalBond(const Point3fP &P) const
             }
         case MasonryBond::Basket:
             {
-                const FloatP invprop(m_invProportion);
+                const FloatP invprop(invProportion_);
                 ix = enoki::floor(px);
                 iy = enoki::floor(py);
                 bx = px - ix;
@@ -206,10 +206,10 @@ BrickCore::EvalBond(const Point3fP &P) const
                       < FloatP(1.f);
                 const FloatP bxS = enoki::fmod(bx, invprop);
                 const FloatP ixS
-                    = enoki::floor(FloatP(m_proportion) * px) * invprop;
+                    = enoki::floor(FloatP(proportion_) * px) * invprop;
                 const FloatP byS = enoki::fmod(by, invprop);
                 const FloatP iyS
-                    = enoki::floor(FloatP(m_proportion) * py) * invprop;
+                    = enoki::floor(FloatP(proportion_) * py) * invprop;
                 bx = select(split, bxS, bx);
                 ix = select(split, ixS, ix);
                 by = select(split, by, byS);
@@ -229,17 +229,17 @@ FloatP
 BrickFloatTexture::Evaluate(const DifferentialGeometryP &dg,
                             const SpectrumWavelengthsP &sw, MaskP active) const
 {
-    const Point3fP P = m_map.Map(dg, active);
-    const FloatP offs(BRICK_EPSILON + m_mortarSize);
+    const Point3fP P = map_.Map(dg, active);
+    const FloatP offs(BRICK_EPSILON + mortarSize_);
     const Point3fP bP(P.x() + offs, P.y() + offs, P.z() + offs);
     const BondResult r = EvalBond(bP);
 
     // tex3 is evaluated at a DG whose position is the brick index.
     DifferentialGeometryP dgBrick = dg;
     dgBrick.p = r.brickIndex;
-    const FloatP brick = m_tex1->Evaluate(dg, sw, active)
-                         * m_tex3->Evaluate(dgBrick, sw, active);
-    const FloatP mortar = m_tex2->Evaluate(dg, sw, active);
+    const FloatP brick = tex1_->Evaluate(dg, sw, active)
+                         * tex3_->Evaluate(dgBrick, sw, active);
+    const FloatP mortar = tex2_->Evaluate(dg, sw, active);
     return select(r.isBrick, brick, mortar);
 }
 
@@ -284,16 +284,16 @@ SWCSpectrumP
 BrickColorTexture::Evaluate(const DifferentialGeometryP &dg,
                             const SpectrumWavelengthsP &sw, MaskP active) const
 {
-    const Point3fP P = m_map.Map(dg, active);
-    const FloatP offs(BRICK_EPSILON + m_mortarSize);
+    const Point3fP P = map_.Map(dg, active);
+    const FloatP offs(BRICK_EPSILON + mortarSize_);
     const Point3fP bP(P.x() + offs, P.y() + offs, P.z() + offs);
     const BondResult r = EvalBond(bP);
 
     DifferentialGeometryP dgBrick = dg;
     dgBrick.p = r.brickIndex;
-    const SWCSpectrumP brick = m_tex1->Evaluate(dg, sw, active)
-                               * m_tex3->Evaluate(dgBrick, sw, active);
-    const SWCSpectrumP mortar = m_tex2->Evaluate(dg, sw, active);
+    const SWCSpectrumP brick = tex1_->Evaluate(dg, sw, active)
+                               * tex3_->Evaluate(dgBrick, sw, active);
+    const SWCSpectrumP mortar = tex2_->Evaluate(dg, sw, active);
     return select(r.isBrick, brick, mortar);
 }
 

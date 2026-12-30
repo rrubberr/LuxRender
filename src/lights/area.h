@@ -60,7 +60,7 @@ class AreaLight : public Light
     UInt
     group() const override
     {
-        return m_group;
+        return group_;
     }
 
     // Radiance emitted along a ray that hit this emitter.
@@ -100,7 +100,7 @@ class AreaLight : public Light
     float
     TotalArea() const override
     {
-        return m_totalArea;
+        return totalArea_;
     }
 
     // Total emitted luminous flux.
@@ -113,17 +113,17 @@ class AreaLight : public Light
     // normalization.
     void RecomputeNormalization();
 
-    std::shared_ptr<ColorTexture> m_Le;
-    float m_baseGain;   // authored `gain`
-    float m_power;      // luminous power (W), 0 disables normalization
-    float m_efficacy;   // luminous efficacy (lm/W)
-    float m_gain = 1.f; // effective: m_baseGain * normalization
+    std::shared_ptr<ColorTexture> Le_;
+    float baseGain_;   // authored `gain`
+    float power_;      // luminous power (W), 0 disables normalization
+    float efficacy_;   // luminous efficacy (lm/W)
+    float gain_ = 1.f; // effective: baseGain_ * normalization
 
     // Emitting triangle table for gather sampling.
-    std::vector<AreaTriangle<float>> m_tris;
-    std::vector<float> m_cdf; // Cumulative per-triangle areas.
-    float m_totalArea = 0.f;
-    std::uint32_t m_triCount = 0;
+    std::vector<AreaTriangle<float>> tris_;
+    std::vector<float> cdf_; // Cumulative per-triangle areas.
+    float totalArea_ = 0.f;
+    std::uint32_t triCount_ = 0;
 };
 
 } // namespace lux2

@@ -54,19 +54,19 @@ class RenderThreadPool
     unsigned int
     Count() const
     {
-        return m_count;
+        return count_;
     }
 
     // Pinning mode.
     void
     SetPinMode(ThreadPinMode mode)
     {
-        m_pinMode = mode;
+        pinMode_ = mode;
     }
     ThreadPinMode
     GetPinMode() const
     {
-        return m_pinMode;
+        return pinMode_;
     }
 
     // Run fn inside a task_arena bounded to Count(). When pinning is
@@ -75,9 +75,9 @@ class RenderThreadPool
     void
     RunInArena(F &&fn)
     {
-        tbb::task_arena arena(static_cast<int>(m_count));
+        tbb::task_arena arena(static_cast<int>(count_));
         std::unique_ptr<tbb::task_scheduler_observer> observer;
-        if (m_pinMode != ThreadPinMode::Off && !m_pinPlan.empty())
+        if (pinMode_ != ThreadPinMode::Off && !pinPlan_.empty())
             observer = MakePinningObserver(arena);
         arena.execute(std::forward<F>(fn));
     }
@@ -89,15 +89,15 @@ class RenderThreadPool
     RenderThreadPool &operator=(const RenderThreadPool &) = delete;
 
     // Build an observer bound to arena that pins each entering worker to
-    // m_pinPlan[current_thread_index()]. Defined out-of-line.
+    // pinPlan_[current_thread_index()]. Defined out-of-line.
     std::unique_ptr<tbb::task_scheduler_observer>
     MakePinningObserver(tbb::task_arena &arena) const;
 
-    std::unique_ptr<tbb::global_control> m_control;
-    unsigned int m_count = 0;
-    ThreadPinMode m_pinMode = ThreadPinMode::Off;
+    std::unique_ptr<tbb::global_control> control_;
+    unsigned int count_ = 0;
+    ThreadPinMode pinMode_ = ThreadPinMode::Off;
     // Logical CPU id per arena thread index.
-    std::vector<uint32_t> m_pinPlan;
+    std::vector<uint32_t> pinPlan_;
 };
 
 } // namespace lux2

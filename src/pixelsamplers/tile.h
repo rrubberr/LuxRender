@@ -36,7 +36,7 @@ class TilePixelSampler : public PixelSampler
 {
   public:
     explicit TilePixelSampler(int blockSize = 32)
-        : m_blockSize(blockSize > 0 ? blockSize : 32)
+        : blockSize_(blockSize > 0 ? blockSize : 32)
     {
     }
 
@@ -57,7 +57,7 @@ class TilePixelSampler : public PixelSampler
     {
         const int w = tile.x1 - tile.x0;
         const int h = tile.y1 - tile.y0;
-        const int b = m_blockSize;
+        const int b = blockSize_;
         // Blocks are laid out row-major across the tile.
         const int bxCount = (w + b - 1) / b;
         int remaining = int(pos);
@@ -80,7 +80,7 @@ class TilePixelSampler : public PixelSampler
     CreatePixelSampler(const PluginContext &ctx);
 
   private:
-    int m_blockSize;
+    int blockSize_;
 };
 
 } // namespace lux2

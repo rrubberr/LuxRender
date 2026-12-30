@@ -59,7 +59,7 @@ class InfiniteLight : public Light
     UInt
     group() const override
     {
-        return m_group;
+        return group_;
     }
 
     // Radiance arriving along the escape ray's direction.
@@ -93,7 +93,7 @@ class InfiniteLight : public Light
     void
     SetWorldRadius(float r)
     {
-        m_worldRadius = r;
+        worldRadius_ = r;
     }
 
     // Total emitted luminous flux Y * pi * 4pi * R^2 * mapMean.
@@ -122,15 +122,15 @@ class InfiniteLight : public Light
     // Direction density along a world direction.
     FloatP DirPdf(const Vector3fP &wWorld, MaskP active) const;
 
-    RGBColorP m_tint;              // "L" color (default white)
-    std::shared_ptr<MIPMap> m_map; // latlong HDR map, null if constant
-    float m_gain;
-    float m_gamma;
-    Transform m_worldToLight;
-    float m_meanY = 1.f;       // mean illuminance Y (tint * gain * mapMean)
-    float m_worldRadius = 1.f; // injected from the scene world bound
+    RGBColorP tint_;              // "L" color (default white)
+    std::shared_ptr<MIPMap> map_; // latlong HDR map, null if constant
+    float gain_;
+    float gamma_;
+    Transform worldToLight_;
+    float meanY_ = 1.f;       // mean illuminance Y (tint * gain * mapMean)
+    float worldRadius_ = 1.f; // injected from the scene world bound
     std::shared_ptr<const Distribution2D>
-        m_distrib; // null => uniform sphere sampling
+        distrib_; // null => uniform sphere sampling
 };
 
 } // namespace lux2

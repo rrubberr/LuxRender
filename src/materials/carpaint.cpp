@@ -298,17 +298,17 @@ CarPaintMaterial::SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
     const Vector3fP woL = fr.toLocal(wo);
 
     // Coefficient resolution with the lordcrc clamps.
-    const SWCSpectrumP kd = clamp01(m_Kd->Evaluate(dg, sw, active));
-    const SWCSpectrumP ka = clamp01(m_Ka->Evaluate(dg, sw, active));
-    const FloatP depth = m_depth->Evaluate(dg, sw, active);
+    const SWCSpectrumP kd = clamp01(Kd_->Evaluate(dg, sw, active));
+    const SWCSpectrumP ka = clamp01(Ka_->Evaluate(dg, sw, active));
+    const FloatP depth = depth_->Evaluate(dg, sw, active);
 
     std::array<Layer, 3> layers;
     const std::array<const std::shared_ptr<ColorTexture> *, 3> ksT
-        = { &m_Ks1, &m_Ks2, &m_Ks3 };
+        = { &Ks1_, &Ks2_, &Ks3_ };
     const std::array<const std::shared_ptr<FloatTexture> *, 3> rT
-        = { &m_R1, &m_R2, &m_R3 };
+        = { &R1_, &R2_, &R3_ };
     const std::array<const std::shared_ptr<FloatTexture> *, 3> mT
-        = { &m_M1, &m_M2, &m_M3 };
+        = { &M1_, &M2_, &M3_ };
     for (int i = 0; i < 3; ++i)
         {
             Layer &L = layers[i];
@@ -464,7 +464,7 @@ CarPaintMaterial::SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
     const MaskP ok = active && glossyIn && selOk && okLobe && (st > FloatP(0.f))
                      && (pdf > FloatP(0.f));
     f = select(ok, f * modeJacobian(mode, st), SWCSpectrumP(0.f));
-    f = applyEnergyCap(f, m_energyCap);
+    f = applyEnergyCap(f, energyCap_);
 
     enoki::masked(sample->wi, active) = wi;
     enoki::masked(sample->f, active) = f;
@@ -494,9 +494,9 @@ CarPaintMaterial::Pdf(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
     FloatP n = FloatP(1.f);
 
     const std::array<const std::shared_ptr<ColorTexture> *, 3> ksT
-        = { &m_Ks1, &m_Ks2, &m_Ks3 };
+        = { &Ks1_, &Ks2_, &Ks3_ };
     const std::array<const std::shared_ptr<FloatTexture> *, 3> mT
-        = { &m_M1, &m_M2, &m_M3 };
+        = { &M1_, &M2_, &M3_ };
     for (int i = 0; i < 3; ++i)
         {
             const SWCSpectrumP R = clamp01((*ksT[i])->Evaluate(dg, sw, active));
@@ -526,9 +526,9 @@ CarPaintMaterial::Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
     const Frame fr = makeFrame(dg);
     const Vector3fP lightL = fr.toLocal(wi), eyeL = fr.toLocal(wo);
 
-    const SWCSpectrumP kd = clamp01(m_Kd->Evaluate(dg, sw, active));
-    const SWCSpectrumP ka = clamp01(m_Ka->Evaluate(dg, sw, active));
-    const FloatP depth = m_depth->Evaluate(dg, sw, active);
+    const SWCSpectrumP kd = clamp01(Kd_->Evaluate(dg, sw, active));
+    const SWCSpectrumP ka = clamp01(Ka_->Evaluate(dg, sw, active));
+    const FloatP depth = depth_->Evaluate(dg, sw, active);
 
     SWCSpectrumP f = baseFEval(kd, ka, depth, lightL, eyeL);
     FloatP n = FloatP(1.f);
@@ -536,11 +536,11 @@ CarPaintMaterial::Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
     FloatP sumRev = basePdfEval(lightL, eyeL);
 
     const std::array<const std::shared_ptr<ColorTexture> *, 3> ksT
-        = { &m_Ks1, &m_Ks2, &m_Ks3 };
+        = { &Ks1_, &Ks2_, &Ks3_ };
     const std::array<const std::shared_ptr<FloatTexture> *, 3> rT
-        = { &m_R1, &m_R2, &m_R3 };
+        = { &R1_, &R2_, &R3_ };
     const std::array<const std::shared_ptr<FloatTexture> *, 3> mT
-        = { &m_M1, &m_M2, &m_M3 };
+        = { &M1_, &M2_, &M3_ };
     for (int i = 0; i < 3; ++i)
         {
             const SWCSpectrumP R = clamp01((*ksT[i])->Evaluate(dg, sw, active));
@@ -574,7 +574,7 @@ CarPaintMaterial::Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
     f = select(active && (st > FloatP(0.f)), f * modeJacobian(mode, st),
                SWCSpectrumP(0.f));
     // Relative mode is SampleF-only; Eval keeps absolute-only.
-    f = applyEnergyCap(f, m_energyCap, MaskP(true), false);
+    f = applyEnergyCap(f, energyCap_, MaskP(true), false);
 
     enoki::masked(out->f, active) = f;
     enoki::masked(out->pdf, active) = sumFwd / max(n, EPS_DENOM);

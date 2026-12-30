@@ -53,10 +53,10 @@ class PathIntegrator : public SurfaceIntegrator
                    const std::string &rrStrategy, bool includeEnvironment,
                    bool directLightSampling, const std::string &lightStrategy,
                    LightMode lightMode = LightMode::MIS)
-        : m_maxDepth(maxDepth), m_rrContinueProb(rrContinueProb),
-          m_rrStrategy(rrStrategy), m_includeEnvironment(includeEnvironment),
-          m_directLightSampling(directLightSampling),
-          m_lightStrategy(lightStrategy), m_lightMode(lightMode)
+        : maxDepth_(maxDepth), rrContinueProb_(rrContinueProb),
+          rrStrategy_(rrStrategy), includeEnvironment_(includeEnvironment),
+          directLightSampling_(directLightSampling),
+          lightStrategy_(lightStrategy), lightMode_(lightMode)
     {
     }
 
@@ -83,58 +83,58 @@ class PathIntegrator : public SurfaceIntegrator
     int
     MaxDepth() const
     {
-        return m_maxDepth;
+        return maxDepth_;
     }
     float
     RRContinueProb() const
     {
-        return m_rrContinueProb;
+        return rrContinueProb_;
     }
     const std::string &
     RRStrategy() const
     {
-        return m_rrStrategy;
+        return rrStrategy_;
     }
     bool
     IncludeEnvironment() const
     {
-        return m_includeEnvironment;
+        return includeEnvironment_;
     }
     bool
     DirectLightSampling() const
     {
-        return m_directLightSampling;
+        return directLightSampling_;
     }
     const std::string &
     LightStrategy() const
     {
-        return m_lightStrategy;
+        return lightStrategy_;
     }
     LightMode
     GetLightMode() const
     {
-        return m_lightMode;
+        return lightMode_;
     }
 
     static std::shared_ptr<SurfaceIntegrator>
     CreateSurfaceIntegrator(const PluginContext &ctx);
 
   private:
-    int m_maxDepth;
-    float m_rrContinueProb;
-    std::string m_rrStrategy;
-    bool m_includeEnvironment;
-    bool m_directLightSampling;
-    std::string m_lightStrategy;
-    LightMode m_lightMode;
+    int maxDepth_;
+    float rrContinueProb_;
+    std::string rrStrategy_;
+    bool includeEnvironment_;
+    bool directLightSampling_;
+    std::string lightStrategy_;
+    LightMode lightMode_;
 
     // Light sampling tables.
-    std::vector<LightsSamplingStrategy> m_ls;
+    std::vector<LightsSamplingStrategy> ls_;
 
     // Scene derived context is read only during rendering.
-    TileCtx m_ctx;
+    TileCtx ctx_;
 
-    const Scene *m_scene = nullptr;
+    const Scene *scene_ = nullptr;
 };
 
 } // namespace lux2

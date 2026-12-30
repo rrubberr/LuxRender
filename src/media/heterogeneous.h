@@ -60,44 +60,44 @@ class HeterogeneousMedium : public TrackedMedium
     HeterogeneousMedium(std::shared_ptr<ColorTexture> sa,
                         std::shared_ptr<ColorTexture> ss,
                         std::shared_ptr<ColorTexture> le, float g, float sigBar)
-        : m_sa(std::move(sa)), m_ss(std::move(ss)), m_le(std::move(le)),
-          schlickK_(SchlickK(g)), m_sigBar(sigBar)
+        : sa_(std::move(sa)), ss_(std::move(ss)), le_(std::move(le)),
+          schlickK_(SchlickK(g)), sigBar_(sigBar)
     {
     }
 
     uint32_t
     flags() const override
     {
-        return MF_Tracked | (m_emissive ? MF_Emissive : 0u);
+        return MF_Tracked | (emissive_ ? MF_Emissive : 0u);
     }
 
     bool
     IsVacuum() const override
     {
-        return !(m_sigBar > 0.f);
+        return !(sigBar_ > 0.f);
     }
 
     SWCSpectrumP
     SigmaA(const SpectrumWavelengthsP &sw, const Point3fP &p,
            MaskP active) const override
     {
-        return enoki::max(m_sa->Evaluate(PointDG(p), sw, active), FloatP(0.f));
+        return enoki::max(sa_->Evaluate(PointDG(p), sw, active), FloatP(0.f));
     }
 
     SWCSpectrumP
     SigmaS(const SpectrumWavelengthsP &sw, const Point3fP &p,
            MaskP active) const override
     {
-        return enoki::max(m_ss->Evaluate(PointDG(p), sw, active), FloatP(0.f));
+        return enoki::max(ss_->Evaluate(PointDG(p), sw, active), FloatP(0.f));
     }
 
     SWCSpectrumP
     Lve(const SpectrumWavelengthsP &sw, const Point3fP &p,
         MaskP active) const override
     {
-        if (!m_le)
+        if (!le_)
             return SWCSpectrumP(0.f);
-        return enoki::max(m_le->Evaluate(PointDG(p), sw, active), FloatP(0.f));
+        return enoki::max(le_->Evaluate(PointDG(p), sw, active), FloatP(0.f));
     }
 
     FloatP
@@ -121,16 +121,16 @@ class HeterogeneousMedium : public TrackedMedium
     MajorantBegin(const RayP &ray, const FloatP &t0, const FloatP &t1,
                   MajorantState &ms, MaskP active) const override
     {
-        if (!m_grid.IsValid())
+        if (!grid_.IsValid())
             {
                 ms.tStart = t0;
                 ms.tEnd = t1;
-                ms.sigBar = FloatP(m_sigBar);
+                ms.sigBar = FloatP(sigBar_);
                 return;
             }
 
         // Walk in grid space.
-        const Transform w2l = m_w2t.inverse();
+        const Transform w2l = w2t_.inverse();
         const Point3fP o = w2l.transform_affine(ray.o);
         const Vector3fP d = w2l * ray.d;
 
@@ -141,12 +141,12 @@ class HeterogeneousMedium : public TrackedMedium
             {
                 const FloatP od = a == 0 ? o.x() : (a == 1 ? o.y() : o.z());
                 const FloatP dd = a == 0 ? d.x() : (a == 1 ? d.y() : d.z());
-                const FloatP bmin = a == 0   ? m_grid.bound.pMin.x()
-                                    : a == 1 ? m_grid.bound.pMin.y()
-                                             : m_grid.bound.pMin.z();
-                const FloatP bmax = a == 0   ? m_grid.bound.pMax.x()
-                                    : a == 1 ? m_grid.bound.pMax.y()
-                                             : m_grid.bound.pMax.z();
+                const FloatP bmin = a == 0   ? grid_.bound.pMin.x()
+                                    : a == 1 ? grid_.bound.pMin.y()
+                                             : grid_.bound.pMin.z();
+                const FloatP bmax = a == 0   ? grid_.bound.pMax.x()
+                                    : a == 1 ? grid_.bound.pMax.y()
+                                             : grid_.bound.pMax.z();
                 const MaskP par = enoki::eq(dd, FloatP(0.f));
                 const MaskP parOk = (od >= bmin) && (od <= bmax);
                 const FloatP inv = select(par, FloatP(0.f), enoki::rcp(dd));
@@ -167,14 +167,14 @@ class HeterogeneousMedium : public TrackedMedium
         ms.sigBar = FloatP(0.f);
         enoki::masked(ms.dda.tExit, hit) = tf;
         if (any(hit))
-            DDAInit(ms.dda, m_grid, o, d, tn, hit);
+            DDAInit(ms.dda, grid_, o, d, tn, hit);
     }
 
     // Step the majorant grid one cell. Base returns false when no grid.
     MaskP
     MajorantNext(MajorantState &ms, MaskP active) const override
     {
-        if (!m_grid.IsValid())
+        if (!grid_.IsValid())
             return Medium::MajorantNext(ms, active);
 
         MajorantDDA &a = ms.dda;
@@ -182,12 +182,12 @@ class HeterogeneousMedium : public TrackedMedium
         if (none(ok))
             return MaskP(false);
         const FloatP tNext = enoki::min(a.tMaxX, enoki::min(a.tMaxY, a.tMaxZ));
-        const UInt32P idx((a.iz * m_grid.ny + a.iy) * m_grid.nx + a.ix);
+        const UInt32P idx((a.iz * grid_.ny + a.iy) * grid_.nx + a.ix);
         const FloatP cell
-            = enoki::gather<FloatP>(m_grid.maxDensity.data(), idx, ok);
+            = enoki::gather<FloatP>(grid_.maxDensity.data(), idx, ok);
         enoki::masked(ms.tEnd, ok) = enoki::min(tNext, a.tExit);
-        enoki::masked(ms.sigBar, ok) = cell * m_sigScale;
-        a.Advance(m_grid, ok);
+        enoki::masked(ms.sigBar, ok) = cell * sigScale_;
+        a.Advance(grid_, ok);
         return ok;
     }
 
@@ -195,7 +195,7 @@ class HeterogeneousMedium : public TrackedMedium
     void
     SetEmissive(bool e)
     {
-        m_emissive = e;
+        emissive_ = e;
     }
 
     // Enable the cell majorant grid.
@@ -203,22 +203,22 @@ class HeterogeneousMedium : public TrackedMedium
     SetMajorantGrid(const MajorantGrid &grid, const Transform &w2t,
                     float sigScale)
     {
-        m_grid = grid;
-        m_w2t = w2t;
-        m_sigScale = sigScale;
+        grid_ = grid;
+        w2t_ = w2t;
+        sigScale_ = sigScale;
     }
 
     static std::shared_ptr<Medium> CreateMedium(const PluginContext &ctx);
 
   private:
-    std::shared_ptr<ColorTexture> m_sa, m_ss, m_le;
-    float schlickK_, m_sigBar;
-    bool m_emissive = false;
+    std::shared_ptr<ColorTexture> sa_, ss_, le_;
+    float schlickK_, sigBar_;
+    bool emissive_ = false;
 
     // Optional cell majorant grid.
-    MajorantGrid m_grid;
-    Transform m_w2t;
-    float m_sigScale = 0.f;
+    MajorantGrid grid_;
+    Transform w2t_;
+    float sigScale_ = 0.f;
 };
 
 } // namespace lux2

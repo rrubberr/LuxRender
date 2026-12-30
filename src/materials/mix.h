@@ -40,15 +40,15 @@ class MixMaterial : public Material, public BSDF
     MixMaterial(std::shared_ptr<FloatTexture> amount,
                 std::shared_ptr<Material> mat1, std::shared_ptr<Material> mat2,
                 float energyCap = 0.f)
-        : m_amount(std::move(amount)), m_mat1(std::move(mat1)),
-          m_mat2(std::move(mat2)), m_energyCap(energyCap)
+        : amount_(std::move(amount)), mat1_(std::move(mat1)),
+          mat2_(std::move(mat2)), energyCap_(energyCap)
     {
     }
 
     uint32_t
     flags() const override
     {
-        return m_mat1->flags() | m_mat2->flags();
+        return mat1_->flags() | mat2_->flags();
     }
 
     const BSDF *
@@ -83,7 +83,7 @@ class MixMaterial : public Material, public BSDF
     MayResolve() const override
     {
         constexpr uint32_t kNull = uint32_t(BSDFType::Null);
-        return ((m_mat1->flags() | m_mat2->flags()) & kNull) != 0u;
+        return ((mat1_->flags() | mat2_->flags()) & kNull) != 0u;
     }
 
     // mat1 weight = 1 - amt (same convention as SampleF): amt=1 -> mat2,
@@ -95,19 +95,19 @@ class MixMaterial : public Material, public BSDF
     void
     BindChildren(const MaterialIdMap &ids) override
     {
-        m_id1 = ids.Find(m_mat1.get());
-        m_id2 = ids.Find(m_mat2.get());
+        id1_ = ids.Find(mat1_.get());
+        id2_ = ids.Find(mat2_.get());
     }
 
     static std::shared_ptr<Material> CreateMaterial(const PluginContext &ctx);
 
   private:
-    std::shared_ptr<FloatTexture> m_amount;
-    std::shared_ptr<Material> m_mat1, m_mat2;
+    std::shared_ptr<FloatTexture> amount_;
+    std::shared_ptr<Material> mat1_, mat2_;
     // Children's BsdfPtrTable indices, filled by BindChildren.
-    uint32_t m_id1 = LUX2_INVALID_MATID, m_id2 = LUX2_INVALID_MATID;
+    uint32_t id1_ = LUX2_INVALID_MATID, id2_ = LUX2_INVALID_MATID;
     // Biased cap on the combined mixture throughput f (0 = off).
-    float m_energyCap;
+    float energyCap_;
 };
 
 } // namespace lux2

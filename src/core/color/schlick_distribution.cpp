@@ -45,10 +45,10 @@ SchlickDistribution::SampleH(const FloatP &u1, const FloatP &u2in,
 {
     const FloatP u2 = u2in * FloatP(4.f);
 
-    const FloatP cos2Theta = u1 / fmadd(m_roughness, FloatP(1.f) - u1, u1);
+    const FloatP cos2Theta = u1 / fmadd(roughness_, FloatP(1.f) - u1, u1);
     const FloatP cosTheta = sqrt(max(FloatP(0.f), cos2Theta));
     const FloatP sinTheta = sqrt(max(FloatP(0.f), FloatP(1.f) - cos2Theta));
-    const FloatP p = FloatP(1.f) - abs(m_anisotropy);
+    const FloatP p = FloatP(1.f) - abs(anisotropy_);
 
     // Four quadrants selected by the u2 band.
     const FloatP q0 = GetPhi(sqr(u2), sqr(p));
@@ -64,7 +64,7 @@ SchlickDistribution::SampleH(const FloatP &u1, const FloatP &u2in,
         select(u2 < FloatP(2.f), q1, select(u2 < FloatP(3.f), q2, q3)));
 
     phi = phi
-          + select(m_anisotropy > FloatP(0.f), FloatP(0.5f) * PI, FloatP(0.f));
+          + select(anisotropy_ > FloatP(0.f), FloatP(0.5f) * PI, FloatP(0.f));
 
     *wh = Vector3fP(sinTheta * cos(phi), sinTheta * sin(phi), cosTheta);
 

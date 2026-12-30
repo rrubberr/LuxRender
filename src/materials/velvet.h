@@ -48,9 +48,9 @@ class VelvetMaterial : public Material, public BSDF
                    std::shared_ptr<FloatTexture> thickness,
                    std::shared_ptr<FloatTexture> bumpMap = nullptr,
                    float energyCap = 0.f)
-        : m_Kd(std::move(Kd)), m_P1(std::move(p1)), m_P2(std::move(p2)),
-          m_P3(std::move(p3)), m_thickness(std::move(thickness)),
-          m_bumpMap(std::move(bumpMap)), m_energyCap(energyCap)
+        : Kd_(std::move(Kd)), P1_(std::move(p1)), P2_(std::move(p2)),
+          P3_(std::move(p3)), thickness_(std::move(thickness)),
+          bumpMap_(std::move(bumpMap)), energyCap_(energyCap)
     {
     }
 
@@ -92,7 +92,7 @@ class VelvetMaterial : public Material, public BSDF
     void
     ApplyBump(DifferentialGeometryP *dg, MaskP active) const override
     {
-        applyBump(m_bumpMap.get(), dg, active);
+        applyBump(bumpMap_.get(), dg, active);
     }
 
 
@@ -106,11 +106,11 @@ class VelvetMaterial : public Material, public BSDF
                       SWCSpectrumP *R, FloatP *A1, FloatP *A2, FloatP *A3,
                       FloatP *delta) const;
 
-    std::shared_ptr<ColorTexture> m_Kd;
-    std::shared_ptr<FloatTexture> m_P1, m_P2, m_P3, m_thickness;
-    std::shared_ptr<FloatTexture> m_bumpMap;
+    std::shared_ptr<ColorTexture> Kd_;
+    std::shared_ptr<FloatTexture> P1_, P2_, P3_, thickness_;
+    std::shared_ptr<FloatTexture> bumpMap_;
     // Biased cap on throughput f (0 = off).
-    float m_energyCap;
+    float energyCap_;
 };
 
 } // namespace lux2

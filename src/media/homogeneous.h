@@ -53,26 +53,26 @@ class HomogeneousMedium : public Medium
   public:
     HomogeneousMedium(const RGBColor &sigmaA, const RGBColor &sigmaS, float g,
                       const RGBColor &Le)
-        : m_sigmaA(sigmaA), m_sigmaS(sigmaS), m_Le(Le), schlickK_(SchlickK(g))
+        : sigmaA_(sigmaA), sigmaS_(sigmaS), Le_(Le), schlickK_(SchlickK(g))
     {
-        m_emissive = !(Le.r() == 0.f && Le.g() == 0.f && Le.b() == 0.f);
+        emissive_ = !(Le.r() == 0.f && Le.g() == 0.f && Le.b() == 0.f);
         // Each projected spectrum is <= its own channel max so
         // sigma_t(sw) = sa(sw)+ss(sw) <= maxChannel(sa) + maxChannel(ss).
-        m_sigmaTMaxRGB = MaxChannel(sigmaA) + MaxChannel(sigmaS);
+        sigmaTMaxRGB_ = MaxChannel(sigmaA) + MaxChannel(sigmaS);
         // Fold each coefficient's Smits reconstruction into one table.
-        BuildSmitsTable(BroadcastRGB(sigmaA), false, m_tblA.data());
-        BuildSmitsTable(BroadcastRGB(sigmaS), false, m_tblS.data());
-        BuildSmitsTable(BroadcastRGB(Le), true, m_tblE.data());
+        BuildSmitsTable(BroadcastRGB(sigmaA), false, tblA_.data());
+        BuildSmitsTable(BroadcastRGB(sigmaS), false, tblS_.data());
+        BuildSmitsTable(BroadcastRGB(Le), true, tblE_.data());
     }
 
     // Attach a local space box and its volume-to-world transform.
     void
     SetBound(const BBox &localBox, const Transform &toWorld)
     {
-        m_bounded = true;
-        m_localBox = localBox;
-        m_worldToLocal = toWorld.inverse();
-        m_worldBound = WorldAABB(localBox, toWorld);
+        bounded_ = true;
+        localBox_ = localBox;
+        worldToLocal_ = toWorld.inverse();
+        worldBound_ = WorldAABB(localBox, toWorld);
     }
 
     static std::shared_ptr<Medium> CreateMedium(const PluginContext &ctx);
@@ -80,29 +80,29 @@ class HomogeneousMedium : public Medium
     uint32_t
     flags() const override
     {
-        return MF_Analytic | (m_emissive ? MF_Emissive : 0u)
-               | (m_bounded ? MF_Bounded : 0u);
+        return MF_Analytic | (emissive_ ? MF_Emissive : 0u)
+               | (bounded_ ? MF_Bounded : 0u);
     }
 
     BBox
     Bounds() const override
     {
-        return m_worldBound;
+        return worldBound_;
     }
 
     // Local space containment of a world point. Always true when unbounded.
     MaskP
     Contains(const Point3fP &pWorld) const
     {
-        if (!m_bounded)
+        if (!bounded_)
             return MaskP(true);
-        const Point3fP pl = m_worldToLocal * pWorld;
-        return (pl.x() >= FloatP(m_localBox.pMin.x())
-                && pl.x() <= FloatP(m_localBox.pMax.x())
-                && pl.y() >= FloatP(m_localBox.pMin.y())
-                && pl.y() <= FloatP(m_localBox.pMax.y())
-                && pl.z() >= FloatP(m_localBox.pMin.z())
-                && pl.z() <= FloatP(m_localBox.pMax.z()));
+        const Point3fP pl = worldToLocal_ * pWorld;
+        return (pl.x() >= FloatP(localBox_.pMin.x())
+                && pl.x() <= FloatP(localBox_.pMax.x())
+                && pl.y() >= FloatP(localBox_.pMin.y())
+                && pl.y() <= FloatP(localBox_.pMax.y())
+                && pl.z() >= FloatP(localBox_.pMin.z())
+                && pl.z() <= FloatP(localBox_.pMax.z()));
     }
 
     // Accessors for RegionSetMedium.
@@ -114,27 +114,27 @@ class HomogeneousMedium : public Medium
     float
     SigmaTMaxRGB() const
     {
-        return m_sigmaTMaxRGB;
+        return sigmaTMaxRGB_;
     }
     float
     LeMaxRGB() const
     {
-        return std::max({ m_Le.r(), m_Le.g(), m_Le.b() });
+        return std::max({ Le_.r(), Le_.g(), Le_.b() });
     }
     bool
     IsBounded() const
     {
-        return m_bounded;
+        return bounded_;
     }
     const BBox &
     LocalBox() const
     {
-        return m_localBox;
+        return localBox_;
     }
     const Transform &
     WorldToLocal() const
     {
-        return m_worldToLocal;
+        return worldToLocal_;
     }
 
     // Coefficient queries carry no containment. Each coefficient's Smits
@@ -143,24 +143,24 @@ class HomogeneousMedium : public Medium
     SigmaA(const SpectrumWavelengthsP &sw, const Point3fP &,
            MaskP) const override
     {
-        return SampleRegular1(m_tblA.data(), sw.binRGB, sw.offsetRGB);
+        return SampleRegular1(tblA_.data(), sw.binRGB, sw.offsetRGB);
     }
 
     SWCSpectrumP
     SigmaS(const SpectrumWavelengthsP &sw, const Point3fP &,
            MaskP) const override
     {
-        return SampleRegular1(m_tblS.data(), sw.binRGB, sw.offsetRGB);
+        return SampleRegular1(tblS_.data(), sw.binRGB, sw.offsetRGB);
     }
 
     SWCSpectrumP
     Lve(const SpectrumWavelengthsP &sw, const Point3fP &, MaskP) const override
     {
-        if (!m_emissive)
+        if (!emissive_)
             return SWCSpectrumP(0.f);
         // Emission is radiance, illuminant basis.
         return ClampedLane(
-            SampleRegular1(m_tblE.data(), sw.binRGB, sw.offsetRGB));
+            SampleRegular1(tblE_.data(), sw.binRGB, sw.offsetRGB));
     }
 
     void
@@ -201,7 +201,7 @@ class HomogeneousMedium : public Medium
 
         // Emission: Lve * (1 - exp(-sigma_a*dEff)) / sigma_a, limit
         // Lve*dEff as sigma_a -> 0.
-        if (m_emissive)
+        if (emissive_)
             {
                 const SWCSpectrumP Le = Lve(sw, Point3fP(0.f), active);
                 const SWCSpectrumP oneMinusE = FloatP(1.f) - weight;
@@ -282,18 +282,18 @@ class HomogeneousMedium : public Medium
         return out;
     }
 
-    RGBColor m_sigmaA, m_sigmaS, m_Le;
+    RGBColor sigmaA_, sigmaS_, Le_;
     // Per-coefficient folded Smits tables (weights+scale baked in).
-    std::array<float, SMITS_BINS> m_tblA{}, m_tblS{}, m_tblE{};
+    std::array<float, SMITS_BINS> tblA_{}, tblS_{}, tblE_{};
     float schlickK_ = 0.f; // Schlick k from g
-    bool m_emissive = false;
-    float m_sigmaTMaxRGB = 0.f; // sw independent sigma_t upper bound
+    bool emissive_ = false;
+    float sigmaTMaxRGB_ = 0.f; // sw independent sigma_t upper bound
 
     // Bounded region/child state.
-    bool m_bounded = false;
-    BBox m_localBox;
-    Transform m_worldToLocal;
-    BBox m_worldBound;
+    bool bounded_ = false;
+    BBox localBox_;
+    Transform worldToLocal_;
+    BBox worldBound_;
 
     // Upper bound on a segment length used in exponents.
     static constexpr float kMaxSegment = 1e6f;

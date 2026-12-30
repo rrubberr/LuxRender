@@ -114,8 +114,8 @@ const AreaEmissionBSDF g_areaEmissionBSDF;
 
 AreaLight::AreaLight(std::shared_ptr<ColorTexture> Le, float baseGain,
                      float power, float efficacy)
-    : m_Le(std::move(Le)), m_baseGain(baseGain), m_power(power),
-      m_efficacy(efficacy), m_gain(baseGain)
+    : Le_(std::move(Le)), baseGain_(baseGain), power_(power),
+      efficacy_(efficacy), gain_(baseGain)
 {
 }
 
@@ -123,10 +123,10 @@ float
 AreaLight::Power() const
 {
     // Legacy gain * area * pi * Le->Y().
-    const std::optional<float> Y = m_Le->IntegratedLuminance();
+    const std::optional<float> Y = Le_->IntegratedLuminance();
     if (!Y.has_value())
-        return m_gain * PI * m_totalArea;
-    return PI * m_totalArea * (*Y) * m_gain;
+        return gain_ * PI * totalArea_;
+    return PI * totalArea_ * (*Y) * gain_;
 }
 
 void
@@ -134,14 +134,13 @@ AreaLight::RecomputeNormalization()
 {
     // geometryTerm = PI * area for a one sided Lambertian emitter.
     bool applied = false;
-    const float gf
-        = PhotometricGainFactor(m_power, m_efficacy, PI * m_totalArea,
-                                m_Le->IntegratedLuminance(), applied);
-    if (!applied && (m_power != 0.f || m_efficacy != 0.f))
+    const float gf = PhotometricGainFactor(power_, efficacy_, PI * totalArea_,
+                                           Le_->IntegratedLuminance(), applied);
+    if (!applied && (power_ != 0.f || efficacy_ != 0.f))
         LOG(LUX_WARNING, LUX_SYSTEM)
             << "AreaLight: power/efficacy requested but emission "
                "luminance is unknown; normalization skipped.";
-    m_gain = m_baseGain * gf;
+    gain_ = baseGain_ * gf;
 }
 
 uint32_t
@@ -153,15 +152,15 @@ AreaLight::flags() const
 void
 AreaLight::BindGeometry(const std::vector<TriangleDesc> &tris)
 {
-    m_triCount = static_cast<std::uint32_t>(tris.size());
-    m_tris.resize(m_triCount);
-    m_cdf.resize(m_triCount);
+    triCount_ = static_cast<std::uint32_t>(tris.size());
+    tris_.resize(triCount_);
+    cdf_.resize(triCount_);
 
-    m_totalArea = 0.f;
-    for (std::uint32_t i = 0; i < m_triCount; ++i)
+    totalArea_ = 0.f;
+    for (std::uint32_t i = 0; i < triCount_; ++i)
         {
             const TriangleDesc &t = tris[i];
-            AreaTriangle<float> &at = m_tris[i];
+            AreaTriangle<float> &at = tris_[i];
             at.v0 = t.v0;
             at.v1 = t.v1;
             at.v2 = t.v2;
@@ -174,8 +173,8 @@ AreaLight::BindGeometry(const std::vector<TriangleDesc> &tris)
             const Vector3f e2 = t.v2 - t.v0;
             const Vector3f cr = enoki::cross(e1, e2);
             const float area = 0.5f * enoki::sqrt(enoki::dot(cr, cr));
-            m_totalArea += area;
-            m_cdf[i] = m_totalArea;
+            totalArea_ += area;
+            cdf_[i] = totalArea_;
         }
 
     // Area is only known now; derive the effective gain.
@@ -185,13 +184,13 @@ AreaLight::BindGeometry(const std::vector<TriangleDesc> &tris)
 bool
 AreaLight::OriginPoint(Point3f *out) const
 {
-    if (m_triCount == 0 || m_totalArea <= 0.f)
+    if (triCount_ == 0 || totalArea_ <= 0.f)
         return false;
     // Area weighted centroid sum(area_i * (v0+v1+v2)/3) / totalArea.
     Point3f c(0.f, 0.f, 0.f);
-    for (std::uint32_t i = 0; i < m_triCount; ++i)
+    for (std::uint32_t i = 0; i < triCount_; ++i)
         {
-            const AreaTriangle<float> &at = m_tris[i];
+            const AreaTriangle<float> &at = tris_[i];
             const Vector3f e1 = at.v1 - at.v0;
             const Vector3f e2 = at.v2 - at.v0;
             const float a = 0.5f
@@ -199,7 +198,7 @@ AreaLight::OriginPoint(Point3f *out) const
                                                      enoki::cross(e1, e2)));
             c += (a / 3.f) * Point3f(at.v0 + at.v1 + at.v2);
         }
-    *out = c / m_totalArea;
+    *out = c / totalArea_;
     return true;
 }
 
@@ -219,7 +218,7 @@ AreaLight::Le(const RayP &ray, MaskP active) const
     // Expand to a full sw so the color texture can reconstruct its spectrum.
     SpectrumWavelengthsP sw;
     sw.FromWavelength(ray.wavelengths);
-    return m_Le->Evaluate(dg, sw, active) * FloatP(m_gain);
+    return Le_->Evaluate(dg, sw, active) * FloatP(gain_);
 }
 
 SWCSpectrumP
@@ -228,7 +227,7 @@ AreaLight::Le(const DifferentialGeometryP &dg, const SpectrumWavelengthsP &sw,
 {
     // One sided emission is tested against the shading normal.
     const MaskP front = active && (dot(dg.n, wo) > FloatP(0.f));
-    return select(front, m_Le->Evaluate(dg, sw, front) * FloatP(m_gain),
+    return select(front, Le_->Evaluate(dg, sw, front) * FloatP(gain_),
                   SWCSpectrumP(0.f));
 }
 
@@ -239,23 +238,23 @@ AreaLight::Sample_Li(const SpectrumWavelengthsP &sw, const Point3fP &p,
                      Normal3fP *lightN, FloatP *pdf, SWCSpectrumP *LeOut,
                      MaskP receiverHasNormal, MaskP active) const
 {
-    if (m_triCount == 0)
+    if (triCount_ == 0)
         {
             enoki::masked(*pdf, active) = FloatP(0.f);
             return MaskP(false);
         }
 
     // Pick a triangle by searching the area CDF for u0 * totalArea.
-    const FloatP target = u0 * FloatP(m_totalArea);
+    const FloatP target = u0 * FloatP(totalArea_);
     UInt32P triIdx(0u);
     {
         // Advance a cursor over the CDF.
-        UInt32P lo(0u), hi(UInt32P(m_triCount - 1u));
+        UInt32P lo(0u), hi(UInt32P(triCount_ - 1u));
         while (enoki::any(lo < hi))
             {
                 const UInt32P mid = (lo + hi) >> 1;
                 const FloatP cdfMid
-                    = enoki::gather<FloatP>(m_cdf.data(), mid, active);
+                    = enoki::gather<FloatP>(cdf_.data(), mid, active);
                 const MaskP goRight = cdfMid < target;
                 lo = enoki::select(goRight, mid + UInt32P(1u), lo);
                 hi = enoki::select(goRight, hi, mid);
@@ -265,7 +264,7 @@ AreaLight::Sample_Li(const SpectrumWavelengthsP &sw, const Point3fP &p,
 
     // Gather the selected triangle's vertices and normals.
     constexpr size_t kStride = sizeof(AreaTriangle<float>);
-    const float *base = reinterpret_cast<const float *>(m_tris.data());
+    const float *base = reinterpret_cast<const float *>(tris_.data());
     const float *memberBase[6]
         = { base + offsetof(AreaTriangle<float>, v0) / sizeof(float),
             base + offsetof(AreaTriangle<float>, v1) / sizeof(float),
@@ -321,7 +320,7 @@ AreaLight::Sample_Li(const SpectrumWavelengthsP &sw, const Point3fP &p,
     // pdf = distSq / (totalArea * cosLight).
     const FloatP denom = enoki::select(cosLight > FloatP(EPS_DENOM), cosLight,
                                        FloatP(EPS_DENOM));
-    const FloatP pdfVal = distSq / (FloatP(m_totalArea) * denom);
+    const FloatP pdfVal = distSq / (FloatP(totalArea_) * denom);
 
     enoki::masked(*lightP, active) = lp;
     enoki::masked(*wi, active) = w;
@@ -337,7 +336,7 @@ AreaLight::Sample_Li(const SpectrumWavelengthsP &sw, const Point3fP &p,
     dg.uv_u = FloatP(0.f);
     dg.uv_v = FloatP(0.f);
     enoki::masked(*LeOut, active)
-        = m_Le->Evaluate(dg, sw, active) * FloatP(m_gain);
+        = Le_->Evaluate(dg, sw, active) * FloatP(gain_);
 
     return valid;
 }
@@ -347,7 +346,7 @@ AreaLight::Pdf_L(const Point3fP &p, const Normal3fP &n, const Point3fP &lightP,
                  const Normal3fP &lightN, MaskP receiverHasNormal,
                  MaskP active) const
 {
-    if (m_triCount == 0)
+    if (triCount_ == 0)
         return FloatP(0.f);
 
     // lightP/lightN come from the integrator's intersection with the emitter.
@@ -364,7 +363,7 @@ AreaLight::Pdf_L(const Point3fP &p, const Normal3fP &n, const Point3fP &lightP,
 
     const FloatP denom = enoki::select(cosLight > FloatP(EPS_DENOM), cosLight,
                                        FloatP(EPS_DENOM));
-    const FloatP pdfVal = distSq / (FloatP(m_totalArea) * denom);
+    const FloatP pdfVal = distSq / (FloatP(totalArea_) * denom);
     return enoki::select(valid, pdfVal, FloatP(0.f));
 }
 
@@ -374,22 +373,22 @@ AreaLight::Sample_Le(const SpectrumWavelengthsP &sw, const FloatP &u0,
                      DifferentialGeometryP *dg, FloatP *pdfArea,
                      SWCSpectrumP *LeOut, MaskP active) const
 {
-    if (m_triCount == 0)
+    if (triCount_ == 0)
         {
             enoki::masked(*pdfArea, active) = FloatP(0.f);
             return MaskP(false);
         }
 
     // Pick a triangle by area via the CDF.
-    const FloatP target = u0 * FloatP(m_totalArea);
+    const FloatP target = u0 * FloatP(totalArea_);
     UInt32P triIdx(0u);
     {
-        UInt32P lo(0u), hi(UInt32P(m_triCount - 1u));
+        UInt32P lo(0u), hi(UInt32P(triCount_ - 1u));
         while (enoki::any(lo < hi))
             {
                 const UInt32P mid = (lo + hi) >> 1;
                 const FloatP cdfMid
-                    = enoki::gather<FloatP>(m_cdf.data(), mid, active);
+                    = enoki::gather<FloatP>(cdf_.data(), mid, active);
                 const MaskP goRight = cdfMid < target;
                 lo = enoki::select(goRight, mid + UInt32P(1u), lo);
                 hi = enoki::select(goRight, hi, mid);
@@ -399,7 +398,7 @@ AreaLight::Sample_Le(const SpectrumWavelengthsP &sw, const FloatP &u0,
 
     // Gather the selected triangle's vertices and normals.
     constexpr size_t kStride = sizeof(AreaTriangle<float>);
-    const float *base = reinterpret_cast<const float *>(m_tris.data());
+    const float *base = reinterpret_cast<const float *>(tris_.data());
     const float *memberBase[6]
         = { base + offsetof(AreaTriangle<float>, v0) / sizeof(float),
             base + offsetof(AreaTriangle<float>, v1) / sizeof(float),
@@ -450,9 +449,9 @@ AreaLight::Sample_Le(const SpectrumWavelengthsP &sw, const FloatP &u0,
     // Masked.
     enoki::masked(*dg, active) = d;
     // Area density of choosing this point is uniform over the emitter.
-    enoki::masked(*pdfArea, active) = FloatP(1.f / m_totalArea);
+    enoki::masked(*pdfArea, active) = FloatP(1.f / totalArea_);
     enoki::masked(*LeOut, active)
-        = m_Le->Evaluate(d, sw, active) * FloatP(m_gain);
+        = Le_->Evaluate(d, sw, active) * FloatP(gain_);
     return active;
 }
 

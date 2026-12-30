@@ -59,11 +59,11 @@ DoubleSideMaterial::SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
 
     // Legacy: into = Dot(wo, ng) > 0 against the true geometric normal.
     const MaskP into = dot(wo, dg.ng) > FloatP(0.f);
-    const DifferentialGeometryP dgFront = m_useFrontForFront ? dg : flipDG(dg);
-    const DifferentialGeometryP dgBack = m_useFrontForBack ? flipDG(dg) : dg;
+    const DifferentialGeometryP dgFront = useFrontForFront_ ? dg : flipDG(dg);
+    const DifferentialGeometryP dgBack = useFrontForBack_ ? flipDG(dg) : dg;
 
-    const BSDF *bf = m_frontMat->GetBSDF(dgFront);
-    const BSDF *bb = m_backMat->GetBSDF(dgBack);
+    const BSDF *bf = frontMat_->GetBSDF(dgFront);
+    const BSDF *bb = backMat_->GetBSDF(dgBack);
 
     // Disjoint masks cover all of active; each lane is written once.
     bf->SampleF(sw, wo, dgFront, u0, u1, u2, sample, mode, typeMask,
@@ -82,11 +82,11 @@ DoubleSideMaterial::Pdf(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
         return FloatP(0.f);
 
     const MaskP into = dot(wo, dg.ng) > FloatP(0.f);
-    const DifferentialGeometryP dgFront = m_useFrontForFront ? dg : flipDG(dg);
-    const DifferentialGeometryP dgBack = m_useFrontForBack ? flipDG(dg) : dg;
+    const DifferentialGeometryP dgFront = useFrontForFront_ ? dg : flipDG(dg);
+    const DifferentialGeometryP dgBack = useFrontForBack_ ? flipDG(dg) : dg;
 
-    const BSDF *bf = m_frontMat->GetBSDF(dgFront);
-    const BSDF *bb = m_backMat->GetBSDF(dgBack);
+    const BSDF *bf = frontMat_->GetBSDF(dgFront);
+    const BSDF *bb = backMat_->GetBSDF(dgBack);
 
     const FloatP pf
         = bf->Pdf(sw, wi, wo, dgFront, typeMask, mode, active && into);
@@ -108,11 +108,11 @@ DoubleSideMaterial::Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
     // lux2 Eval's wi slot (§2 argument-swap trap). No transmission here, so
     // wi and wo share a side on every surviving lane.
     const MaskP into = dot(wi, dg.ng) > FloatP(0.f);
-    const DifferentialGeometryP dgFront = m_useFrontForFront ? dg : flipDG(dg);
-    const DifferentialGeometryP dgBack = m_useFrontForBack ? flipDG(dg) : dg;
+    const DifferentialGeometryP dgFront = useFrontForFront_ ? dg : flipDG(dg);
+    const DifferentialGeometryP dgBack = useFrontForBack_ ? flipDG(dg) : dg;
 
-    const BSDF *bf = m_frontMat->GetBSDF(dgFront);
-    const BSDF *bb = m_backMat->GetBSDF(dgBack);
+    const BSDF *bf = frontMat_->GetBSDF(dgFront);
+    const BSDF *bb = backMat_->GetBSDF(dgBack);
 
     bf->Eval(sw, wi, wo, dgFront, mode, out, typeMask, active && into);
     bb->Eval(sw, wi, wo, dgBack, mode, out, typeMask, active && (!into));
@@ -128,7 +128,7 @@ DoubleSideMaterial::ApplyBump(DifferentialGeometryP *dg, MaskP active) const
     const MaskP into = dg->entering;
 
     // TODO: single sided bump only!
-    const BSDF *bf = m_frontMat->GetBSDF(*dg);
+    const BSDF *bf = frontMat_->GetBSDF(*dg);
     bf->ApplyBump(dg, active && into);
 }
 

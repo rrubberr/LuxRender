@@ -63,20 +63,20 @@ class BrickCore
     };
     BondResult EvalBond(const Point3fP &P) const;
 
-    TextureMapping3D m_map;
-    std::shared_ptr<Texture<FloatP>> m_tex1; // brick
-    std::shared_ptr<Texture<FloatP>> m_tex2; // mortar
-    std::shared_ptr<Texture<FloatP>> m_tex3; // modulation
-    float m_brickWidth, m_brickHeight, m_brickDepth;
-    float m_mortarSize;
-    float m_run;
-    MasonryBond m_bond;
+    TextureMapping3D map_;
+    std::shared_ptr<Texture<FloatP>> tex1_; // brick
+    std::shared_ptr<Texture<FloatP>> tex2_; // mortar
+    std::shared_ptr<Texture<FloatP>> tex3_; // modulation
+    float brickWidth_, brickHeight_, brickDepth_;
+    float mortarSize_;
+    float run_;
+    MasonryBond bond_;
     // Normalized mortar/bevel widths.
-    float m_mortarW, m_mortarH, m_mortarD;
+    float mortarW_, mortarH_, mortarD_;
     // Offset applied after normalization.
-    float m_offX, m_offY, m_offZ;
+    float offX_, offY_, offZ_;
     // Herringbone/Basket proportion.
-    float m_proportion, m_invProportion;
+    float proportion_, invProportion_;
 };
 
 class BrickFloatTexture : public FloatTexture, public BrickCore

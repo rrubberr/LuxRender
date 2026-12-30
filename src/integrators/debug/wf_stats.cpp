@@ -225,8 +225,8 @@ WfStatTimeNs(int phase, double ns)
     s.activity.fetch_add(1, std::memory_order_relaxed);
 }
 
-WfTimer::WfTimer(int phase) : m_phase(phase), m_t0(NowNs()) {}
-WfTimer::~WfTimer() { WfStatTimeNs(m_phase, NowNs() - m_t0); }
+WfTimer::WfTimer(int phase) : phase_(phase), t0_(NowNs()) {}
+WfTimer::~WfTimer() { WfStatTimeNs(phase_, NowNs() - t0_); }
 
 void
 WfStatLoad(WfLoadSite site, int lanes)

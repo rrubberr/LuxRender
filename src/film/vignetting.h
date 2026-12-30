@@ -32,7 +32,7 @@ class VignettingEffect final : public FilmEffect
 {
   public:
     VignettingEffect(bool enabled, float scale)
-        : m_enabled(enabled), m_scale(scale)
+        : enabled_(enabled), scale_(scale)
     {
     }
 
@@ -52,12 +52,12 @@ class VignettingEffect final : public FilmEffect
     bool
     Enabled() const
     {
-        return m_enabled;
+        return enabled_;
     }
     float
     Scale() const
     {
-        return m_scale;
+        return scale_;
     }
 
     static std::unique_ptr<FilmEffect> CreateFilmEffect(const ParamSet &ps);
@@ -66,11 +66,11 @@ class VignettingEffect final : public FilmEffect
     bool
     Active() const
     {
-        return m_enabled && m_scale != 0.f;
+        return enabled_ && scale_ != 0.f;
     }
 
-    bool m_enabled;
-    float m_scale;
+    bool enabled_;
+    float scale_;
 };
 
 } // namespace lux2

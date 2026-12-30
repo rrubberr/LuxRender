@@ -39,7 +39,7 @@ class BilerpFloatTexture : public FloatTexture
   public:
     BilerpFloatTexture(const TextureMapping2D &map, float v00, float v01,
                        float v10, float v11)
-        : m_map(map), m_v00(v00), m_v01(v01), m_v10(v10), m_v11(v11)
+        : map_(map), v00_(v00), v01_(v01), v10_(v10), v11_(v11)
     {
     }
 
@@ -58,8 +58,8 @@ class BilerpFloatTexture : public FloatTexture
     CreateFloatTexture(const PluginContext &ctx);
 
   private:
-    TextureMapping2D m_map;
-    float m_v00, m_v01, m_v10, m_v11;
+    TextureMapping2D map_;
+    float v00_, v01_, v10_, v11_;
 };
 
 // Color bilerp over v00/v01/v10/v11 RGB parameters.
@@ -69,8 +69,8 @@ class BilerpColorTexture : public ColorTexture
     BilerpColorTexture(const TextureMapping2D &map, const RGBColorP &v00,
                        const RGBColorP &v01, const RGBColorP &v10,
                        const RGBColorP &v11)
-        : m_map(map), m_v00(v00), m_v01(v01), m_v10(v10), m_v11(v11),
-          m_isIlluminant(false)
+        : map_(map), v00_(v00), v01_(v01), v10_(v10), v11_(v11),
+          isIlluminant_(false)
     {
     }
 
@@ -86,16 +86,16 @@ class BilerpColorTexture : public ColorTexture
     void
     SetIlluminant()
     {
-        m_isIlluminant = true;
+        isIlluminant_ = true;
     }
 
     static std::shared_ptr<ColorTexture>
     CreateColorTexture(const PluginContext &ctx);
 
   private:
-    TextureMapping2D m_map;
-    RGBColorP m_v00, m_v01, m_v10, m_v11;
-    bool m_isIlluminant;
+    TextureMapping2D map_;
+    RGBColorP v00_, v01_, v10_, v11_;
+    bool isIlluminant_;
 };
 
 } // namespace lux2

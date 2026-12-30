@@ -38,7 +38,7 @@ class UVMaskFloatTexture : public FloatTexture
     UVMaskFloatTexture(const TextureMapping2D &map,
                        std::shared_ptr<Texture<FloatP>> innerTex,
                        std::shared_ptr<Texture<FloatP>> outerTex)
-        : m_map(map), m_inner(std::move(innerTex)), m_outer(std::move(outerTex))
+        : map_(map), inner_(std::move(innerTex)), outer_(std::move(outerTex))
     {
     }
 
@@ -53,9 +53,9 @@ class UVMaskFloatTexture : public FloatTexture
     CreateFloatTexture(const PluginContext &ctx);
 
   private:
-    TextureMapping2D m_map;
-    std::shared_ptr<Texture<FloatP>> m_inner;
-    std::shared_ptr<Texture<FloatP>> m_outer;
+    TextureMapping2D map_;
+    std::shared_ptr<Texture<FloatP>> inner_;
+    std::shared_ptr<Texture<FloatP>> outer_;
 };
 
 } // namespace lux2

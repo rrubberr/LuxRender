@@ -60,21 +60,21 @@ InfiniteLight::InfiniteLight(const RGBColorP &tint, std::shared_ptr<MIPMap> map,
                              float gain, float gamma,
                              const Transform &worldToLight,
                              std::shared_ptr<const Distribution2D> distrib)
-    : m_tint(tint), m_map(std::move(map)), m_gain(gain), m_gamma(gamma),
-      m_worldToLight(worldToLight), m_distrib(std::move(distrib))
+    : tint_(tint), map_(std::move(map)), gain_(gain), gamma_(gamma),
+      worldToLight_(worldToLight), distrib_(std::move(distrib))
 {
     // Mean illuminance Y for Power()/strategy weighting.
-    float y = RGBIlluminanceY(
-        RGBColor(m_tint.r()[0], m_tint.g()[0], m_tint.b()[0]));
-    if (m_map)
+    float y
+        = RGBIlluminanceY(RGBColor(tint_.r()[0], tint_.g()[0], tint_.b()[0]));
+    if (map_)
         y *= ComputeMapMean();
-    m_meanY = y * m_gain;
+    meanY_ = y * gain_;
 }
 
 float
 InfiniteLight::ComputeMapMean() const
 {
-    if (!m_map)
+    if (!map_)
         return 1.f;
     // Grid average of the gamma shaped WMean. 64x32 is plenty for a scalar
     // weighting hint and cheap at load time.
@@ -88,10 +88,10 @@ InfiniteLight::ComputeMapMean() const
                 {
                     const float s = (float(i) + 0.5f) / float(NU);
                     float rgb[3];
-                    m_map->LookupRGB(s, t, 0.f, rgb);
-                    const float r = std::pow(ClampTexel(rgb[0]), m_gamma);
-                    const float g = std::pow(ClampTexel(rgb[1]), m_gamma);
-                    const float b = std::pow(ClampTexel(rgb[2]), m_gamma);
+                    map_->LookupRGB(s, t, 0.f, rgb);
+                    const float r = std::pow(ClampTexel(rgb[0]), gamma_);
+                    const float g = std::pow(ClampTexel(rgb[1]), gamma_);
+                    const float b = std::pow(ClampTexel(rgb[2]), gamma_);
                     sum += REC709_LUMA_R * r + REC709_LUMA_G * g
                            + REC709_LUMA_B * b;
                 }
@@ -103,12 +103,12 @@ InfiniteLight::ComputeMapMean() const
 FloatP
 InfiniteLight::DirPdf(const Vector3fP &wWorld, MaskP active) const
 {
-    if (!m_distrib)
+    if (!distrib_)
         return enoki::select(active, FloatP(INV_FOURPI), FloatP(0.f));
 
     // Rotate the world direction into environment space
     // and recover its latlong uv + Jacobian.
-    const Vector3fP rot = m_worldToLight * wWorld;
+    const Vector3fP rot = worldToLight_ * wWorld;
     const FloatP lenSq = enoki::dot(rot, rot);
     const MaskP good = active && (lenSq > FloatP(EPS_DENOM));
     const FloatP invLen = select(
@@ -138,7 +138,7 @@ InfiniteLight::DirPdf(const Vector3fP &wWorld, MaskP active) const
                     out[i] = 0.f;
                     continue;
                 }
-            out[i] = m_distrib->Pdf(sA[i], tA[i]) * pmA[i];
+            out[i] = distrib_->Pdf(sA[i], tA[i]) * pmA[i];
         }
     return enoki::load_unaligned<FloatP>(out);
 }
@@ -212,7 +212,7 @@ InfiniteLight::EvalDir(const Vector3fP &wWorld, const SpectrumWavelengthsP &sw,
                        MaskP active) const
 {
     // Rotate the world direction into environment space.
-    const Vector3fP rot = m_worldToLight * wWorld;
+    const Vector3fP rot = worldToLight_ * wWorld;
     const FloatP lenSq = enoki::dot(rot, rot);
     const MaskP goodDir = active && (lenSq > FloatP(EPS_DENOM));
     const FloatP invLen
@@ -222,11 +222,11 @@ InfiniteLight::EvalDir(const Vector3fP &wWorld, const SpectrumWavelengthsP &sw,
         rot.x() * invLen, rot.y() * invLen,
         fmadd(rot.z(), invLen, select(goodDir, FloatP(0.f), FloatP(1.f))));
 
-    if (!m_map)
+    if (!map_)
         {
             // Constant tint reconstruct an illuminant spectrum and scale.
-            return RGBToSmitsSPD(m_tint, sw, /*illuminant=*/true)
-                   * FloatP(m_gain);
+            return RGBToSmitsSPD(tint_, sw, /*illuminant=*/true)
+                   * FloatP(gain_);
         }
 
     // Direction -> latlong uv.
@@ -254,19 +254,19 @@ InfiniteLight::EvalDir(const Vector3fP &wWorld, const SpectrumWavelengthsP &sw,
                     continue;
                 }
             float rgb[3];
-            m_map->LookupRGB(sArr[i], tArr[i], 0.f, rgb);
+            map_->LookupRGB(sArr[i], tArr[i], 0.f, rgb);
             // MIPMapGammaImpl: pow(raw, gamma) per component.
-            rArr[i] = std::pow(ClampTexel(rgb[0]), m_gamma);
-            gArr[i] = std::pow(ClampTexel(rgb[1]), m_gamma);
-            bArr[i] = std::pow(ClampTexel(rgb[2]), m_gamma);
+            rArr[i] = std::pow(ClampTexel(rgb[0]), gamma_);
+            gArr[i] = std::pow(ClampTexel(rgb[1]), gamma_);
+            bArr[i] = std::pow(ClampTexel(rgb[2]), gamma_);
         }
 
     const RGBColorP mapRGB(enoki::load_unaligned<FloatP>(rArr),
                            enoki::load_unaligned<FloatP>(gArr),
                            enoki::load_unaligned<FloatP>(bArr));
     // Legacy multiplies the base color (tint) by the map spectrum.
-    const RGBColorP rgb = m_tint * mapRGB;
-    return RGBToSmitsSPD(rgb, sw, /*illuminant=*/true) * FloatP(m_gain);
+    const RGBColorP rgb = tint_ * mapRGB;
+    return RGBToSmitsSPD(rgb, sw, /*illuminant=*/true) * FloatP(gain_);
 }
 
 SWCSpectrumP
@@ -294,7 +294,7 @@ InfiniteLight::Sample_Li(const SpectrumWavelengthsP &sw, const Point3fP &p,
                          MaskP, MaskP active) const
 {
     Vector3fP dir;
-    if (!m_distrib)
+    if (!distrib_)
         {
             // Uniform sphere: cosT = 1 - 2*u0 in [-1,1], phi = 2*pi*u1.
             const FloatP cosT = FloatP(1.f) - FloatP(2.f) * u0;
@@ -315,14 +315,14 @@ InfiniteLight::Sample_Li(const SpectrumWavelengthsP &sw, const Point3fP &p,
             for (size_t i = 0; i < PACKET_WIDTH; ++i)
                 {
                     float uv[2];
-                    m_distrib->SampleContinuous(u0A[i], u1A[i], uv, nullptr);
+                    distrib_->SampleContinuous(u0A[i], u1A[i], uv, nullptr);
                     sA[i] = uv[0];
                     tA[i] = enoki::clamp(uv[1], kPoleEps, 1.f - kPoleEps);
                 }
             const Vector3fP wEnv
                 = FromLatLong(enoki::load_unaligned<FloatP>(sA),
                               enoki::load_unaligned<FloatP>(tA));
-            dir = normalize(m_worldToLight.inverse() * wEnv);
+            dir = normalize(worldToLight_.inverse() * wEnv);
         }
 
     enoki::masked(*wi, active) = dir;
@@ -357,7 +357,7 @@ float
 InfiniteLight::Power() const
 {
     // Legacy SPDbase.Y() * pi * 4pi * R^2 * mapMean.
-    return m_meanY * PI * 4.f * PI * m_worldRadius * m_worldRadius;
+    return meanY_ * PI * 4.f * PI * worldRadius_ * worldRadius_;
 }
 
 namespace

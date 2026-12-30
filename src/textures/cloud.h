@@ -69,18 +69,18 @@ class CloudTexture : public FloatTexture
     static constexpr float kSphereCentreY = .5f;
     static constexpr float kSphereCentreZ = 1.f / 3.f;
 
-    Point3fP m_sphereCentre;
-    float m_radius;
+    Point3fP sphereCentre_;
+    float radius_;
 
-    bool m_cumulus;
-    int m_numSpheres;
-    float m_sphereSize;
-    std::vector<CumulusSphere> m_spheres;
+    bool cumulus_;
+    int numSpheres_;
+    float sphereSize_;
+    std::vector<CumulusSphere> spheres_;
 
-    float m_baseFadeDistance, m_sharpness, m_baseFlatness, m_variability;
-    float m_omega, m_firstNoiseScale, m_noiseOffset, m_turbulenceAmount;
-    int m_numOctaves;
-    TextureMapping3D m_map;
+    float baseFadeDistance_, sharpness_, baseFlatness_, variability_;
+    float omega_, firstNoiseScale_, noiseOffset_, turbulenceAmount_;
+    int numOctaves_;
+    TextureMapping3D map_;
 };
 
 } // namespace lux2

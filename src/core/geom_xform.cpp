@@ -62,31 +62,31 @@ RecordFloats(const std::uint32_t *words, std::size_t record)
 void
 GeomXformTable::Resize(std::size_t meshCount)
 {
-    m_records = meshCount + 1;
-    m_words.assign(m_records * STRIDE, 0u);
+    records_ = meshCount + 1;
+    words_.assign(records_ * STRIDE, 0u);
     // LoadRecords dereferences the base as aligned vectors.
-    if (reinterpret_cast<std::uintptr_t>(m_words.data()) % 64 != 0)
+    if (reinterpret_cast<std::uintptr_t>(words_.data()) % 64 != 0)
         LOG(LUX_ERROR, LUX_ILLSTATE)
             << "GeomXformTable: base pointer is not 64-byte aligned";
 
     // A mesh that never got Set() degrades to local == global.
     const Transform id;
-    for (std::size_t r = 0; r < m_records; ++r)
-        WriteRecord(m_words.data() + r * STRIDE, id);
+    for (std::size_t r = 0; r < records_; ++r)
+        WriteRecord(words_.data() + r * STRIDE, id);
 }
 
 void
 GeomXformTable::Set(std::size_t meshIndex, const Transform &L2W)
 {
     // A shapes/meshes count mismatch would be an out-of-bounds write.
-    if (meshIndex + 1 >= m_records)
+    if (meshIndex + 1 >= records_)
         {
             LOG(LUX_ERROR, LUX_ILLSTATE)
                 << "GeomXformTable::Set: meshIndex " << meshIndex
-                << " out of range for " << m_records << " records";
+                << " out of range for " << records_ << " records";
             return;
         }
-    WriteRecord(m_words.data() + (meshIndex + 1) * STRIDE, L2W);
+    WriteRecord(words_.data() + (meshIndex + 1) * STRIDE, L2W);
 }
 
 Point3fP
@@ -95,7 +95,7 @@ GeomXformTable::ToObject(const UInt32P &slot, const Point3fP &p,
 {
     // Clamp so even a maskless call cannot read past the last record.
     const UInt32P s
-        = select(slot < UInt32P((std::uint32_t)m_records), slot, UInt32P(0u));
+        = select(slot < UInt32P((std::uint32_t)records_), slot, UInt32P(0u));
 
     alignas(64) std::uint32_t ids[SimdLanes];
     enoki::store(ids, s);

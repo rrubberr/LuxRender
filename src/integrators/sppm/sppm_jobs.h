@@ -75,7 +75,7 @@ template <class PS> class TileJobCursorT
 {
   public:
     TileJobCursorT(const TileGrid &g, ClaimCounter &ctr, const PS *ps)
-        : grid_(g), m_ctr(ctr), m_ps(ps), m_nTiles(g.Count())
+        : grid_(g), ctr_(ctr), ps_(ps), nTiles_(g.Count())
     {
     }
 
@@ -84,46 +84,46 @@ template <class PS> class TileJobCursorT
     {
         for (;;)
             {
-                if (m_pos < m_total)
+                if (pos_ < total_)
                     {
                         int x, y;
-                        if (m_ps)
-                            m_ps->GetPixel(m_pos, m_tile, &x, &y);
+                        if (ps_)
+                            ps_->GetPixel(pos_, tile_, &x, &y);
                         else
                             {
                                 const uint32_t tw
-                                    = uint32_t(m_tile.x1 - m_tile.x0);
-                                x = m_tile.x0 + int(m_pos % tw);
-                                y = m_tile.y0 + int(m_pos / tw);
+                                    = uint32_t(tile_.x1 - tile_.x0);
+                                x = tile_.x0 + int(pos_ % tw);
+                                y = tile_.y0 + int(pos_ / tw);
                             }
                         j = Job{ x, y, 0u };
-                        ++m_pos;
+                        ++pos_;
                         return true;
                     }
-                if (m_done)
+                if (done_)
                     return false;
-                const uint64_t t = m_ctr.Claim(1);
-                if (t >= m_nTiles)
+                const uint64_t t = ctr_.Claim(1);
+                if (t >= nTiles_)
                     {
-                        m_done = true;
+                        done_ = true;
                         return false;
                     }
-                grid_.Get(t, &m_tile.x0, &m_tile.y0, &m_tile.x1, &m_tile.y1);
-                m_pos = 0;
-                m_total = m_ps ? uint32_t(m_ps->TotalPixels(m_tile))
-                               : uint32_t(m_tile.x1 - m_tile.x0)
-                                     * uint32_t(m_tile.y1 - m_tile.y0);
+                grid_.Get(t, &tile_.x0, &tile_.y0, &tile_.x1, &tile_.y1);
+                pos_ = 0;
+                total_ = ps_ ? uint32_t(ps_->TotalPixels(tile_))
+                             : uint32_t(tile_.x1 - tile_.x0)
+                                   * uint32_t(tile_.y1 - tile_.y0);
             }
     }
 
   private:
     TileGrid grid_;
-    ClaimCounter &m_ctr;
-    const PS *m_ps;
-    uint64_t m_nTiles;
-    Tile m_tile{};
-    uint32_t m_pos = 0, m_total = 0;
-    bool m_done = false;
+    ClaimCounter &ctr_;
+    const PS *ps_;
+    uint64_t nTiles_;
+    Tile tile_{};
+    uint32_t pos_ = 0, total_ = 0;
+    bool done_ = false;
 };
 
 // Photon indices [begin, end) handed out `claim` at a time.
@@ -131,41 +131,41 @@ class BlockCursor
 {
   public:
     BlockCursor(uint32_t begin, uint32_t end, uint32_t claim, ClaimCounter &ctr)
-        : m_begin(begin), m_end(end), m_claim(claim), m_ctr(ctr)
+        : begin_(begin), end_(end), claim_(claim), ctr_(ctr)
     {
     }
     // False once the global range is dry.
     bool
     Next(uint32_t *idx)
     {
-        if (m_cur == m_curEnd)
+        if (cur_ == curEnd_)
             {
-                if (m_done)
+                if (done_)
                     return false;
-                const uint64_t off = m_ctr.Claim(m_claim);
-                if (m_begin + off >= m_end)
+                const uint64_t off = ctr_.Claim(claim_);
+                if (begin_ + off >= end_)
                     {
-                        m_done = true;
+                        done_ = true;
                         return false;
                     }
-                m_cur = uint32_t(m_begin + off);
-                m_curEnd = uint32_t(
-                    std::min<uint64_t>(m_end, uint64_t(m_cur) + m_claim));
+                cur_ = uint32_t(begin_ + off);
+                curEnd_ = uint32_t(
+                    std::min<uint64_t>(end_, uint64_t(cur_) + claim_));
             }
-        *idx = m_cur++;
+        *idx = cur_++;
         return true;
     }
     bool
     Done() const
     {
-        return m_done && m_cur == m_curEnd;
+        return done_ && cur_ == curEnd_;
     }
 
   private:
-    uint32_t m_begin, m_end, m_claim;
-    ClaimCounter &m_ctr;
-    uint32_t m_cur = 0, m_curEnd = 0;
-    bool m_done = false;
+    uint32_t begin_, end_, claim_;
+    ClaimCounter &ctr_;
+    uint32_t cur_ = 0, curEnd_ = 0;
+    bool done_ = false;
 };
 
 } // namespace sppm

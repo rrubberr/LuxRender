@@ -48,8 +48,8 @@ namespace lux2
 NodeSession::NodeSession(SceneDescription &desc, std::string sceneFile,
                          unsigned int nodeCount, unsigned int threadsPerNode,
                          int pinMode, uint64_t seed)
-    : m_desc(desc), m_sceneFile(std::move(sceneFile)), m_nodeCount(nodeCount),
-      m_threadsPerNode(threadsPerNode), m_pinMode(pinMode), m_seed(seed)
+    : desc_(desc), sceneFile_(std::move(sceneFile)), nodeCount_(nodeCount),
+      threadsPerNode_(threadsPerNode), pinMode_(pinMode), seed_(seed)
 {
 }
 
@@ -59,12 +59,12 @@ NodeSession::~NodeSession() { Teardown(); }
 bool
 NodeSession::Prepare()
 {
-    if (m_prepared)
+    if (prepared_)
         return true;
     {
         auto &filterReg = DynamicLoader::registeredFilters();
         const std::string fname
-            = m_desc.filterName.empty() ? "gaussian" : m_desc.filterName;
+            = desc_.filterName.empty() ? "gaussian" : desc_.filterName;
         auto it = filterReg.find(fname);
         if (it == filterReg.end())
             {
@@ -73,13 +73,13 @@ NodeSession::Prepare()
                 return false;
             }
         PluginContext pctx;
-        pctx.params = &m_desc.filterParams;
-        m_filter = it->second(pctx);
+        pctx.params = &desc_.filterParams;
+        filter_ = it->second(pctx);
     }
     {
         auto &filmReg = DynamicLoader::registeredFilms();
         const std::string fname
-            = m_desc.filmName.empty() ? "fleximage" : m_desc.filmName;
+            = desc_.filmName.empty() ? "fleximage" : desc_.filmName;
         auto it = filmReg.find(fname);
         if (it == filmReg.end())
             {
@@ -88,11 +88,11 @@ NodeSession::Prepare()
                 return false;
             }
         PluginContext pctx;
-        pctx.params = &m_desc.filmParams;
-        pctx.filter = m_filter.get();
+        pctx.params = &desc_.filmParams;
+        pctx.filter = filter_.get();
         auto film = it->second(pctx);
-        m_master = std::dynamic_pointer_cast<FlexImageFilm>(film);
-        if (!m_master)
+        master_ = std::dynamic_pointer_cast<FlexImageFilm>(film);
+        if (!master_)
             {
                 LOG(LUX_ERROR, LUX_BADHANDLE)
                     << "NodeSession: film '" << fname
@@ -101,26 +101,26 @@ NodeSession::Prepare()
             }
         // Match Scene::Commit default group when lights exist but none
         // were declared.
-        std::vector<std::string> groups = m_desc.lightGroups;
-        if (groups.empty() && !m_desc.lights.empty())
+        std::vector<std::string> groups = desc_.lightGroups;
+        if (groups.empty() && !desc_.lights.empty())
             groups.push_back("default");
-        m_master->SetLightGroupCount(static_cast<int>(groups.size()));
-        m_master->SetLightGroupNames(groups);
+        master_->SetLightGroupCount(static_cast<int>(groups.size()));
+        master_->SetLightGroupNames(groups);
     }
     // Build the surface integrator to report WholeFrame() and PhotonsPerPass().
     {
         auto &siReg = DynamicLoader::registeredSurfaceIntegrators();
         const std::string iname
-            = m_desc.surfIntName.empty() ? "path" : m_desc.surfIntName;
+            = desc_.surfIntName.empty() ? "path" : desc_.surfIntName;
         auto it = siReg.find(iname);
         if (it != siReg.end())
             {
                 PluginContext pctx;
-                pctx.params = &m_desc.surfIntParams;
-                m_integrator = it->second(pctx);
+                pctx.params = &desc_.surfIntParams;
+                integrator_ = it->second(pctx);
             }
     }
-    m_prepared = true;
+    prepared_ = true;
     return true;
 }
 
@@ -140,59 +140,59 @@ NodeSession::SpawnAll()
 
     // Scene directory the workers chdir into.
     std::string sceneDir;
-    const size_t slash = m_sceneFile.find_last_of('/');
+    const size_t slash = sceneFile_.find_last_of('/');
     if (slash != std::string::npos)
         {
-            sceneDir = m_sceneFile.substr(0, slash);
+            sceneDir = sceneFile_.substr(0, slash);
             if (sceneDir.empty())
                 sceneDir = "/";
         }
     const std::string base = slash != std::string::npos
-                                 ? m_sceneFile.substr(slash + 1)
-                                 : m_sceneFile;
+                                 ? sceneFile_.substr(slash + 1)
+                                 : sceneFile_;
 
     // Shared pass counter page for workers.
-    m_ctlBytes = sizeof(SharedControl);
-    m_ctlFd = ShmCreate(m_ctlBytes);
-    if (m_ctlFd < 0)
+    ctlBytes_ = sizeof(SharedControl);
+    ctlFd_ = ShmCreate(ctlBytes_);
+    if (ctlFd_ < 0)
         {
             LOG(LUX_ERROR, LUX_BADHANDLE) << "NodeSession: ctl shm failed";
             return false;
         }
-    m_ctlMap = ShmMap(m_ctlFd, m_ctlBytes);
-    if (!m_ctlMap)
+    ctlMap_ = ShmMap(ctlFd_, ctlBytes_);
+    if (!ctlMap_)
         {
             LOG(LUX_ERROR, LUX_BADHANDLE) << "NodeSession: ctl map failed";
             return false;
         }
-    std::memset(m_ctlMap, 0, m_ctlBytes);
+    std::memset(ctlMap_, 0, ctlBytes_);
 
     // The master film is built by Prepare().
-    const size_t filmBytes = m_master->SnapshotBytes();
+    const size_t filmBytes = master_->SnapshotBytes();
     const long page = ::sysconf(_SC_PAGESIZE);
     const size_t ps = page > 0 ? static_cast<size_t>(page) : 4096;
-    m_sliceBytes = (filmBytes + ps - 1) / ps * ps; // page align
-    const size_t totalFilm = m_sliceBytes * m_nodeCount;
-    m_filmFd = ShmCreate(totalFilm);
-    if (m_filmFd < 0)
+    sliceBytes_ = (filmBytes + ps - 1) / ps * ps; // page align
+    const size_t totalFilm = sliceBytes_ * nodeCount_;
+    filmFd_ = ShmCreate(totalFilm);
+    if (filmFd_ < 0)
         {
             LOG(LUX_ERROR, LUX_BADHANDLE) << "NodeSession: film shm failed";
             return false;
         }
     // Map the whole region once on the coordinator side.
-    m_filmMap = ShmMap(m_filmFd, totalFilm);
-    if (!m_filmMap)
+    filmMap_ = ShmMap(filmFd_, totalFilm);
+    if (!filmMap_)
         {
             LOG(LUX_ERROR, LUX_BADHANDLE) << "NodeSession: film map failed";
             return false;
         }
-    m_snap.resize(m_nodeCount);
-    for (unsigned int i = 0; i < m_nodeCount; ++i)
-        m_snap[i] = static_cast<const std::byte *>(m_filmMap)
-                    + size_t(i) * m_sliceBytes;
+    snap_.resize(nodeCount_);
+    for (unsigned int i = 0; i < nodeCount_; ++i)
+        snap_[i] = static_cast<const std::byte *>(filmMap_)
+                   + size_t(i) * sliceBytes_;
 
     // Spawn one worker per node.
-    for (unsigned int i = 0; i < m_nodeCount; ++i)
+    for (unsigned int i = 0; i < nodeCount_; ++i)
         {
             int sp[2];
             // SOCK_CLOEXEC so a worker doesn't render forever if the host dies.
@@ -206,25 +206,25 @@ NodeSession::SpawnAll()
             std::vector<std::string> args = {
                 "--node", std::to_string(i), "--scene-dir", sceneDir, base,
             };
-            if (m_threadsPerNode > 0)
+            if (threadsPerNode_ > 0)
                 {
                     args.push_back("--threads");
-                    args.push_back(std::to_string(m_threadsPerNode));
+                    args.push_back(std::to_string(threadsPerNode_));
                 }
-            if (m_pinMode != 0)
+            if (pinMode_ != 0)
                 {
                     args.push_back("--pin");
-                    args.push_back(m_pinMode == 1 ? "cores" : "threads");
+                    args.push_back(pinMode_ == 1 ? "cores" : "threads");
                 }
             args.push_back("--seed");
-            args.push_back(std::to_string(m_seed));
+            args.push_back(std::to_string(seed_));
             args.push_back("--film-offset");
-            args.push_back(std::to_string(size_t(i) * m_sliceBytes));
+            args.push_back(std::to_string(size_t(i) * sliceBytes_));
 
             pid_t pid;
             try
                 {
-                    pid = SpawnWorker(exe, args, sp[1], m_ctlFd, m_filmFd);
+                    pid = SpawnWorker(exe, args, sp[1], ctlFd_, filmFd_);
                 }
             catch (const std::exception &e)
                 {
@@ -235,7 +235,7 @@ NodeSession::SpawnAll()
                     return false;
                 }
             ::close(sp[1]);
-            m_workers.push_back({ pid, sp[0] });
+            workers_.push_back({ pid, sp[0] });
         }
     return true;
 }
@@ -244,7 +244,7 @@ void
 NodeSession::Broadcast(Cmd c)
 {
     const uint8_t b = static_cast<uint8_t>(c);
-    for (Worker &w : m_workers)
+    for (Worker &w : workers_)
         if (w.sock >= 0)
             SendAll(w.sock, &b, 1);
 }
@@ -256,9 +256,9 @@ NodeSession::PumpAll(int timeoutMs)
 {
     std::vector<pollfd> fds;
     std::vector<Worker *> active;
-    fds.reserve(m_workers.size());
-    active.reserve(m_workers.size());
-    for (Worker &w : m_workers)
+    fds.reserve(workers_.size());
+    active.reserve(workers_.size());
+    for (Worker &w : workers_)
         {
             if (w.done || w.sock < 0)
                 continue;
@@ -330,7 +330,7 @@ NodeSession::PumpAll(int timeoutMs)
 bool
 NodeSession::AllReady() const
 {
-    for (const Worker &w : m_workers)
+    for (const Worker &w : workers_)
         if (!w.ready)
             return false;
     return true;
@@ -339,7 +339,7 @@ NodeSession::AllReady() const
 bool
 NodeSession::AllDone() const
 {
-    for (const Worker &w : m_workers)
+    for (const Worker &w : workers_)
         if (!w.done)
             return false;
     return true;
@@ -348,7 +348,7 @@ NodeSession::AllDone() const
 bool
 NodeSession::AnyFailed() const
 {
-    for (const Worker &w : m_workers)
+    for (const Worker &w : workers_)
         if (w.failed)
             return true;
     return false;
@@ -359,7 +359,7 @@ NodeSession::AllActiveReplied() const
 {
     // A worker that reached RenderDone already exported its final snapshot,
     // so it need not answer the current round.
-    for (const Worker &w : m_workers)
+    for (const Worker &w : workers_)
         {
             if (w.done)
                 continue;
@@ -375,7 +375,7 @@ NodeSession::AllActiveReplied() const
 void
 NodeSession::ClearSnapshotEvents()
 {
-    for (Worker &w : m_workers)
+    for (Worker &w : workers_)
         {
             std::deque<Evt> keep;
             for (Evt e : w.inbox)
@@ -388,38 +388,38 @@ NodeSession::ClearSnapshotEvents()
 double
 NodeSession::ElapsedNow() const
 {
-    return std::chrono::duration<double>(Clock::now() - m_startTime).count();
+    return std::chrono::duration<double>(Clock::now() - startTime_).count();
 }
 
 bool
 NodeSession::DisplayDue() const
 {
-    const int iv = m_master ? m_master->DisplayInterval() : 0;
-    return iv > 0 && (ElapsedNow() - m_lastDisplay) >= double(iv);
+    const int iv = master_ ? master_->DisplayInterval() : 0;
+    return iv > 0 && (ElapsedNow() - lastDisplay_) >= double(iv);
 }
 
 bool
 NodeSession::WriteDue() const
 {
-    const int iv = m_master ? m_master->WriteInterval() : 0;
-    return iv > 0 && (ElapsedNow() - m_lastWrite) >= double(iv);
+    const int iv = master_ ? master_->WriteInterval() : 0;
+    return iv > 0 && (ElapsedNow() - lastWrite_) >= double(iv);
 }
 
 void
 NodeSession::MarkDisplayed()
 {
-    m_lastDisplay = ElapsedNow();
+    lastDisplay_ = ElapsedNow();
 }
 void
 NodeSession::MarkWritten()
 {
-    m_lastWrite = ElapsedNow();
+    lastWrite_ = ElapsedNow();
 }
 
 bool
 NodeSession::HaltTimeReached() const
 {
-    const int ht = m_master ? m_master->HaltTime() : -1;
+    const int ht = master_ ? master_->HaltTime() : -1;
     return ht > 0 && ElapsedNow() >= double(ht);
 }
 
@@ -429,13 +429,13 @@ NodeSession::NextTickTimeoutMs() const
 {
     const double now = ElapsedNow();
     double next = 1e18;
-    const int div = m_master ? m_master->DisplayInterval() : 0;
-    const int wiv = m_master ? m_master->WriteInterval() : 0;
-    const int ht = m_master ? m_master->HaltTime() : -1;
+    const int div = master_ ? master_->DisplayInterval() : 0;
+    const int wiv = master_ ? master_->WriteInterval() : 0;
+    const int ht = master_ ? master_->HaltTime() : -1;
     if (div > 0)
-        next = std::min(next, m_lastDisplay + double(div) - now);
+        next = std::min(next, lastDisplay_ + double(div) - now);
     if (wiv > 0)
-        next = std::min(next, m_lastWrite + double(wiv) - now);
+        next = std::min(next, lastWrite_ + double(wiv) - now);
     if (ht > 0)
         next = std::min(next, double(ht) - now);
     if (next >= 1e17)
@@ -453,18 +453,18 @@ NodeSession::Run()
             Abort();
             return false;
         }
-    m_running = true;
-    m_startTime = Clock::now();
-    m_lastDisplay = 0.0;
-    m_lastWrite = 0.0;
-    if (m_stats)
+    running_ = true;
+    startTime_ = Clock::now();
+    lastDisplay_ = 0.0;
+    lastWrite_ = 0.0;
+    if (stats_)
         {
-            m_stats->Reset();
-            m_stats->Start();
+            stats_->Reset();
+            stats_->Start();
         }
 
     // Every worker parsed its scene and built its BVH.
-    while (!AllReady() && !m_aborted)
+    while (!AllReady() && !aborted_)
         {
             if (PumpAll(-1) == PumpResult::Failed)
                 {
@@ -478,7 +478,7 @@ NodeSession::Run()
     // Render with periodic preview/write.
     bool snapInFlight = false;
     bool haltSent = false;
-    while (!AllDone() && !m_aborted)
+    while (!AllDone() && !aborted_)
         {
             // Global halttime.
             if (!haltSent && HaltTimeReached())
@@ -503,42 +503,42 @@ NodeSession::Run()
             if (snapInFlight && AllActiveReplied())
                 {
                     {
-                        std::lock_guard<std::mutex> lock(m_filmMutex);
-                        m_master->CombineSnapshots(m_snap);
+                        std::lock_guard<std::mutex> lock(filmMutex_);
+                        master_->CombineSnapshots(snap_);
                     }
                     snapInFlight = false;
                     if (DisplayDue())
                         {
-                            std::lock_guard<std::mutex> lock(m_filmMutex);
-                            m_master->UpdateFrameBuffer();
-                            if (m_stats)
-                                m_stats->UpdateWindow();
+                            std::lock_guard<std::mutex> lock(filmMutex_);
+                            master_->UpdateFrameBuffer();
+                            if (stats_)
+                                stats_->UpdateWindow();
                             MarkDisplayed();
                         }
                     if (WriteDue())
                         {
-                            std::lock_guard<std::mutex> lock(m_filmMutex);
-                            m_master->WriteImage(IMAGE_FILEOUTPUT);
+                            std::lock_guard<std::mutex> lock(filmMutex_);
+                            master_->WriteImage(IMAGE_FILEOUTPUT);
                             MarkWritten();
                         }
                 }
         }
 
     // All workers quiescent.
-    const bool ok = !m_aborted && !AnyFailed();
+    const bool ok = !aborted_ && !AnyFailed();
     if (ok)
         {
-            std::lock_guard<std::mutex> lock(m_filmMutex);
-            m_master->CombineSnapshots(m_snap);
-            m_master->WriteImage(
+            std::lock_guard<std::mutex> lock(filmMutex_);
+            master_->CombineSnapshots(snap_);
+            master_->WriteImage(
                 ImageType(IMAGE_FINAL | IMAGE_FILE_ALL | IMAGE_FRAMEBUFFER));
         }
-    if (m_stats)
-        m_stats->Stop();
+    if (stats_)
+        stats_->Stop();
 
     Broadcast(Cmd::Quit);
     ReapAll();
-    m_running = false;
+    running_ = false;
     return ok;
 }
 
@@ -557,7 +557,7 @@ NodeSession::Resume()
 void
 NodeSession::Abort()
 {
-    m_aborted = true;
+    aborted_ = true;
     Broadcast(Cmd::Abort);
 }
 
@@ -570,7 +570,7 @@ NodeSession::Halt()
 void
 NodeSession::ReapAll()
 {
-    for (Worker &w : m_workers)
+    for (Worker &w : workers_)
         {
             if (w.sock >= 0)
                 {
@@ -590,31 +590,31 @@ void
 NodeSession::Teardown()
 {
     // Ensure no worker outlives the session even on an early error path.
-    if (!m_workers.empty())
+    if (!workers_.empty())
         {
             Broadcast(Cmd::Abort);
             ReapAll();
         }
-    if (m_filmMap)
+    if (filmMap_)
         {
-            ShmUnmap(m_filmMap, m_sliceBytes * m_nodeCount);
-            m_filmMap = nullptr;
+            ShmUnmap(filmMap_, sliceBytes_ * nodeCount_);
+            filmMap_ = nullptr;
         }
-    m_snap.clear();
-    if (m_ctlMap)
+    snap_.clear();
+    if (ctlMap_)
         {
-            ShmUnmap(m_ctlMap, m_ctlBytes);
-            m_ctlMap = nullptr;
+            ShmUnmap(ctlMap_, ctlBytes_);
+            ctlMap_ = nullptr;
         }
-    if (m_ctlFd >= 0)
+    if (ctlFd_ >= 0)
         {
-            ::close(m_ctlFd);
-            m_ctlFd = -1;
+            ::close(ctlFd_);
+            ctlFd_ = -1;
         }
-    if (m_filmFd >= 0)
+    if (filmFd_ >= 0)
         {
-            ::close(m_filmFd);
-            m_filmFd = -1;
+            ::close(filmFd_);
+            filmFd_ = -1;
         }
 }
 
@@ -622,28 +622,28 @@ NodeSession::Teardown()
 void
 NodeSession::UpdateFramebuffer()
 {
-    if (!m_master)
+    if (!master_)
         return;
-    std::lock_guard<std::mutex> lock(m_filmMutex);
-    m_master->UpdateFrameBuffer();
+    std::lock_guard<std::mutex> lock(filmMutex_);
+    master_->UpdateFrameBuffer();
 }
 
 unsigned char *
 NodeSession::Framebuffer()
 {
-    return m_master ? m_master->GetFrameBuffer() : nullptr;
+    return master_ ? master_->GetFrameBuffer() : nullptr;
 }
 
 float *
 NodeSession::FloatFramebuffer()
 {
-    return m_master ? m_master->GetFloatFrameBuffer() : nullptr;
+    return master_ ? master_->GetFloatFrameBuffer() : nullptr;
 }
 
 float *
 NodeSession::AlphaBuffer()
 {
-    return m_master ? m_master->GetAlphaBuffer() : nullptr;
+    return master_ ? master_->GetAlphaBuffer() : nullptr;
 }
 
 } // namespace lux2

@@ -51,11 +51,11 @@ class PlyMeshShape : public Shape
     static std::shared_ptr<Shape> CreateShape(const PluginContext &ctx);
 
   private:
-    Transform m_toWorld;
+    Transform toWorld_;
     std::vector<Point3f> positions_;
     std::vector<Normal3f> normals_;
-    std::vector<UV> m_uv;
-    std::vector<std::array<int, 3>> m_tris;
+    std::vector<UV> uv_;
+    std::vector<std::array<int, 3>> tris_;
 };
 
 } // namespace lux2

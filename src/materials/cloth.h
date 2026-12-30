@@ -117,23 +117,23 @@ class ClothMaterial : public Material, public BSDF
     void
     ApplyBump(DifferentialGeometryP *dg, MaskP active) const override
     {
-        applyBump(m_bumpMap.get(), dg, active);
+        applyBump(bumpMap_.get(), dg, active);
     }
 
 
     static std::shared_ptr<Material> CreateMaterial(const PluginContext &ctx);
 
   private:
-    std::shared_ptr<ColorTexture> m_warpKd, m_warpKs, m_weftKd, m_weftKs;
-    WeaveData m_weave;
-    float m_specularNormalization = 0.f;
-    std::shared_ptr<FloatTexture> m_bumpMap;
+    std::shared_ptr<ColorTexture> warpKd_, warpKs_, weftKd_, weftKs_;
+    WeaveData weave_;
+    float specularNormalization_ = 0.f;
+    std::shared_ptr<FloatTexture> bumpMap_;
     // Biased cap on throughput f (0 = off).
-    float m_energyCap;
+    float energyCap_;
 
     // Flattened yarn properties so the lookup can gather them directly.
-    std::vector<float> m_yPsi, m_yUmax, m_yKappa, m_yWidth, m_yLength,
-        m_yCenterU, m_yCenterV, m_yWarp;
+    std::vector<float> yPsi_, yUmax_, yKappa_, yWidth_, yLength_, yCenterU_,
+        yCenterV_, yWarp_;
 };
 
 } // namespace lux2

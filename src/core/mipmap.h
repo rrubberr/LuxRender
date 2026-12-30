@@ -83,22 +83,22 @@ class MIPMap
     int
     USize() const
     {
-        return m_levels.empty() ? m_single.us : m_levels[0].us;
+        return levels_.empty() ? single_.us : levels_[0].us;
     }
     int
     VSize() const
     {
-        return m_levels.empty() ? m_single.vs : m_levels[0].vs;
+        return levels_.empty() ? single_.vs : levels_[0].vs;
     }
     int
     Channels() const
     {
-        return m_channels;
+        return channels_;
     }
     ImageFilterType
     FilterType() const
     {
-        return m_filterType;
+        return filterType_;
     }
 
   private:
@@ -124,16 +124,16 @@ class MIPMap
 
     void ApplyWrap(int level, int &s, int &t, bool &inside) const;
 
-    ImageFilterType m_filterType;
-    ImageWrap m_wrapMode;
-    float m_maxAniso;
-    int m_channels;
+    ImageFilterType filterType_;
+    ImageWrap wrapMode_;
+    float maxAniso_;
+    int channels_;
 
     // Pyramid for trilinear/EWA; empty for nearest/bilinear.
-    std::vector<Level> m_levels;
+    std::vector<Level> levels_;
     // Single map for nearest/bilinear.
-    Level m_single;
-    int m_singleUs = 0, m_singleVs = 0;
+    Level single_;
+    int singleUs_ = 0, singleVs_ = 0;
 };
 
 } // namespace lux2

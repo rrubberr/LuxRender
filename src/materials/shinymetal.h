@@ -49,10 +49,10 @@ class ShinyMetalMaterial : public Material, public BSDF
                        std::shared_ptr<FloatTexture> filmindex,
                        std::shared_ptr<FloatTexture> bumpMap = nullptr,
                        float energyCap = 0.f)
-        : m_Kr(std::move(Kr)), m_Ks(std::move(Ks)), m_nu(std::move(nu)),
-          m_nv(std::move(nv)), m_film(std::move(film)),
-          m_filmindex(std::move(filmindex)), m_bumpMap(std::move(bumpMap)),
-          m_energyCap(energyCap)
+        : Kr_(std::move(Kr)), Ks_(std::move(Ks)), nu_(std::move(nu)),
+          nv_(std::move(nv)), film_(std::move(film)),
+          filmindex_(std::move(filmindex)), bumpMap_(std::move(bumpMap)),
+          energyCap_(energyCap)
     {
     }
 
@@ -92,23 +92,23 @@ class ShinyMetalMaterial : public Material, public BSDF
     void
     ApplyBump(DifferentialGeometryP *dg, MaskP active) const override
     {
-        applyBump(m_bumpMap.get(), dg, active);
+        applyBump(bumpMap_.get(), dg, active);
     }
 
     static std::shared_ptr<Material> CreateMaterial(const PluginContext &ctx);
 
   private:
-    std::shared_ptr<ColorTexture> m_Kr; // sharp conductor reflectance
-    std::shared_ptr<ColorTexture> m_Ks; // rough conductor reflectance
-    std::shared_ptr<FloatTexture> m_nu; // u roughness
-    std::shared_ptr<FloatTexture> m_nv; // v roughness
+    std::shared_ptr<ColorTexture> Kr_; // sharp conductor reflectance
+    std::shared_ptr<ColorTexture> Ks_; // rough conductor reflectance
+    std::shared_ptr<FloatTexture> nu_; // u roughness
+    std::shared_ptr<FloatTexture> nv_; // v roughness
     // Thin film thickness (nm) and index on the specular lobe.
-    std::shared_ptr<FloatTexture> m_film;
-    std::shared_ptr<FloatTexture> m_filmindex;
+    std::shared_ptr<FloatTexture> film_;
+    std::shared_ptr<FloatTexture> filmindex_;
     // Optional bump/normal map (null = off).
-    std::shared_ptr<FloatTexture> m_bumpMap;
+    std::shared_ptr<FloatTexture> bumpMap_;
     // Biased cap on throughput f (0 = off).
-    float m_energyCap;
+    float energyCap_;
 };
 
 } // namespace lux2

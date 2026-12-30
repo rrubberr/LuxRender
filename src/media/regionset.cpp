@@ -100,18 +100,18 @@ RegionSetMedium::AddChild(const std::shared_ptr<HomogeneousMedium> &c)
         ch.slabEps = 1e-5f * m + 1e-7f * std::max({ d.x(), d.y(), d.z() });
     }
     ch.k = c->K();
-    m_children.push_back(std::move(ch));
+    children_.push_back(std::move(ch));
 
     const BBox wb = c->Bounds();
-    m_worldUnion = Union(m_worldUnion, wb);
+    worldUnion_ = Union(worldUnion_, wb);
     if (c->flags() & MF_Emissive)
-        m_emissive = true;
+        emissive_ = true;
 }
 
 uint32_t
 RegionSetMedium::flags() const
 {
-    return MF_Tracked | MF_Bounded | (m_emissive ? MF_Emissive : 0u);
+    return MF_Tracked | MF_Bounded | (emissive_ ? MF_Emissive : 0u);
 }
 
 void
@@ -119,7 +119,7 @@ RegionSetMedium::IntersectAABB(const RayP &ray, FloatP *t0, FloatP *t1,
                                MaskP *hit, MaskP active) const
 {
     // Union AABB test only.
-    SlabInterval(ray.o, ray.d, m_worldUnion, ray.mint,
+    SlabInterval(ray.o, ray.d, worldUnion_, ray.mint,
                  FloatP(std::numeric_limits<float>::infinity()), t0, t1, hit,
                  active);
 }
@@ -136,7 +136,7 @@ RegionSetMedium::AccumulateChildren(const SpectrumWavelengthsP &sw,
         *ss = SWCSpectrumP(0.f);
     if (Le)
         *Le = SWCSpectrumP(0.f);
-    for (const auto &ch : m_children)
+    for (const auto &ch : children_)
         {
             const MaskP in = active && ch.med->Contains(p);
             if (none(in))
@@ -155,14 +155,14 @@ RegionSetMedium::ChildSigmaSWeights(const SpectrumWavelengthsP &sw,
                                     const Point3fP &p, MaskP active,
                                     std::vector<FloatP> *w, FloatP *sumW) const
 {
-    const std::size_t n = m_children.size();
+    const std::size_t n = children_.size();
     w->assign(n, FloatP(0.f));
     FloatP sum(0.f);
     for (std::size_t i = 0; i < n; ++i)
         {
-            const MaskP in = active && m_children[i].med->Contains(p);
+            const MaskP in = active && children_[i].med->Contains(p);
             const FloatP wi
-                = select(in, m_children[i].med->SigmaS(sw, p, in), FloatP(0.f));
+                = select(in, children_[i].med->SigmaS(sw, p, in), FloatP(0.f));
             (*w)[i] = wi;
             sum = sum + wi;
         }
@@ -191,7 +191,7 @@ SWCSpectrumP
 RegionSetMedium::Lve(const SpectrumWavelengthsP &sw, const Point3fP &p,
                      MaskP active) const
 {
-    if (!m_emissive)
+    if (!emissive_)
         return SWCSpectrumP(0.f);
     SWCSpectrumP Le;
     AccumulateChildren(sw, p, active, nullptr, nullptr, &Le);
@@ -218,13 +218,13 @@ RegionSetMedium::PhaseK(const SpectrumWavelengthsP &sw, const Point3fP &p,
     FloatP kOut(0.f), lastK(0.f);
     FloatP acc(0.f);
     MaskP found(false);
-    for (std::size_t i = 0; i < m_children.size(); ++i)
+    for (std::size_t i = 0; i < children_.size(); ++i)
         {
             const FloatP wi = w[i];
-            lastK = select(wi > FloatP(0.f), FloatP(m_children[i].k), lastK);
+            lastK = select(wi > FloatP(0.f), FloatP(children_[i].k), lastK);
             acc = acc + wi;
             const MaskP pick = active && !found && (target < acc);
-            kOut = select(pick, FloatP(m_children[i].k), kOut);
+            kOut = select(pick, FloatP(children_[i].k), kOut);
             found = found || pick;
         }
     // sumW == 0 (no scattering child at p) falls back to isotropic.
@@ -242,8 +242,8 @@ RegionSetMedium::PhasePdf(const SpectrumWavelengthsP &sw, const Point3fP &p,
     ChildSigmaSWeights(sw, p, active, &w, &sumW);
 
     FloatP q(0.f);
-    for (std::size_t i = 0; i < m_children.size(); ++i)
-        q = q + w[i] * SchlickPdf(FloatP(m_children[i].k), wo, wi);
+    for (std::size_t i = 0; i < children_.size(); ++i)
+        q = q + w[i] * SchlickPdf(FloatP(children_[i].k), wo, wi);
     const FloatP inv
         = select(sumW > FloatP(0.f), enoki::rcp(sumW), FloatP(0.f));
     return select(active, q * inv, FloatP(0.f));
@@ -259,7 +259,7 @@ RegionSetMedium::MajorantBegin(const RayP &ray, const FloatP &t0,
     FloatP sigBar(0.f);
     MaskP anyHit(false);
 
-    for (const auto &ch : m_children)
+    for (const auto &ch : children_)
         {
             // Transform the ray into local space.
             const Point3fP oL = ch.med->WorldToLocal() * ray.o;

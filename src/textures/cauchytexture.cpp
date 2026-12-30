@@ -37,7 +37,7 @@ CauchyTexture::Evaluate(const DifferentialGeometryP &,
     // eta(w) = cauchya + (cauchyb * 1e6) / w^2,  k(w) = 0.
     const FloatP w = sw.w;
     FresnelGeneralP f;
-    f.eta = FloatP(m_cauchya) + FloatP(m_cb) / (w * w);
+    f.eta = FloatP(cauchya_) + FloatP(cb_) / (w * w);
     f.k = FloatP(0.f);
     // Legacy uses DIELECTRIC_FRESNEL explicitly.
     f.model = FresnelModel::Dielectric;

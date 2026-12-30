@@ -41,11 +41,10 @@ MatteMaterial::coefficients(const DifferentialGeometryP &dg,
 {
     // lordcrc's clamp where Kd is [0,1] to avoid >1 reflection.
     // Thanks lordcrc!
-    *R = min(max(m_Kd->Evaluate(dg, sw, active), FloatP(0.f)), FloatP(1.f));
+    *R = min(max(Kd_->Evaluate(dg, sw, active), FloatP(0.f)), FloatP(1.f));
 
     // Legacy OrenNayar ctor with sigma clamped to [0,90] degrees.
-    const OrenNayarCoeffs c
-        = orenNayarCoeffs(m_sigma->Evaluate(dg, sw, active));
+    const OrenNayarCoeffs c = orenNayarCoeffs(sigma_->Evaluate(dg, sw, active));
     *A = c.A;
     *B = c.B;
 }
@@ -91,7 +90,7 @@ MatteMaterial::SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
 
     const FloatP pdf = abs(cosI) * INVPI;
     f = select(ok, f * modeJacobian(mode, st), SWCSpectrumP(0.f));
-    f = applyEnergyCap(f, m_energyCap);
+    f = applyEnergyCap(f, energyCap_);
 
     enoki::masked(sample->wi, active) = wi;
     enoki::masked(sample->f, active) = f;
@@ -134,7 +133,7 @@ MatteMaterial::Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
     const MaskP ok = active && (st > FloatP(0.f));
     f = select(ok, f * modeJacobian(mode, st), SWCSpectrumP(0.f));
     // Relative mode is SampleF-only; Eval keeps absolute-only.
-    f = applyEnergyCap(f, m_energyCap, MaskP(true), false);
+    f = applyEnergyCap(f, energyCap_, MaskP(true), false);
 
     enoki::masked(out->f, active) = f;
     // Solid angle densities for MIS (Legacy BxDF::Pdf both ways).

@@ -37,42 +37,42 @@ class BlackmanHarrisFilter : public Filter
 {
   public:
     BlackmanHarrisFilter(float xw, float yw)
-        : m_xWidth(xw), m_yWidth(yw), m_xri(2.f / xw), m_yri(2.f / yw)
+        : xWidth_(xw), yWidth_(yw), xri_(2.f / xw), yri_(2.f / yw)
     {
     }
 
     float
     GetXWidth() const override
     {
-        return m_xWidth;
+        return xWidth_;
     }
     float
     GetYWidth() const override
     {
-        return m_yWidth;
+        return yWidth_;
     }
 
     // Separable 1D kernels.
     float
     EvaluateX(float dx) const override
     {
-        return K(dx * m_xri);
+        return K(dx * xri_);
     }
     float
     EvaluateY(float dy) const override
     {
-        return K(dy * m_yri);
+        return K(dy * yri_);
     }
 
     FloatP
     EvaluateXP(const FloatP &dx) const override
     {
-        return KP(dx * FloatP(m_xri));
+        return KP(dx * FloatP(xri_));
     }
     FloatP
     EvaluateYP(const FloatP &dy) const override
     {
-        return KP(dy * FloatP(m_yri));
+        return KP(dy * FloatP(yri_));
     }
 
     static std::shared_ptr<Filter> CreateFilter(const PluginContext &ctx);
@@ -105,7 +105,7 @@ class BlackmanHarrisFilter : public Filter
         return enoki::select((x < -1.f) || (x > 1.f), FloatP(0.f), w);
     }
 
-    float m_xWidth, m_yWidth, m_xri, m_yri;
+    float xWidth_, yWidth_, xri_, yri_;
 };
 
 } // namespace lux2

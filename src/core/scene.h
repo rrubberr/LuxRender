@@ -185,48 +185,48 @@ class Scene
     const Camera &
     GetCamera() const
     {
-        return *m_camera;
+        return *camera_;
     }
     Film &
     GetFilm() const
     {
-        return *m_film;
+        return *film_;
     }
     SurfaceIntegrator &
     GetSurfaceIntegrator()
     {
-        return *m_surfaceIntegrator;
+        return *surfaceIntegrator_;
     }
     VolumeIntegrator &
     GetVolumeIntegrator()
     {
-        return *m_volumeIntegrator;
+        return *volumeIntegrator_;
     }
     Renderer &
     GetRenderer()
     {
-        return *m_renderer;
+        return *renderer_;
     }
     Sampler &
     GetSampler() const
     {
-        return *m_sampler;
+        return *sampler_;
     }
     PixelSampler &
     GetPixelSampler() const
     {
-        return *m_pixelSampler;
+        return *pixelSampler_;
     }
     Filter &
     GetFilter() const
     {
-        return *m_filter;
+        return *filter_;
     }
 
     const std::vector<std::shared_ptr<Light>> &
     GetLights() const
     {
-        return m_lights;
+        return lights_;
     }
 
     // Area lights indexed by lightID.
@@ -234,26 +234,26 @@ class Scene
     GetAreaLight(std::uint32_t id) const
     {
         if (id == LUX_NO_LIGHT
-            || id >= static_cast<std::uint32_t>(m_areaLights.size()))
+            || id >= static_cast<std::uint32_t>(areaLights_.size()))
             return nullptr;
-        return m_areaLights[id].get();
+        return areaLights_[id].get();
     }
     int
     AreaLightCount() const
     {
-        return static_cast<int>(m_areaLights.size());
+        return static_cast<int>(areaLights_.size());
     }
 
     // Lightgroup names in order.
     int
     LightGroupCount() const
     {
-        return static_cast<int>(m_lightGroups.size());
+        return static_cast<int>(lightGroups_.size());
     }
     const std::string &
     LightGroupName(int i) const
     {
-        return m_lightGroups[i];
+        return lightGroups_[i];
     }
 
     // Group index of the area light with the given lightID, or -1 if the
@@ -262,9 +262,9 @@ class Scene
     AreaLightGroup(std::uint32_t lightID) const
     {
         if (lightID == LUX_NO_LIGHT
-            || lightID >= static_cast<std::uint32_t>(m_lightGroupOfArea.size()))
+            || lightID >= static_cast<std::uint32_t>(lightGroupOfArea_.size()))
             return -1;
-        return m_lightGroupOfArea[lightID];
+        return lightGroupOfArea_[lightID];
     }
 
     // All lightsbelonging to group g.
@@ -272,17 +272,17 @@ class Scene
     GroupLights(int g) const
     {
         static const std::vector<const Light *> kEmpty;
-        if (g < 0 || g >= static_cast<int>(m_groupLights.size()))
+        if (g < 0 || g >= static_cast<int>(groupLights_.size()))
             return kEmpty;
-        return m_groupLights[g];
+        return groupLights_[g];
     }
     const std::vector<float> &
     GroupLightInf(int g) const
     {
         static const std::vector<float> kEmpty;
-        if (g < 0 || g >= static_cast<int>(m_groupInf.size()))
+        if (g < 0 || g >= static_cast<int>(groupInf_.size()))
             return kEmpty;
-        return m_groupInf[g];
+        return groupInf_[g];
     }
 
     // True if group g has any light.
@@ -296,46 +296,46 @@ class Scene
     void
     SetActiveGroup(int g) const
     {
-        m_activeGroup = g;
+        activeGroup_ = g;
     }
     int
     GetActiveGroup() const
     {
-        return m_activeGroup;
+        return activeGroup_;
     }
 
     BBox
     WorldBound() const
     {
-        return m_worldBound;
+        return worldBound_;
     }
 
     // The Embree accelerator built at Commit.
     const EmbreeScene *
     GetEmbree() const
     {
-        return m_embree.get();
+        return embree_.get();
     }
 
     // BSDF pointer table.
     const BsdfPtrTable &
     GetBsdfTable() const
     {
-        return m_bsdfTable;
+        return bsdfTable_;
     }
 
     // Medium pointer table (id 0 = clear).
     const MediumPtrTable &
     GetMediumTable() const
     {
-        return m_mediumTable;
+        return mediumTable_;
     }
 
     // Geometry object space transform table.
     const GeomXformTable &
     GetGeomXforms() const
     {
-        return m_geomXforms;
+        return geomXforms_;
     }
 
     // True if any non-clear medium is registered. Gates the integrator
@@ -343,36 +343,36 @@ class Scene
     bool
     HasMedia() const
     {
-        return m_mediumTable.HasMedia();
+        return mediumTable_.HasMedia();
     }
 
     // True if any material is Null.
     bool
     HasNull() const
     {
-        return m_hasNull;
+        return hasNull_;
     }
 
     // Medium enclosing the camera origin.
     std::uint32_t
     CameraMediumID() const
     {
-        return m_cameraMedium;
+        return cameraMedium_;
     }
 
     // Medium enclosing a light's emission point.
     std::uint32_t
     LightMediumID(const Light *l) const
     {
-        auto it = m_lightMedium.find(l);
-        return it == m_lightMedium.end() ? LUX2_MEDIUM_CLEAR : it->second;
+        auto it = lightMedium_.find(l);
+        return it == lightMedium_.end() ? LUX2_MEDIUM_CLEAR : it->second;
     }
 
     // True after a successful Commit.
     bool
     IsCommitted() const
     {
-        return m_committed;
+        return committed_;
     }
 
     // Tally produced by Commit.
@@ -389,42 +389,42 @@ class Scene
     const Summary &
     GetSummary() const
     {
-        return m_summary;
+        return summary_;
     }
 
   private:
-    std::shared_ptr<Camera> m_camera;
-    std::shared_ptr<Film> m_film;
-    std::shared_ptr<SurfaceIntegrator> m_surfaceIntegrator;
-    std::shared_ptr<VolumeIntegrator> m_volumeIntegrator;
-    std::shared_ptr<Renderer> m_renderer;
-    std::shared_ptr<Sampler> m_sampler;
-    std::shared_ptr<PixelSampler> m_pixelSampler;
-    std::shared_ptr<Filter> m_filter;
-    std::vector<std::shared_ptr<Light>> m_lights;
-    std::vector<std::shared_ptr<Light>> m_areaLights; // indexed by lightID
-    std::vector<std::shared_ptr<Material>> m_materials;
-    std::vector<std::shared_ptr<Medium>> m_media;
-    MediumPtrTable m_mediumTable;
+    std::shared_ptr<Camera> camera_;
+    std::shared_ptr<Film> film_;
+    std::shared_ptr<SurfaceIntegrator> surfaceIntegrator_;
+    std::shared_ptr<VolumeIntegrator> volumeIntegrator_;
+    std::shared_ptr<Renderer> renderer_;
+    std::shared_ptr<Sampler> sampler_;
+    std::shared_ptr<PixelSampler> pixelSampler_;
+    std::shared_ptr<Filter> filter_;
+    std::vector<std::shared_ptr<Light>> lights_;
+    std::vector<std::shared_ptr<Light>> areaLights_; // indexed by lightID
+    std::vector<std::shared_ptr<Material>> materials_;
+    std::vector<std::shared_ptr<Medium>> media_;
+    MediumPtrTable mediumTable_;
 
     // Transforms for local texture coordinates.
-    GeomXformTable m_geomXforms;
+    GeomXformTable geomXforms_;
 
     // Lightgroup tables.
-    std::vector<std::string> m_lightGroups; // use order
-    std::vector<int> m_lightGroupOfArea;    // parallel to m_areaLights
-    std::vector<std::vector<const Light *>> m_groupLights; // NEE list
-    std::vector<std::vector<float>> m_groupInf; // infinite flag per entry
-    mutable int m_activeGroup = 0;
+    std::vector<std::string> lightGroups_; // use order
+    std::vector<int> lightGroupOfArea_;    // parallel to areaLights_
+    std::vector<std::vector<const Light *>> groupLights_; // NEE list
+    std::vector<std::vector<float>> groupInf_; // infinite flag per entry
+    mutable int activeGroup_ = 0;
     // Origin media resolved at commit (geometric point-location).
-    std::uint32_t m_cameraMedium = LUX2_MEDIUM_CLEAR;
-    std::map<const Light *, std::uint32_t> m_lightMedium;
-    bool m_hasNull = false;
-    BBox m_worldBound;
-    Summary m_summary;
-    bool m_committed = false;
-    std::unique_ptr<EmbreeScene> m_embree;
-    BsdfPtrTable m_bsdfTable;
+    std::uint32_t cameraMedium_ = LUX2_MEDIUM_CLEAR;
+    std::map<const Light *, std::uint32_t> lightMedium_;
+    bool hasNull_ = false;
+    BBox worldBound_;
+    Summary summary_;
+    bool committed_ = false;
+    std::unique_ptr<EmbreeScene> embree_;
+    BsdfPtrTable bsdfTable_;
 };
 
 } // namespace lux2

@@ -36,48 +36,48 @@ struct PluginContext;
 class BoxFilter : public Filter
 {
   public:
-    BoxFilter(float xw, float yw) : m_xWidth(xw), m_yWidth(yw) {}
+    BoxFilter(float xw, float yw) : xWidth_(xw), yWidth_(yw) {}
 
     float
     GetXWidth() const override
     {
-        return m_xWidth;
+        return xWidth_;
     }
     float
     GetYWidth() const override
     {
-        return m_yWidth;
+        return yWidth_;
     }
 
     // Separable 1D kernels.
     float
     EvaluateX(float dx) const override
     {
-        return std::abs(dx) <= m_xWidth ? 1.f : 0.f;
+        return std::abs(dx) <= xWidth_ ? 1.f : 0.f;
     }
     float
     EvaluateY(float dy) const override
     {
-        return std::abs(dy) <= m_yWidth ? 1.f : 0.f;
+        return std::abs(dy) <= yWidth_ ? 1.f : 0.f;
     }
 
     FloatP
     EvaluateXP(const FloatP &dx) const override
     {
-        return enoki::select(enoki::abs(dx) <= m_xWidth, FloatP(1.f),
+        return enoki::select(enoki::abs(dx) <= xWidth_, FloatP(1.f),
                              FloatP(0.f));
     }
     FloatP
     EvaluateYP(const FloatP &dy) const override
     {
-        return enoki::select(enoki::abs(dy) <= m_yWidth, FloatP(1.f),
+        return enoki::select(enoki::abs(dy) <= yWidth_, FloatP(1.f),
                              FloatP(0.f));
     }
 
     static std::shared_ptr<Filter> CreateFilter(const PluginContext &ctx);
 
   private:
-    float m_xWidth, m_yWidth;
+    float xWidth_, yWidth_;
 };
 
 } // namespace lux2

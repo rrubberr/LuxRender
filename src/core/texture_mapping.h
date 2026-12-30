@@ -61,18 +61,18 @@ class TextureMapping2D
     UV(float su = 1.f, float sv = 1.f, float du = 0.f, float dv = 0.f)
     {
         TextureMapping2D m;
-        m.m_kind = Map2DKind::UV;
-        m.m_su = su;
-        m.m_sv = sv;
-        m.m_du = du;
-        m.m_dv = dv;
+        m.kind_ = Map2DKind::UV;
+        m.su_ = su;
+        m.sv_ = sv;
+        m.du_ = du;
+        m.dv_ = dv;
         return m;
     }
 
     Map2DKind
     Kind() const
     {
-        return m_kind;
+        return kind_;
     }
 
     // Mapped coordinates at a shading packet.
@@ -86,14 +86,14 @@ class TextureMapping2D
   private:
     TextureMapping2D() = default;
 
-    Map2DKind m_kind = Map2DKind::UV;
+    Map2DKind kind_ = Map2DKind::UV;
     // uv/spherical/cylindrical scale/delta.
-    float m_su = 1.f, m_sv = 1.f, m_du = 0.f, m_dv = 0.f;
+    float su_ = 1.f, sv_ = 1.f, du_ = 0.f, dv_ = 0.f;
     // spherical/cylindrical WorldToTexture (legacy Inverse(tex2world)).
-    Transform m_worldToTexture;
+    Transform worldToTexture_;
     // planar two projection vectors.
-    Vector3f m_vs = Vector3f(1.f, 0.f, 0.f);
-    Vector3f m_vt = Vector3f(0.f, 1.f, 0.f);
+    Vector3f vs_ = Vector3f(1.f, 0.f, 0.f);
+    Vector3f vt_ = Vector3f(0.f, 1.f, 0.f);
 };
 
 // -----------------------------------------------------------------------
@@ -124,15 +124,15 @@ class TextureMapping3D
     Global(const Transform &texXform)
     {
         TextureMapping3D m;
-        m.m_kind = Map3DKind::Global;
-        m.m_texXform = texXform;
+        m.kind_ = Map3DKind::Global;
+        m.texXform_ = texXform;
         return m;
     }
 
     Map3DKind
     Kind() const
     {
-        return m_kind;
+        return kind_;
     }
 
     // Mapped point at a shading packet. `active` is forwarded to the Local
@@ -144,12 +144,12 @@ class TextureMapping3D
     const Transform *
     WorldToTextureOrNull() const
     {
-        switch (m_kind)
+        switch (kind_)
             {
             case Map3DKind::Global:
-                return &m_texXform;
+                return &texXform_;
             case Map3DKind::Local:
-                return m_table ? &m_texXform : nullptr;
+                return table_ ? &texXform_ : nullptr;
             default:
                 return nullptr;
             }
@@ -160,10 +160,10 @@ class TextureMapping3D
   private:
     TextureMapping3D() = default;
 
-    Map3DKind m_kind = Map3DKind::Global;
+    Map3DKind kind_ = Map3DKind::Global;
     // tex2world
-    Transform m_texXform;
-    const GeomXformTable *m_table = nullptr;
+    Transform texXform_;
+    const GeomXformTable *table_ = nullptr;
 };
 
 } // namespace lux2

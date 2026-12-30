@@ -57,27 +57,27 @@ RelClose(double a, double b, double tol)
 class FakeFilm : public Film
 {
   public:
-    FakeFilm(int xres, int yres) : m_xres(xres), m_yres(yres) {}
+    FakeFilm(int xres, int yres) : xres_(xres), yres_(yres) {}
 
     int
     XRes() const override
     {
-        return m_xres;
+        return xres_;
     }
     int
     YRes() const override
     {
-        return m_yres;
+        return yres_;
     }
     int
     HaltSpp() const override
     {
-        return m_haltSpp;
+        return haltSpp_;
     }
     int
     HaltTime() const override
     {
-        return m_haltTime;
+        return haltTime_;
     }
 
     void
@@ -99,35 +99,35 @@ class FakeFilm : public Film
     void
     AddSampleCount(double n) override
     {
-        m_sampleCount += n;
+        sampleCount_ += n;
     }
     double
     SampleCount() const override
     {
-        return m_sampleCount;
+        return sampleCount_;
     }
 
     void
     SetSampleCount(double s)
     {
-        m_sampleCount = s;
+        sampleCount_ = s;
     }
     void
     SetHaltSpp(int h)
     {
-        m_haltSpp = h;
+        haltSpp_ = h;
     }
     void
     SetHaltTime(int h)
     {
-        m_haltTime = h;
+        haltTime_ = h;
     }
 
   private:
-    int m_xres, m_yres;
-    double m_sampleCount = 0.0;
-    int m_haltSpp = 0;
-    int m_haltTime = 0;
+    int xres_, yres_;
+    double sampleCount_ = 0.0;
+    int haltSpp_ = 0;
+    int haltTime_ = 0;
 };
 
 // A minimal Queryable to exercise the attribute model and registry directly.
@@ -137,20 +137,20 @@ class Probe : public Queryable
     Probe() : Queryable("probe")
     {
         AddIntAttribute(
-            *this, "count", "an int", [this] { return m_count; },
-            [this](int v) { m_count = v; });
+            *this, "count", "an int", [this] { return count_; },
+            [this](int v) { count_ = v; });
         AddDoubleAttribute(*this, "ratio", "a double",
-                           [this] { return m_ratio; });
+                           [this] { return ratio_; });
         AddStringAttribute(
-            *this, "label", "a string", [this] { return m_label; },
-            [this](const std::string &s) { m_label = s; });
-        AddBoolAttribute(*this, "flag", "a bool", [this] { return m_flag; });
+            *this, "label", "a string", [this] { return label_; },
+            [this](const std::string &s) { label_ = s; });
+        AddBoolAttribute(*this, "flag", "a bool", [this] { return flag_; });
     }
 
-    int m_count = 7;
-    double m_ratio = 0.25;
-    std::string m_label = "hello";
-    bool m_flag = true;
+    int count_ = 7;
+    double ratio_ = 0.25;
+    std::string label_ = "hello";
+    bool flag_ = true;
 };
 
 void
@@ -188,9 +188,9 @@ CheckAttributes()
 
     // Setters: writable vs read-only.
     p["count"].Set(42);
-    Check(p.m_count == 42, "int setter mutates");
+    Check(p.count_ == 42, "int setter mutates");
     p["label"].Set(std::string("world"));
-    Check(p.m_label == "world", "string setter mutates");
+    Check(p.label_ == "world", "string setter mutates");
 
     threw = false;
     try
@@ -354,9 +354,9 @@ CheckCApi()
 
     // Setter round-trip through the C-API.
     luxSetIntAttribute("probe", "count", 99);
-    Check(p.m_count == 99, "luxSetIntAttribute mutates");
+    Check(p.count_ == 99, "luxSetIntAttribute mutates");
     luxSetStringAttribute("probe", "label", "bye");
-    Check(p.m_label == "bye", "luxSetStringAttribute mutates");
+    Check(p.label_ == "bye", "luxSetStringAttribute mutates");
 
     // XML dump reachable through the C-API.
     const char *xml = luxGetAttributes();

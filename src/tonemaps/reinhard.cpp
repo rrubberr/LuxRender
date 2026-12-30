@@ -49,10 +49,10 @@ ReinhardOp::Map(std::vector<XYZColor> &xyz, int xRes, int yRes,
         }
     Ywa = nPixels > 0 ? std::exp(Ywa / float(nPixels)) : 1.f;
 
-    const float invB2 = m_burn > 0.f ? 1.f / (m_burn * m_burn) : 1e5f;
+    const float invB2 = burn_ > 0.f ? 1.f / (burn_ * burn_) : 1e5f;
     const float scale = a / Ywa;
-    const float preScale = scale * m_preScale;
-    const float postScale = scale * m_postScale;
+    const float preScale = scale * preScale_;
+    const float postScale = scale * postScale_;
 
     for (size_t i = 0; i < numPixels; ++i)
         {

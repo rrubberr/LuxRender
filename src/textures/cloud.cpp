@@ -63,18 +63,18 @@ CloudTexture::CloudTexture(float radius, float noiseScale,
                            float variability, float baseFlatness, int octaves,
                            float omega, float noiseOffset, int numSpheres,
                            float sphereSize, const TextureMapping3D &map)
-    : m_sphereCentre(FloatP(kSphereCentreX), FloatP(kSphereCentreY),
-                     FloatP(kSphereCentreZ)),
-      m_radius(radius), m_numSpheres(numSpheres), m_sphereSize(sphereSize),
-      m_sharpness(sharpness), m_baseFlatness(baseFlatness),
-      m_variability(variability), m_omega(omega), m_firstNoiseScale(noiseScale),
-      m_noiseOffset(noiseOffset), m_turbulenceAmount(turbulenceAmount),
-      m_numOctaves(octaves), m_map(map)
+    : sphereCentre_(FloatP(kSphereCentreX), FloatP(kSphereCentreY),
+                    FloatP(kSphereCentreZ)),
+      radius_(radius), numSpheres_(numSpheres), sphereSize_(sphereSize),
+      sharpness_(sharpness), baseFlatness_(baseFlatness),
+      variability_(variability), omega_(omega), firstNoiseScale_(noiseScale),
+      noiseOffset_(noiseOffset), turbulenceAmount_(turbulenceAmount),
+      numOctaves_(octaves), map_(map)
 {
-    m_cumulus = numSpheres > 0;
-    m_baseFadeDistance = 1.f - baseFlatness;
+    cumulus_ = numSpheres > 0;
+    baseFadeDistance_ = 1.f - baseFlatness;
 
-    if (m_cumulus)
+    if (cumulus_)
         {
             // Scalar RNG for the cumulus layout.
             std::mt19937 rng(static_cast<unsigned>(noiseOffset * 4294967295.f)
@@ -85,10 +85,10 @@ CloudTexture::CloudTexture(float radius, float noiseScale,
                            / float(resolution);
                 };
 
-            m_spheres.resize(size_t(numSpheres));
+            spheres_.resize(size_t(numSpheres));
             for (int i = 0; i < numSpheres; ++i)
                 {
-                    CumulusSphere &sp = m_spheres[size_t(i)];
+                    CumulusSphere &sp = spheres_[size_t(i)];
                     sp.radius = (CloudRand(10) / 2.f + 0.5f) * sphereSize;
 
                     float ex = radius / 2.f * CloudRand(1000), ey = 0.f,
@@ -126,10 +126,10 @@ CloudTexture::CloudNoise(const Point3fP &p, float omegaValue, int octaves) const
 FloatP
 CloudTexture::NoiseMask(const Point3fP &p) const
 {
-    const Point3fP c{ FloatP(1.4f / m_radius) * p.x(),
-                      FloatP(1.4f / m_radius) * p.y(),
-                      FloatP(1.4f / m_radius) * p.z() };
-    return CloudNoise(c, m_omega, 1);
+    const Point3fP c{ FloatP(1.4f / radius_) * p.x(),
+                      FloatP(1.4f / radius_) * p.y(),
+                      FloatP(1.4f / radius_) * p.z() };
+    return CloudNoise(c, omega_, 1);
 }
 
 Vector3fP
@@ -138,27 +138,27 @@ CloudTexture::TurbulenceVec(const Point3fP &p, float noiseScale,
 {
     const Point3fP c0{ p.x() / FloatP(noiseScale), p.y() / FloatP(noiseScale),
                        p.z() / FloatP(noiseScale) };
-    const FloatP off(m_noiseOffset);
+    const FloatP off(noiseOffset_);
     const Point3fP c1{ c0.x() + off, c0.y() + off, c0.z() + off };
     const Point3fP c2{ c1.x() + off, c1.y() + off, c1.z() + off };
 
     FloatP noiseAmount(1.f);
-    if (m_variability < 1.f)
+    if (variability_ < 1.f)
         {
-            const Point3fP mp{ p.x() + FloatP(m_noiseOffset * 4.f), p.y(),
+            const Point3fP mp{ p.x() + FloatP(noiseOffset_ * 4.f), p.y(),
                                p.z() };
             const FloatP mask = NoiseMask(mp);
-            noiseAmount = enoki::lerp(FloatP(1.f), mask, FloatP(m_variability));
+            noiseAmount = enoki::lerp(FloatP(1.f), mask, FloatP(variability_));
         }
     noiseAmount = clamp(noiseAmount, FloatP(0.f), FloatP(1.f));
 
-    FloatP tx = CloudNoise(c0, m_omega, octaves) - FloatP(0.15f);
-    FloatP ty = CloudNoise(c1, m_omega, octaves) - FloatP(0.15f);
-    FloatP tz = -CloudNoise(c2, m_omega, octaves);
+    FloatP tx = CloudNoise(c0, omega_, octaves) - FloatP(0.15f);
+    FloatP ty = CloudNoise(c1, omega_, octaves) - FloatP(0.15f);
+    FloatP tz = -CloudNoise(c2, omega_, octaves);
 
     // Base fade below centre + baseFadeDistance, scale z by height ratio.
     const FloatP cz(kSphereCentreZ);
-    const FloatP bfd(m_baseFadeDistance);
+    const FloatP bfd(baseFadeDistance_);
     const MaskP nearBase = p.z() < (cz + bfd);
     const FloatP zScale = (p.z() - cz) / (FloatP(2.f) * bfd);
     tz = select(nearBase, tz * zScale, tz);
@@ -169,10 +169,10 @@ CloudTexture::TurbulenceVec(const Point3fP &p, float noiseScale,
 FloatP
 CloudTexture::CloudShape(const Point3fP &p) const
 {
-    if (m_cumulus)
+    if (cumulus_)
         {
             MaskP inside(false);
-            for (const CumulusSphere &sp : m_spheres)
+            for (const CumulusSphere &sp : spheres_)
                 {
                     const Vector3fP d{ p.x() - FloatP(sp.x),
                                        p.y() - FloatP(sp.y),
@@ -187,12 +187,12 @@ CloudTexture::CloudShape(const Point3fP &p) const
                                 p.z() - FloatP(kSphereCentreZ) };
     FloatP amount
         = FloatP(1.f)
-          - enoki::sqrt(dot(fromCentre, fromCentre)) / FloatP(m_radius);
+          - enoki::sqrt(dot(fromCentre, fromCentre)) / FloatP(radius_);
 
     const FloatP cz(kSphereCentreZ);
-    const FloatP bfd(m_baseFadeDistance);
+    const FloatP bfd(baseFadeDistance_);
     const MaskP below = p.z() < cz;
-    const MaskP veryBelow = p.z() < (cz - FloatP(m_radius * 0.4f));
+    const MaskP veryBelow = p.z() < (cz - FloatP(radius_ * 0.4f));
     const FloatP fade
         = FloatP(1.f)
           - enoki::cos((fromCentre.z() + bfd) / bfd * FloatP(PI * 0.5f));
@@ -205,15 +205,15 @@ FloatP
 CloudTexture::Evaluate(const DifferentialGeometryP &dg,
                        const SpectrumWavelengthsP & /*sw*/, MaskP active) const
 {
-    const Point3fP P = m_map.Map(dg, active);
-    const Vector3fP turb = TurbulenceVec(P, m_firstNoiseScale, m_numOctaves);
-    const Point3fP displaced{ P.x() + FloatP(m_turbulenceAmount) * turb.x(),
-                              P.y() + FloatP(m_turbulenceAmount) * turb.y(),
-                              P.z() + FloatP(m_turbulenceAmount) * turb.z() };
+    const Point3fP P = map_.Map(dg, active);
+    const Vector3fP turb = TurbulenceVec(P, firstNoiseScale_, numOctaves_);
+    const Point3fP displaced{ P.x() + FloatP(turbulenceAmount_) * turb.x(),
+                              P.y() + FloatP(turbulenceAmount_) * turb.y(),
+                              P.z() + FloatP(turbulenceAmount_) * turb.z() };
     const FloatP amount = CloudShape(displaced);
     // powf(amount * powf(10, .7), sharpness)
     const FloatP scaled = amount * FloatP(std::pow(10.f, .7f));
-    const FloatP finalValue = enoki::pow(scaled, FloatP(m_sharpness));
+    const FloatP finalValue = enoki::pow(scaled, FloatP(sharpness_));
     return min(finalValue, FloatP(1.f));
 }
 

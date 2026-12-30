@@ -34,7 +34,7 @@ class FBmTexture : public FloatTexture
 {
   public:
     FBmTexture(int octaves, float omega, const TextureMapping3D &map)
-        : m_octaves(octaves), m_omega(omega), m_map(map)
+        : octaves_(octaves), omega_(omega), map_(map)
     {
     }
 
@@ -49,9 +49,9 @@ class FBmTexture : public FloatTexture
     CreateFloatTexture(const PluginContext &ctx);
 
   private:
-    int m_octaves;
-    float m_omega;
-    TextureMapping3D m_map;
+    int octaves_;
+    float omega_;
+    TextureMapping3D map_;
 };
 
 } // namespace lux2

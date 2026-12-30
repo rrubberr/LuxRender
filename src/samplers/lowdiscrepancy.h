@@ -48,12 +48,12 @@ class LDSampler : public Sampler
     uint64_t
     BaseSeed() const override
     {
-        return m_baseSeed;
+        return baseSeed_;
     }
     void
     SetBaseSeed(uint64_t seed) override
     {
-        m_baseSeed = seed;
+        baseSeed_ = seed;
     }
 
     void Seed(uint64_t seedOffset, size_t wavefrontSize) override;
@@ -67,17 +67,17 @@ class LDSampler : public Sampler
     uint32_t
     SampleCount() const override
     {
-        return m_sampleCount;
+        return sampleCount_;
     }
 
     static std::shared_ptr<Sampler> CreateSampler(const PluginContext &ctx);
 
   private:
-    uint32_t m_sampleCount;    // permute range (pow2, >= PACKET_WIDTH)
-    uint32_t m_dimensionIndex; // per-sample stream counter
-    uint32_t m_sampleIndex;    // current sample within the sequence
-    uint64_t m_baseSeed;
-    UInt32P m_scrambleSeed; // per-lane scramble
+    uint32_t sampleCount_;    // permute range (pow2, >= PACKET_WIDTH)
+    uint32_t dimensionIndex_; // per-sample stream counter
+    uint32_t sampleIndex_;    // current sample within the sequence
+    uint64_t baseSeed_;
+    UInt32P scrambleSeed_; // per-lane scramble
 };
 
 } // namespace lux2

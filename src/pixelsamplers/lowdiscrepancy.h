@@ -60,8 +60,8 @@ class LowDiscrepancyPixelSampler : public PixelSampler
     }
 
   private:
-    uint32_t m_xSeed;
-    uint32_t m_ySeed;
+    uint32_t xSeed_;
+    uint32_t ySeed_;
 };
 
 } // namespace lux2

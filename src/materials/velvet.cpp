@@ -59,14 +59,14 @@ VelvetMaterial::coefficients(const DifferentialGeometryP &dg,
 {
     // Legacy GetBSDF clamps: Kd to [0,1], p1/p2/p3 to [-100,100] and
     // thickness (delta) to [0,1].
-    *R = min(max(m_Kd->Evaluate(dg, sw, active), FloatP(0.f)), FloatP(1.f));
-    *A1 = min(max(m_P1->Evaluate(dg, sw, active), FloatP(-100.f)),
+    *R = min(max(Kd_->Evaluate(dg, sw, active), FloatP(0.f)), FloatP(1.f));
+    *A1 = min(max(P1_->Evaluate(dg, sw, active), FloatP(-100.f)),
               FloatP(100.f));
-    *A2 = min(max(m_P2->Evaluate(dg, sw, active), FloatP(-100.f)),
+    *A2 = min(max(P2_->Evaluate(dg, sw, active), FloatP(-100.f)),
               FloatP(100.f));
-    *A3 = min(max(m_P3->Evaluate(dg, sw, active), FloatP(-100.f)),
+    *A3 = min(max(P3_->Evaluate(dg, sw, active), FloatP(-100.f)),
               FloatP(100.f));
-    *delta = min(max(m_thickness->Evaluate(dg, sw, active), FloatP(0.f)),
+    *delta = min(max(thickness_->Evaluate(dg, sw, active), FloatP(0.f)),
                  FloatP(1.f));
 }
 
@@ -117,7 +117,7 @@ VelvetMaterial::SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
           && ((typeMask & uint32_t(BSDFType::DiffuseReflection)) != 0u);
 
     f = select(ok, f * modeJacobian(mode, st), SWCSpectrumP(0.f));
-    f = applyEnergyCap(f, m_energyCap);
+    f = applyEnergyCap(f, energyCap_);
 
     enoki::masked(sample->wi, active) = wi;
     enoki::masked(sample->f, active) = f;
@@ -159,7 +159,7 @@ VelvetMaterial::Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
     const MaskP ok = active && (st > FloatP(0.f));
     f = select(ok, f * modeJacobian(mode, st), SWCSpectrumP(0.f));
     // Relative mode is SampleF-only; Eval keeps absolute-only.
-    f = applyEnergyCap(f, m_energyCap, MaskP(true), false);
+    f = applyEnergyCap(f, energyCap_, MaskP(true), false);
 
     enoki::masked(out->f, active) = f;
     // Solid angle densities for MIS (legacy BxDF::Pdf both ways).

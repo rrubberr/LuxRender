@@ -37,7 +37,7 @@ namespace lux2
 
 PointLight::PointLight(std::shared_ptr<ColorTexture> L, float baseGain,
                        float power, float efficacy, const Point3f &worldPos)
-    : emission_(std::move(L)), m_pos(worldPos)
+    : emission_(std::move(L)), pos_(worldPos)
 {
     // Legacy gainFactor = power*efficacy / (4*PI * Y). Applied only when
     // finite and > 0; a point has no bind step so it is resolved here.
@@ -48,7 +48,7 @@ PointLight::PointLight(std::shared_ptr<ColorTexture> L, float baseGain,
         LOG(LUX_WARNING, LUX_SYSTEM)
             << "PointLight: power/efficacy requested but emission "
                "luminance is unknown; normalization skipped.";
-    m_gain = baseGain * gf;
+    gain_ = baseGain * gf;
 }
 
 MaskP
@@ -59,7 +59,7 @@ PointLight::Sample_Li(const SpectrumWavelengthsP &sw, const Point3fP &p,
                       MaskP, MaskP active) const
 {
     // Broadcast the world position to every lane.
-    const Point3fP lp(FloatP(m_pos.x()), FloatP(m_pos.y()), FloatP(m_pos.z()));
+    const Point3fP lp(FloatP(pos_.x()), FloatP(pos_.y()), FloatP(pos_.z()));
 
     const Vector3fP delta(lp - p);
     const FloatP distSq = enoki::dot(delta, delta);
@@ -83,7 +83,7 @@ PointLight::Sample_Li(const SpectrumWavelengthsP &sw, const Point3fP &p,
     const FloatP invDistSq
         = select(distSq > FloatP(EPS_DENOM),
                  FloatP(1.f) / max(distSq, FloatP(EPS_DENOM)), FloatP(0.f));
-    enoki::masked(*LeOut, active) = base * (FloatP(m_gain) * invDistSq);
+    enoki::masked(*LeOut, active) = base * (FloatP(gain_) * invDistSq);
 
     return valid;
 }
@@ -95,7 +95,7 @@ PointLight::Sample_Le(const SpectrumWavelengthsP &sw, const FloatP &,
                       SWCSpectrumP *LeOut, MaskP active) const
 {
     // Emission origin is the point position when there is no surface.
-    const Point3fP lp(FloatP(m_pos.x()), FloatP(m_pos.y()), FloatP(m_pos.z()));
+    const Point3fP lp(FloatP(pos_.x()), FloatP(pos_.y()), FloatP(pos_.z()));
 
     DifferentialGeometryP d;
     d.p = lp;
@@ -114,7 +114,7 @@ PointLight::Sample_Le(const SpectrumWavelengthsP &sw, const FloatP &,
     // Radiant intensity spectrum is base color * gain.
     const SWCSpectrumP base
         = emission_->Evaluate(DifferentialGeometryP(), sw, active);
-    enoki::masked(*LeOut, active) = base * FloatP(m_gain);
+    enoki::masked(*LeOut, active) = base * FloatP(gain_);
     return active;
 }
 
@@ -184,8 +184,8 @@ PointLight::Power() const
     // Legacy Lbase->Y() * gain * 4pi.
     const std::optional<float> Y = emission_->IntegratedLuminance();
     if (!Y.has_value())
-        return m_gain;
-    return 4.f * PI * (*Y) * m_gain;
+        return gain_;
+    return 4.f * PI * (*Y) * gain_;
 }
 
 std::shared_ptr<Light>

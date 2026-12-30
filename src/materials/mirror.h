@@ -45,9 +45,9 @@ class MirrorMaterial : public Material, public BSDF
                    std::shared_ptr<FloatTexture> filmindex,
                    std::shared_ptr<FloatTexture> bumpMap = nullptr,
                    float energyCap = 0.f)
-        : m_Kr(std::move(Kr)), m_film(std::move(film)),
-          m_filmindex(std::move(filmindex)), m_bumpMap(std::move(bumpMap)),
-          m_energyCap(energyCap)
+        : Kr_(std::move(Kr)), film_(std::move(film)),
+          filmindex_(std::move(filmindex)), bumpMap_(std::move(bumpMap)),
+          energyCap_(energyCap)
     {
     }
 
@@ -88,20 +88,20 @@ class MirrorMaterial : public Material, public BSDF
     void
     ApplyBump(DifferentialGeometryP *dg, MaskP active) const override
     {
-        applyBump(m_bumpMap.get(), dg, active);
+        applyBump(bumpMap_.get(), dg, active);
     }
 
     static std::shared_ptr<Material> CreateMaterial(const PluginContext &ctx);
 
   private:
-    std::shared_ptr<ColorTexture> m_Kr;
+    std::shared_ptr<ColorTexture> Kr_;
     // Thin film thickness in nanometers and its index of refraction.
-    std::shared_ptr<FloatTexture> m_film;
-    std::shared_ptr<FloatTexture> m_filmindex;
+    std::shared_ptr<FloatTexture> film_;
+    std::shared_ptr<FloatTexture> filmindex_;
     // Optional bump/normal map (null = off).
-    std::shared_ptr<FloatTexture> m_bumpMap;
+    std::shared_ptr<FloatTexture> bumpMap_;
     // Biased cap on throughput f (0 = off).
-    float m_energyCap;
+    float energyCap_;
 };
 
 } // namespace lux2

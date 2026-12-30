@@ -233,17 +233,16 @@ SppmCountPhotons(uint64_t emitted, uint64_t deposited)
     Stats().totalDeposited.fetch_add(deposited, std::memory_order_relaxed);
 }
 
-SppmTimer::SppmTimer(int phase)
-    : m_phase(phase), m_t0(NowNs()), m_cpu0(NowCpuNs())
+SppmTimer::SppmTimer(int phase) : phase_(phase), t0_(NowNs()), cpu0_(NowCpuNs())
 {
 }
 SppmTimer::~SppmTimer()
 {
-    SppmTimeNs(m_phase, NowNs() - m_t0, NowCpuNs() - m_cpu0);
+    SppmTimeNs(phase_, NowNs() - t0_, NowCpuNs() - cpu0_);
 }
 
-SppmGridTimer::SppmGridTimer(int step) : m_step(step), m_t0(NowNs()) {}
-SppmGridTimer::~SppmGridTimer() { SppmGridTimeNs(m_step, NowNs() - m_t0); }
+SppmGridTimer::SppmGridTimer(int step) : step_(step), t0_(NowNs()) {}
+SppmGridTimer::~SppmGridTimer() { SppmGridTimeNs(step_, NowNs() - t0_); }
 
 void
 SppmPassEnd(uint32_t pass)

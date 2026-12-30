@@ -12,7 +12,7 @@
 // Phase 1 verification for multi-node (NUMA) film combine. Exercises the raw
 // snapshot/combine primitives on FlexImageFilm in a single process: summed
 // channels add across nodes, iRGB is averaged weighted by each node's pass
-// count, and m_totalCommitted sums. No processes or sockets required.
+// count, and totalCommitted_ sums. No processes or sockets required.
 
 #include "film/fleximage.h"
 #include "filters/gaussian.h"

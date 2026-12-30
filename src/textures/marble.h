@@ -36,8 +36,8 @@ class MarbleTexture : public ColorTexture
   public:
     MarbleTexture(int octaves, float omega, float scale, float variation,
                   const TextureMapping3D &map)
-        : m_octaves(octaves), m_omega(omega), m_scale(scale),
-          m_variation(variation), m_map(map)
+        : octaves_(octaves), omega_(omega), scale_(scale),
+          variation_(variation), map_(map)
     {
     }
 
@@ -56,11 +56,11 @@ class MarbleTexture : public ColorTexture
     // sine of the turbulence displaced y coordinate.
     FloatP MarbleHeight(const DifferentialGeometryP &dg, MaskP active) const;
 
-    int m_octaves;
-    float m_omega;
-    float m_scale;
-    float m_variation;
-    TextureMapping3D m_map;
+    int octaves_;
+    float omega_;
+    float scale_;
+    float variation_;
+    TextureMapping3D map_;
 };
 
 } // namespace lux2

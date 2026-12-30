@@ -36,44 +36,44 @@ class GaussianFilter : public Filter
 {
   public:
     GaussianFilter(float xw, float yw, float alpha)
-        : m_xWidth(xw), m_yWidth(yw), m_alpha(alpha),
-          m_expX(std::exp(-alpha * xw * xw)), m_expY(std::exp(-alpha * yw * yw))
+        : xWidth_(xw), yWidth_(yw), alpha_(alpha),
+          expX_(std::exp(-alpha * xw * xw)), expY_(std::exp(-alpha * yw * yw))
     {
     }
 
     float
     GetXWidth() const override
     {
-        return m_xWidth;
+        return xWidth_;
     }
     float
     GetYWidth() const override
     {
-        return m_yWidth;
+        return yWidth_;
     }
 
     // Separable 1D kernels.
     float
     EvaluateX(float dx) const override
     {
-        return G(dx, m_expX);
+        return G(dx, expX_);
     }
     float
     EvaluateY(float dy) const override
     {
-        return G(dy, m_expY);
+        return G(dy, expY_);
     }
 
     // Ealuate the windowed Gaussian directly on the lanes.
     FloatP
     EvaluateXP(const FloatP &dx) const override
     {
-        return enoki::max(enoki::exp(-m_alpha * dx * dx) - m_expX, FloatP(0.f));
+        return enoki::max(enoki::exp(-alpha_ * dx * dx) - expX_, FloatP(0.f));
     }
     FloatP
     EvaluateYP(const FloatP &dy) const override
     {
-        return enoki::max(enoki::exp(-m_alpha * dy * dy) - m_expY, FloatP(0.f));
+        return enoki::max(enoki::exp(-alpha_ * dy * dy) - expY_, FloatP(0.f));
     }
 
     static std::shared_ptr<Filter> CreateFilter(const PluginContext &ctx);
@@ -82,10 +82,10 @@ class GaussianFilter : public Filter
     float
     G(float d, float expv) const
     {
-        return std::max(0.f, std::exp(-m_alpha * d * d) - expv);
+        return std::max(0.f, std::exp(-alpha_ * d * d) - expv);
     }
 
-    float m_xWidth, m_yWidth, m_alpha, m_expX, m_expY;
+    float xWidth_, yWidth_, alpha_, expX_, expY_;
 };
 
 } // namespace lux2

@@ -37,24 +37,24 @@ class RegularSPDTable
 
     // Build from n samples spanning [lMin, lMax].
     RegularSPDTable(float lMin, float lMax, const float *s, std::size_t n)
-        : m_min(lMin), m_max(lMax), m_samples(s, s + n)
+        : min_(lMin), max_(lMax), samples_(s, s + n)
     {
-        const float delta = (m_max - m_min) / float(m_samples.size() - 1);
-        m_invDelta = 1.f / delta;
+        const float delta = (max_ - min_) / float(samples_.size() - 1);
+        invDelta_ = 1.f / delta;
     }
 
     // Single wavelength scalar sample (legacy SPD::Sample).
     float
     Sample(float lambda) const
     {
-        const std::size_t n = m_samples.size();
-        if (n <= 1 || lambda < m_min || lambda > m_max)
+        const std::size_t n = samples_.size();
+        if (n <= 1 || lambda < min_ || lambda > max_)
             return 0.f;
-        const float x = (lambda - m_min) * m_invDelta;
+        const float x = (lambda - min_) * invDelta_;
         const std::size_t b0 = static_cast<std::size_t>(x);
         const std::size_t b1 = (b0 + 1 < n) ? b0 + 1 : n - 1;
         const float dx = x - float(b0);
-        return m_samples[b0] + dx * (m_samples[b1] - m_samples[b0]);
+        return samples_[b0] + dx * (samples_[b1] - samples_[b0]);
     }
 
     // Packet sample at one wavelength per lane.
@@ -67,29 +67,29 @@ class RegularSPDTable
     std::size_t
     Size() const
     {
-        return m_samples.size();
+        return samples_.size();
     }
     float
     Min() const
     {
-        return m_min;
+        return min_;
     }
     float
     Max() const
     {
-        return m_max;
+        return max_;
     }
     const std::vector<float> &
     Samples() const
     {
-        return m_samples;
+        return samples_;
     }
 
   private:
-    float m_min = 0.f;
-    float m_max = 0.f;
-    float m_invDelta = 0.f;
-    std::vector<float> m_samples;
+    float min_ = 0.f;
+    float max_ = 0.f;
+    float invDelta_ = 0.f;
+    std::vector<float> samples_;
 };
 
 } // namespace lux2

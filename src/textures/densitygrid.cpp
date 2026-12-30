@@ -42,7 +42,7 @@ class DensityGridTexture : public Texture<FloatP>
 {
   public:
     DensityGridTexture(GridField grid, TextureMapping3D map)
-        : m_grid(std::move(grid)), m_map(std::move(map))
+        : grid_(std::move(grid)), map_(std::move(map))
     {
     }
 
@@ -52,14 +52,14 @@ class DensityGridTexture : public Texture<FloatP>
     {
         // The grid extent is the unit box; Map yields [0,1] relative
         // coordinates.
-        return m_grid.Eval(m_map.Map(dg, active), active);
+        return grid_.Eval(map_.Map(dg, active), active);
     }
 
     // Grid min/max, widened to include the outside value for black/white wrap.
     std::optional<ValueRange>
     Range() const override
     {
-        const std::vector<float> &d = m_grid.Data();
+        const std::vector<float> &d = grid_.Data();
         if (d.empty())
             return ValueRange{ 0.f, 0.f };
         float lo = d[0], hi = d[0];
@@ -68,7 +68,7 @@ class DensityGridTexture : public Texture<FloatP>
                 lo = std::min(lo, v);
                 hi = std::max(hi, v);
             }
-        const GridField::WrapMode w = m_grid.Wrap();
+        const GridField::WrapMode w = grid_.Wrap();
         if (w == GridField::WRAP_BLACK)
             lo = std::min(lo, 0.f);
         else if (w == GridField::WRAP_WHITE)
@@ -80,20 +80,20 @@ class DensityGridTexture : public Texture<FloatP>
     const GridField &
     Grid() const
     {
-        return m_grid;
+        return grid_;
     }
     const TextureMapping3D &
     Map() const
     {
-        return m_map;
+        return map_;
     }
 
     static std::shared_ptr<FloatTexture>
     CreateFloatTexture(const PluginContext &ctx);
 
   private:
-    GridField m_grid;
-    TextureMapping3D m_map;
+    GridField grid_;
+    TextureMapping3D map_;
 };
 
 // If `tex` is a densitygrid, expose its field and world->texture transform.

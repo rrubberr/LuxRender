@@ -38,8 +38,8 @@ class DotsFloatTexture : public FloatTexture
     DotsFloatTexture(const TextureMapping2D &map,
                      std::shared_ptr<Texture<FloatP>> insideDot,
                      std::shared_ptr<Texture<FloatP>> outsideDot)
-        : m_map(map), m_inside(std::move(insideDot)),
-          m_outside(std::move(outsideDot))
+        : map_(map), inside_(std::move(insideDot)),
+          outside_(std::move(outsideDot))
     {
     }
 
@@ -54,9 +54,9 @@ class DotsFloatTexture : public FloatTexture
     CreateFloatTexture(const PluginContext &ctx);
 
   private:
-    TextureMapping2D m_map;
-    std::shared_ptr<Texture<FloatP>> m_inside;
-    std::shared_ptr<Texture<FloatP>> m_outside;
+    TextureMapping2D map_;
+    std::shared_ptr<Texture<FloatP>> inside_;
+    std::shared_ptr<Texture<FloatP>> outside_;
 };
 
 } // namespace lux2

@@ -56,12 +56,12 @@ class SPPMRenderer : public Renderer
     Pause() override
     {
         SppmRenderState expected = SppmRenderState::Run;
-        if (!m_state.compare_exchange_strong(expected, SppmRenderState::Pause))
+        if (!state_.compare_exchange_strong(expected, SppmRenderState::Pause))
             return; // already paused/terminating/done
-        while (!m_parked.load(std::memory_order_acquire))
+        while (!parked_.load(std::memory_order_acquire))
             {
                 const SppmRenderState s
-                    = m_state.load(std::memory_order_acquire);
+                    = state_.load(std::memory_order_acquire);
                 if (s == SppmRenderState::Done
                     || s == SppmRenderState::Terminate)
                     break;
@@ -72,30 +72,30 @@ class SPPMRenderer : public Renderer
     Resume() override
     {
         SppmRenderState expected = SppmRenderState::Pause;
-        m_state.compare_exchange_strong(expected, SppmRenderState::Run);
+        state_.compare_exchange_strong(expected, SppmRenderState::Run);
     }
     void
     Terminate() override
     {
-        m_state.store(SppmRenderState::Terminate);
+        state_.store(SppmRenderState::Terminate);
     }
     bool
     IsRendering() const override
     {
-        return m_state.load() == SppmRenderState::Run;
+        return state_.load() == SppmRenderState::Run;
     }
     SppmRenderState
     State() const
     {
-        return m_state.load();
+        return state_.load();
     }
 
     static std::shared_ptr<Renderer> CreateRenderer(const PluginContext &ctx);
 
   private:
-    std::atomic<SppmRenderState> m_state{ SppmRenderState::Run };
+    std::atomic<SppmRenderState> state_{ SppmRenderState::Run };
     // Set by the driver loop while it waits in the Pause state.
-    std::atomic<bool> m_parked{ false };
+    std::atomic<bool> parked_{ false };
 };
 
 } // namespace lux2

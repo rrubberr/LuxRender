@@ -68,34 +68,34 @@ class OrthoCamera : public Camera
     int
     PixelWidth() const override
     {
-        return m_xRes;
+        return xRes_;
     }
     int
     PixelHeight() const override
     {
-        return m_yRes;
+        return yRes_;
     }
 
     // Parallel beam of pixel sized cross section, zero angular spread.
     void
     PrimaryCone(FloatP *width, FloatP *spread) const override
     {
-        *width = FloatP(std::sqrt(m_apixel));
+        *width = FloatP(std::sqrt(apixel_));
         *spread = FloatP(0.f);
     }
 
     static std::shared_ptr<Camera> CreateCamera(const PluginContext &ctx);
 
   private:
-    Transform m_cameraToWorld;
-    Transform m_worldToCamera; // inverse
-    Vector3fP m_normal;        // constant forward view direction
-    float m_screenX0, m_screenX1, m_screenY0, m_screenY1;
-    float m_apixel; // physical film area per pixel
-    float m_posPdf; // 1 / apixel
-    float m_hither, m_yon;
-    float m_shutterOpen;
-    int m_xRes, m_yRes;
+    Transform cameraToWorld_;
+    Transform worldToCamera_; // inverse
+    Vector3fP normal_;        // constant forward view direction
+    float screenX0_, screenX1_, screenY0_, screenY1_;
+    float apixel_; // physical film area per pixel
+    float posPdf_; // 1 / apixel
+    float hither_, yon_;
+    float shutterOpen_;
+    int xRes_, yRes_;
 };
 
 } // namespace lux2

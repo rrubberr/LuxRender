@@ -37,20 +37,20 @@ class MitchellFilter : public Filter
 {
   public:
     MitchellFilter(float xw, float yw, float b, float c)
-        : m_xWidth(xw), m_yWidth(yw), blur_(b), sharpness_(c),
-          m_invXWidth(1.f / xw), m_invYWidth(1.f / yw)
+        : xWidth_(xw), yWidth_(yw), blur_(b), sharpness_(c),
+          invXWidth_(1.f / xw), invYWidth_(1.f / yw)
     {
     }
 
     float
     GetXWidth() const override
     {
-        return m_xWidth;
+        return xWidth_;
     }
     float
     GetYWidth() const override
     {
-        return m_yWidth;
+        return yWidth_;
     }
 
     float
@@ -68,23 +68,23 @@ class MitchellFilter : public Filter
     float
     EvaluateX(float dx) const override
     {
-        return K(std::abs(dx) * m_invXWidth);
+        return K(std::abs(dx) * invXWidth_);
     }
     float
     EvaluateY(float dy) const override
     {
-        return K(std::abs(dy) * m_invYWidth);
+        return K(std::abs(dy) * invYWidth_);
     }
 
     FloatP
     EvaluateXP(const FloatP &dx) const override
     {
-        return KP(enoki::abs(dx) * FloatP(m_invXWidth));
+        return KP(enoki::abs(dx) * FloatP(invXWidth_));
     }
     FloatP
     EvaluateYP(const FloatP &dy) const override
     {
-        return KP(enoki::abs(dy) * FloatP(m_invYWidth));
+        return KP(enoki::abs(dy) * FloatP(invYWidth_));
     }
 
     static std::shared_ptr<Filter> CreateFilter(const PluginContext &ctx);
@@ -128,7 +128,7 @@ class MitchellFilter : public Filter
                              enoki::select(x > 1.f, outer, inner));
     }
 
-    float m_xWidth, m_yWidth, blur_, sharpness_, m_invXWidth, m_invYWidth;
+    float xWidth_, yWidth_, blur_, sharpness_, invXWidth_, invYWidth_;
 };
 
 } // namespace lux2

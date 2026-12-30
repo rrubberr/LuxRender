@@ -97,17 +97,17 @@ GlossyCoatingMaterial::SampleF(const SpectrumWavelengthsP &sw,
     if (none(active))
         return;
 
-    const Coeffs c = evaluateCoeffs(dg, sw, active, m_Ks, m_Ka, m_index,
-                                    m_depth, m_nu, m_nv);
+    const Coeffs c
+        = evaluateCoeffs(dg, sw, active, Ks_, Ka_, index_, depth_, nu_, nv_);
     const SchlickDistribution md(c.roughness, c.anisotropy);
     const Frame fr = makeFrame(dg);
     const Vector3fP woL = fr.toLocal(wo);
-    const BSDF *base = m_base->GetBSDF(dg);
+    const BSDF *base = base_->GetBSDF(dg);
 
     // Component weights (SchlickBSDF). A lobe excluded by typeMask has
     // zero sampling weight and is dropped from the numerator too.
     const bool coatIn = (typeMask & uint32_t(BSDFType::GlossyReflection)) != 0u;
-    const bool baseIn = (m_base->flags() & typeMask) != 0u;
+    const bool baseIn = (base_->flags() & typeMask) != 0u;
     FloatP wCoating = coatingWeight(c.s, woL.z());
     FloatP wBase = FloatP(1.f) - wCoating;
     if (!coatIn)
@@ -143,7 +143,7 @@ GlossyCoatingMaterial::SampleF(const SpectrumWavelengthsP &sw,
     const FloatP denom = rad ? cosO : cosI;
     const FloatP other = rad ? cosI : cosO;
     const FloatP mb
-        = m_multibounce
+        = multibounce_
               ? other
                     * clamp((FloatP(1.f) - Gc)
                                 / max(FloatP(4.f) * denom * other, EPS_DENOM),
@@ -171,7 +171,7 @@ GlossyCoatingMaterial::SampleF(const SpectrumWavelengthsP &sw,
 
     // Coating term: sampled when picked, else evaluated raw.
     SWCSpectrumP coatingF = select(
-        pickBase, coatingFEval(md, c.s, m_multibounce, eA, eB), rawCoatSampled);
+        pickBase, coatingFEval(md, c.s, multibounce_, eA, eB), rawCoatSampled);
     FloatP coatingPdf = select(pickBase, coatingPdfEval(md, woL, wiL), coatPdf);
 
     // Base term is sampled when picked (raw), else delegated Eval/Pdf.
@@ -226,7 +226,7 @@ GlossyCoatingMaterial::SampleF(const SpectrumWavelengthsP &sw,
     const MaskP ok = active && selOk && branchOk && neq(st, FloatP(0.f))
                      && (pdf > FloatP(0.f));
     f = select(ok, f, SWCSpectrumP(0.f));
-    f = applyEnergyCap(f, m_energyCap);
+    f = applyEnergyCap(f, energyCap_);
 
     enoki::masked(sample->wi, active) = wi;
     enoki::masked(sample->f, active) = f;
@@ -248,12 +248,12 @@ GlossyCoatingMaterial::Pdf(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
     if (none(active))
         return FloatP(0.f);
 
-    const Coeffs c = evaluateCoeffs(dg, sw, active, m_Ks, m_Ka, m_index,
-                                    m_depth, m_nu, m_nv);
+    const Coeffs c
+        = evaluateCoeffs(dg, sw, active, Ks_, Ka_, index_, depth_, nu_, nv_);
     const SchlickDistribution md(c.roughness, c.anisotropy);
     const Frame fr = makeFrame(dg);
     const Vector3fP woL = fr.toLocal(wo), wiL = fr.toLocal(wi);
-    const BSDF *base = m_base->GetBSDF(dg);
+    const BSDF *base = base_->GetBSDF(dg);
 
     const FloatP wCoating = coatingWeight(c.s, woL.z());
     const FloatP wBase = FloatP(1.f) - wCoating;
@@ -272,16 +272,16 @@ GlossyCoatingMaterial::Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
         return;
 
     const bool coatIn = (typeMask & uint32_t(BSDFType::GlossyReflection)) != 0u;
-    const bool baseIn = (m_base->flags() & typeMask) != 0u;
+    const bool baseIn = (base_->flags() & typeMask) != 0u;
 
     // Legacy NEE calls SchlickBSDF::F(sw, woW=light, wiW=eye, reverse=true).
     // Mapping: legacy wo <-> lux2 wi (light), legacy wi <-> lux2 wo (eye).
-    const Coeffs c = evaluateCoeffs(dg, sw, active, m_Ks, m_Ka, m_index,
-                                    m_depth, m_nu, m_nv);
+    const Coeffs c
+        = evaluateCoeffs(dg, sw, active, Ks_, Ka_, index_, depth_, nu_, nv_);
     const SchlickDistribution md(c.roughness, c.anisotropy);
     const Frame fr = makeFrame(dg);
     const Vector3fP lightL = fr.toLocal(wi), eyeL = fr.toLocal(wo);
-    const BSDF *base = m_base->GetBSDF(dg);
+    const BSDF *base = base_->GetBSDF(dg);
 
     const SWCSpectrumP aAbs
         = coatingAbsorption(c.a, c.depth, abs(eyeL.z()), abs(lightL.z()));
@@ -290,7 +290,7 @@ GlossyCoatingMaterial::Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
     const MaskP frontLight = dot(wi, dg.ng) > FloatP(0.f);
 
     // Coating + filtered base (front-lit), base only otherwise.
-    SWCSpectrumP coatingF = coatingFEval(md, c.s, m_multibounce, lightL, eyeL);
+    SWCSpectrumP coatingF = coatingFEval(md, c.s, multibounce_, lightL, eyeL);
     if (mode == TransportMode::Importance)
         coatingF = coatingF * abs(st);
     if (!coatIn)
@@ -319,7 +319,7 @@ GlossyCoatingMaterial::Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
         = select(st > FloatP(0.f), fRefl,
                  select(st < FloatP(0.f), fTrans, SWCSpectrumP(0.f)));
     // Relative mode is SampleF-only; Eval keeps absolute-only.
-    f = applyEnergyCap(f, m_energyCap, MaskP(true), false);
+    f = applyEnergyCap(f, energyCap_, MaskP(true), false);
     enoki::masked(out->f, active) = f;
 
     // Mixture solid angle densities for MIS.
@@ -343,7 +343,7 @@ GlossyCoatingMaterial::ApplyBump(DifferentialGeometryP *dg, MaskP active) const
     if (none(active))
         return;
     // The coating has no bump texture; defer to the base.
-    const BSDF *base = m_base->GetBSDF(*dg);
+    const BSDF *base = base_->GetBSDF(*dg);
     base->ApplyBump(dg, active);
 }
 

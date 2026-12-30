@@ -43,8 +43,8 @@ class ScatterMaterial : public Material, public BSDF
                     std::shared_ptr<FloatTexture> g,
                     std::shared_ptr<FloatTexture> bumpMap = nullptr,
                     float energyCap = 0.f)
-        : m_Kd(std::move(Kd)), anisotropy_(std::move(g)),
-          m_bumpMap(std::move(bumpMap)), m_energyCap(energyCap)
+        : Kd_(std::move(Kd)), anisotropy_(std::move(g)),
+          bumpMap_(std::move(bumpMap)), energyCap_(energyCap)
     {
     }
 
@@ -82,7 +82,7 @@ class ScatterMaterial : public Material, public BSDF
     void
     ApplyBump(DifferentialGeometryP *dg, MaskP active) const override
     {
-        applyBump(m_bumpMap.get(), dg, active);
+        applyBump(bumpMap_.get(), dg, active);
     }
 
 
@@ -95,11 +95,11 @@ class ScatterMaterial : public Material, public BSDF
                       const SpectrumWavelengthsP &sw, MaskP active,
                       SWCSpectrumP *R, FloatP *k) const;
 
-    std::shared_ptr<ColorTexture> m_Kd;
+    std::shared_ptr<ColorTexture> Kd_;
     std::shared_ptr<FloatTexture> anisotropy_;
-    std::shared_ptr<FloatTexture> m_bumpMap;
+    std::shared_ptr<FloatTexture> bumpMap_;
     // Biased cap on throughput f (0 = off).
-    float m_energyCap;
+    float energyCap_;
 };
 
 } // namespace lux2

@@ -38,7 +38,7 @@ class MultiMixTexture : public Texture<FloatP>
   public:
     MultiMixTexture(std::vector<float> weights,
                     std::vector<std::shared_ptr<Texture<FloatP>>> tex)
-        : m_weights(std::move(weights)), m_tex(std::move(tex))
+        : weights_(std::move(weights)), tex_(std::move(tex))
     {
     }
 
@@ -47,8 +47,8 @@ class MultiMixTexture : public Texture<FloatP>
              MaskP active = MaskP(true)) const override
     {
         FloatP ret(0.f);
-        for (size_t i = 0; i < m_tex.size(); ++i)
-            ret += m_weights[i] * m_tex[i]->Evaluate(dg, sw, active);
+        for (size_t i = 0; i < tex_.size(); ++i)
+            ret += weights_[i] * tex_[i]->Evaluate(dg, sw, active);
         return ret;
     }
 
@@ -57,12 +57,12 @@ class MultiMixTexture : public Texture<FloatP>
            FloatP *dv) const override
     {
         FloatP dua(0.f), dva(0.f);
-        for (size_t i = 0; i < m_tex.size(); ++i)
+        for (size_t i = 0; i < tex_.size(); ++i)
             {
                 FloatP u, v;
-                m_tex[i]->GetDuv(dg, &u, &v);
-                dua += m_weights[i] * u;
-                dva += m_weights[i] * v;
+                tex_[i]->GetDuv(dg, &u, &v);
+                dua += weights_[i] * u;
+                dva += weights_[i] * v;
             }
         *du = dua;
         *dv = dva;
@@ -72,7 +72,7 @@ class MultiMixTexture : public Texture<FloatP>
     bool
     IsConstant() const override
     {
-        for (const auto &t : m_tex)
+        for (const auto &t : tex_)
             if (!t->IsConstant())
                 return false;
         return true;
@@ -84,8 +84,8 @@ class MultiMixTexture : public Texture<FloatP>
     CreateColorTexture(const PluginContext &ctx);
 
   private:
-    std::vector<float> m_weights;
-    std::vector<std::shared_ptr<Texture<FloatP>>> m_tex;
+    std::vector<float> weights_;
+    std::vector<std::shared_ptr<Texture<FloatP>>> tex_;
 };
 
 } // namespace lux2

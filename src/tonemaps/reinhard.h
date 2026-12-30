@@ -31,7 +31,7 @@ class ReinhardOp : public ToneMap
 {
   public:
     ReinhardOp(float preScale, float postScale, float burn)
-        : m_preScale(preScale), m_postScale(postScale), m_burn(burn)
+        : preScale_(preScale), postScale_(postScale), burn_(burn)
     {
     }
     virtual ~ReinhardOp() {}
@@ -42,7 +42,7 @@ class ReinhardOp : public ToneMap
     static std::unique_ptr<ToneMap> CreateToneMap(const ParamSet &ps);
 
   private:
-    const float m_preScale, m_postScale, m_burn;
+    const float preScale_, postScale_, burn_;
 };
 } // namespace lux2
 

@@ -62,7 +62,7 @@ class PointLight : public Light
     UInt
     group() const override
     {
-        return m_group;
+        return group_;
     }
 
     // Total emitted luminous flux.
@@ -116,14 +116,14 @@ class PointLight : public Light
     bool
     OriginPoint(Point3f *out) const override
     {
-        *out = m_pos;
+        *out = pos_;
         return true;
     }
 
   private:
     std::shared_ptr<ColorTexture> emission_;
-    float m_gain;  // effective = baseGain * photometric normalization
-    Point3f m_pos; // world space position
+    float gain_;  // effective = baseGain * photometric normalization
+    Point3f pos_; // world space position
 
     // Isotropic over the sphere, f = 1.
     class PointEmissionBSDF final : public BSDF

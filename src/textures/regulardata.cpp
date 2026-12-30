@@ -31,9 +31,9 @@ namespace lux2
 
 RegularDataTexture::RegularDataTexture(float start, float end,
                                        const float *data, std::size_t n)
-    : m_spd(start, end, data, n)
+    : spd_(start, end, data, n)
 {
-    m_lum = m_spd.Luminance();
+    lum_ = spd_.Luminance();
 }
 
 std::shared_ptr<ColorTexture>

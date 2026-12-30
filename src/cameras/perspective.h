@@ -65,7 +65,7 @@ class PerspectiveCamera : public Camera
     int
     SampleDimensionCount() const override
     {
-        return m_lensRadius > 0.f ? 2 : 0;
+        return lensRadius_ > 0.f ? 2 : 0;
     }
 
     void AutoFocus(const EmbreeScene *scene) override;
@@ -73,12 +73,12 @@ class PerspectiveCamera : public Camera
     int
     PixelWidth() const override
     {
-        return m_xRes;
+        return xRes_;
     }
     int
     PixelHeight() const override
     {
-        return m_yRes;
+        return yRes_;
     }
 
     bool OriginPoint(Point3f *out) const override;
@@ -88,31 +88,31 @@ class PerspectiveCamera : public Camera
     PrimaryCone(FloatP *width, FloatP *spread) const override
     {
         *width = FloatP(0.f);
-        *spread = FloatP(std::sqrt(m_apixel));
+        *spread = FloatP(std::sqrt(apixel_));
     }
 
     static std::shared_ptr<Camera> CreateCamera(const PluginContext &ctx);
 
   private:
-    Transform m_cameraToWorld;
-    Transform m_worldToCamera; // inverse
-    Point3fP m_pos;            // camera origin
-    Vector3fP m_normal;        // forward view direction
+    Transform cameraToWorld_;
+    Transform worldToCamera_; // inverse
+    Point3fP pos_;            // camera origin
+    Vector3fP normal_;        // forward view direction
     // Film-plane extent at z == 1, from screen window * scale.
-    float m_screenX0, m_screenX1, m_screenY0, m_screenY1;
-    float m_tanHalf; // tan(fov/2), film plane at z == 1
-    float m_apixel;  // physical pixel area
-    float m_hither, m_yon;
-    float m_shutterOpen;
-    int m_xRes, m_yRes;
+    float screenX0_, screenX1_, screenY0_, screenY1_;
+    float tanHalf_; // tan(fov/2), film plane at z == 1
+    float apixel_;  // physical pixel area
+    float hither_, yon_;
+    float shutterOpen_;
+    int xRes_, yRes_;
 
     // Thin-lens depth of field. lensRadius == 0 reduces to a pinhole.
-    float m_lensRadius;    // aperture radius (camera-space units)
-    float m_focalDistance; // focus plane distance along the view axis
-    int m_apertureShape;   // blades (<3 = circular)
-    int m_distribution;    // radial profile selector (parity only)
-    int m_power;           // exponent for exponential profiles
-    bool m_wantsAutoFocus;
+    float lensRadius_;    // aperture radius (camera-space units)
+    float focalDistance_; // focus plane distance along the view axis
+    int apertureShape_;   // blades (<3 = circular)
+    int distribution_;    // radial profile selector (parity only)
+    int power_;           // exponent for exponential profiles
+    bool wantsAutoFocus_;
 };
 
 } // namespace lux2

@@ -37,7 +37,7 @@ class ColorDepthTexture : public ColorTexture
 {
   public:
     ColorDepthTexture(float depth, std::shared_ptr<ColorTexture> color)
-        : depth_(-std::max(1e-3f, depth)), m_color(std::move(color))
+        : depth_(-std::max(1e-3f, depth)), color_(std::move(color))
     {
     }
 
@@ -48,7 +48,7 @@ class ColorDepthTexture : public ColorTexture
     bool
     IsConstant() const override
     {
-        return m_color->IsConstant();
+        return color_->IsConstant();
     }
 
     static std::shared_ptr<ColorTexture>
@@ -56,7 +56,7 @@ class ColorDepthTexture : public ColorTexture
 
   private:
     float depth_;
-    std::shared_ptr<ColorTexture> m_color;
+    std::shared_ptr<ColorTexture> color_;
 };
 
 } // namespace lux2

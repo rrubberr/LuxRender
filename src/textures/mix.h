@@ -37,7 +37,7 @@ class MixTexture : public Texture<FloatP>
     MixTexture(std::shared_ptr<Texture<FloatP>> t1,
                std::shared_ptr<Texture<FloatP>> t2,
                std::shared_ptr<Texture<FloatP>> amount)
-        : m_t1(std::move(t1)), m_t2(std::move(t2)), m_amount(std::move(amount))
+        : t1_(std::move(t1)), t2_(std::move(t2)), amount_(std::move(amount))
     {
     }
 
@@ -51,8 +51,7 @@ class MixTexture : public Texture<FloatP>
     bool
     IsConstant() const override
     {
-        return m_t1->IsConstant() && m_t2->IsConstant()
-               && m_amount->IsConstant();
+        return t1_->IsConstant() && t2_->IsConstant() && amount_->IsConstant();
     }
 
     static std::shared_ptr<FloatTexture>
@@ -61,9 +60,9 @@ class MixTexture : public Texture<FloatP>
     CreateColorTexture(const PluginContext &ctx);
 
   private:
-    std::shared_ptr<Texture<FloatP>> m_t1;
-    std::shared_ptr<Texture<FloatP>> m_t2;
-    std::shared_ptr<Texture<FloatP>> m_amount;
+    std::shared_ptr<Texture<FloatP>> t1_;
+    std::shared_ptr<Texture<FloatP>> t2_;
+    std::shared_ptr<Texture<FloatP>> amount_;
 };
 
 } // namespace lux2

@@ -102,7 +102,7 @@ ReadF64(std::istream &is, double &v)
 // GzipWriter.
 
 GzipWriter::GzipWriter(std::ostream &sink, int level)
-    : m_sink(&sink), m_stream(nullptr), m_ok(true)
+    : sink_(&sink), stream_(nullptr), ok_(true)
 {
     auto *zs = new z_stream();
     std::memset(zs, 0, sizeof *zs);
@@ -110,19 +110,19 @@ GzipWriter::GzipWriter(std::ostream &sink, int level)
                      Z_DEFAULT_STRATEGY)
         != Z_OK)
         {
-            m_ok = false;
+            ok_ = false;
             delete zs;
             return;
         }
-    m_stream = zs;
+    stream_ = zs;
 }
 
 GzipWriter::~GzipWriter()
 {
-    if (m_stream)
+    if (stream_)
         {
-            auto *zs = static_cast<z_stream *>(m_stream);
-            if (m_ok)
+            auto *zs = static_cast<z_stream *>(stream_);
+            if (ok_)
                 pump(Z_FINISH);
             deflateEnd(zs);
             delete zs;
@@ -132,7 +132,7 @@ GzipWriter::~GzipWriter()
 void
 GzipWriter::pump(int flush)
 {
-    auto *zs = static_cast<z_stream *>(m_stream);
+    auto *zs = static_cast<z_stream *>(stream_);
     std::vector<char> out(kChunk);
     int ret;
     do
@@ -142,12 +142,12 @@ GzipWriter::pump(int flush)
             ret = deflate(zs, flush);
             if (ret == Z_STREAM_ERROR)
                 {
-                    m_ok = false;
+                    ok_ = false;
                     return;
                 }
             const std::size_t produced = out.size() - zs->avail_out;
             if (produced)
-                PutRaw(*m_sink, out.data(), produced);
+                PutRaw(*sink_, out.data(), produced);
         }
     while (zs->avail_out == 0);
 }
@@ -155,9 +155,9 @@ GzipWriter::pump(int flush)
 void
 GzipWriter::write(const void *data, std::size_t n)
 {
-    if (!m_ok || !data || n == 0)
+    if (!ok_ || !data || n == 0)
         return;
-    auto *zs = static_cast<z_stream *>(m_stream);
+    auto *zs = static_cast<z_stream *>(stream_);
     zs->next_in = static_cast<Bytef *>(const_cast<void *>(data));
     zs->avail_in = static_cast<uInt>(n);
     pump(Z_NO_FLUSH);
@@ -176,7 +176,7 @@ GzipWriter::writeF64(double v)
 void
 GzipWriter::writeFloats(const float *src, std::size_t count)
 {
-    if (!m_ok || !src || count == 0)
+    if (!ok_ || !src || count == 0)
         return;
     write(src, count * sizeof(float));
 }
@@ -184,37 +184,37 @@ GzipWriter::writeFloats(const float *src, std::size_t count)
 // GzipReader.
 
 GzipReader::GzipReader(std::istream &src)
-    : m_src(&src), m_stream(nullptr), m_inBuf(nullptr), m_inAvail(0),
-      m_inPos(0), m_ok(true)
+    : src_(&src), stream_(nullptr), inBuf_(nullptr), inAvail_(0), inPos_(0),
+      ok_(true)
 {
     auto *zs = new z_stream();
     std::memset(zs, 0, sizeof *zs);
     if (inflateInit2(zs, kAutoReadBits) != Z_OK)
         {
-            m_ok = false;
+            ok_ = false;
             delete zs;
             return;
         }
-    m_stream = zs;
-    m_inBuf = new char[kChunk];
+    stream_ = zs;
+    inBuf_ = new char[kChunk];
 }
 
 GzipReader::~GzipReader()
 {
-    if (m_stream)
+    if (stream_)
         {
-            inflateEnd(static_cast<z_stream *>(m_stream));
-            delete static_cast<z_stream *>(m_stream);
+            inflateEnd(static_cast<z_stream *>(stream_));
+            delete static_cast<z_stream *>(stream_);
         }
-    delete[] m_inBuf;
+    delete[] inBuf_;
 }
 
 bool
 GzipReader::read(void *data, std::size_t n)
 {
-    if (!m_ok)
+    if (!ok_)
         return false;
-    auto *zs = static_cast<z_stream *>(m_stream);
+    auto *zs = static_cast<z_stream *>(stream_);
     char *out = static_cast<char *>(data);
     std::size_t got = 0;
     while (got < n)
@@ -225,23 +225,23 @@ GzipReader::read(void *data, std::size_t n)
             // Feed input as needed; refill the buffer from the source.
             if (zs->avail_in == 0)
                 {
-                    m_src->read(m_inBuf, kChunk);
-                    const std::streamsize r = m_src->gcount();
+                    src_->read(inBuf_, kChunk);
+                    const std::streamsize r = src_->gcount();
                     if (r <= 0)
                         {
                             // Source exhausted before the request was
                             // satisfied.
-                            m_ok = false;
+                            ok_ = false;
                             return false;
                         }
-                    zs->next_in = reinterpret_cast<Bytef *>(m_inBuf);
+                    zs->next_in = reinterpret_cast<Bytef *>(inBuf_);
                     zs->avail_in = static_cast<uInt>(r);
                 }
 
             const int ret = inflate(zs, Z_NO_FLUSH);
             if (ret == Z_STREAM_ERROR || ret == Z_DATA_ERROR || ret == Z_ERRNO)
                 {
-                    m_ok = false;
+                    ok_ = false;
                     return false;
                 }
             const std::size_t produced
@@ -249,7 +249,7 @@ GzipReader::read(void *data, std::size_t n)
             got += produced;
             if (ret == Z_STREAM_END && got < n)
                 {
-                    m_ok = false;
+                    ok_ = false;
                     return false;
                 }
         }
@@ -280,8 +280,8 @@ GzipReader::ReadF64(double &v)
 bool
 GzipReader::readFloats(float *dst, std::size_t count)
 {
-    if (!m_ok || !dst || count == 0)
-        return m_ok;
+    if (!ok_ || !dst || count == 0)
+        return ok_;
     return read(dst, count * sizeof(float));
 }
 

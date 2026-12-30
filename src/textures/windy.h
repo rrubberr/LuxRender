@@ -33,7 +33,7 @@ class PluginContext;
 class WindyTexture : public FloatTexture
 {
   public:
-    explicit WindyTexture(const TextureMapping3D &map) : m_map(map) {}
+    explicit WindyTexture(const TextureMapping3D &map) : map_(map) {}
 
     FloatP Evaluate(const DifferentialGeometryP &dg,
                     const SpectrumWavelengthsP &sw,
@@ -46,7 +46,7 @@ class WindyTexture : public FloatTexture
     CreateFloatTexture(const PluginContext &ctx);
 
   private:
-    TextureMapping3D m_map;
+    TextureMapping3D map_;
 };
 
 } // namespace lux2

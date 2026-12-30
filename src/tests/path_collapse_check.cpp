@@ -65,16 +65,16 @@ Check(bool cond, const char *what)
 class LuminanceProbe : public Film
 {
   public:
-    LuminanceProbe(int xres, int yres) : m_xres(xres), m_yres(yres) {}
+    LuminanceProbe(int xres, int yres) : xres_(xres), yres_(yres) {}
     int
     XRes() const override
     {
-        return m_xres;
+        return xres_;
     }
     int
     YRes() const override
     {
-        return m_yres;
+        return yres_;
     }
     void
     Splat(const FloatP &, const FloatP &, const SWCSpectrumP &L,
@@ -92,8 +92,8 @@ class LuminanceProbe : public Film
         for (size_t i = 0; i < PACKET_WIDTH; ++i)
             if (actArr[i] != 0u && enoki::isfinite(lumArr[i]))
                 {
-                    m_sum += double(lumArr[i]);
-                    m_count += 1.0;
+                    sum_ += double(lumArr[i]);
+                    count_ += 1.0;
                 }
     }
     void
@@ -101,8 +101,8 @@ class LuminanceProbe : public Film
     {
         if (auto *o = dynamic_cast<LuminanceProbe *>(other))
             {
-                m_sum += o->m_sum;
-                m_count += o->m_count;
+                sum_ += o->sum_;
+                count_ += o->count_;
             }
     }
     bool
@@ -117,17 +117,17 @@ class LuminanceProbe : public Film
     double
     SampleCount() const
     {
-        return m_count;
+        return count_;
     }
     double
     Mean() const
     {
-        return m_count > 0.0 ? m_sum / m_count : 0.0;
+        return count_ > 0.0 ? sum_ / count_ : 0.0;
     }
 
   private:
-    int m_xres, m_yres;
-    double m_sum = 0.0, m_count = 0.0;
+    int xres_, yres_;
+    double sum_ = 0.0, count_ = 0.0;
 };
 
 // Build a scene: an emissive sphere behind a front plane of material `frontMat`

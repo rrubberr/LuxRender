@@ -40,7 +40,7 @@ class ConductorFresnel : public FresnelTexture
 {
   public:
     explicit ConductorFresnel(std::shared_ptr<FresnelTexture> inner)
-        : m_inner(std::move(inner))
+        : inner_(std::move(inner))
     {
     }
 
@@ -48,7 +48,7 @@ class ConductorFresnel : public FresnelTexture
     Evaluate(const DifferentialGeometryP &dg, const SpectrumWavelengthsP &sw,
              MaskP active = MaskP(true)) const override
     {
-        FresnelGeneralP f = m_inner->Evaluate(dg, sw, active);
+        FresnelGeneralP f = inner_->Evaluate(dg, sw, active);
         // Legacy FresnelConductor FrCond(|cosThetaH|).
         f.model = FresnelModel::Conductor;
         return f;
@@ -57,11 +57,11 @@ class ConductorFresnel : public FresnelTexture
     bool
     IsConstant() const override
     {
-        return m_inner->IsConstant();
+        return inner_->IsConstant();
     }
 
   private:
-    std::shared_ptr<FresnelTexture> m_inner;
+    std::shared_ptr<FresnelTexture> inner_;
 };
 } // namespace
 

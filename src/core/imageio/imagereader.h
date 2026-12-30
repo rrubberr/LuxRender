@@ -39,42 +39,40 @@ class ImageData
         FLOAT_TYPE
     };
 
-    ImageData() : m_width(0), m_height(0), m_type(FLOAT_TYPE), m_noChannels(0)
-    {
-    }
+    ImageData() : width_(0), height_(0), type_(FLOAT_TYPE), noChannels_(0) {}
 
     ImageData(int width, int height, PixelDataType type, int noChannels,
               std::vector<std::uint8_t> &&data)
-        : m_width(width), m_height(height), m_type(type),
-          m_noChannels(noChannels), m_data(std::move(data))
+        : width_(width), height_(height), type_(type), noChannels_(noChannels),
+          data_(std::move(data))
     {
     }
 
     int
     Width() const
     {
-        return m_width;
+        return width_;
     }
     int
     Height() const
     {
-        return m_height;
+        return height_;
     }
     int
     Channels() const
     {
-        return m_noChannels;
+        return noChannels_;
     }
     PixelDataType
     Type() const
     {
-        return m_type;
+        return type_;
     }
 
     std::size_t
     BytesPerChannel() const
     {
-        switch (m_type)
+        switch (type_)
             {
             case UNSIGNED_CHAR_TYPE:
                 return 1;
@@ -89,12 +87,12 @@ class ImageData
     const void *
     Data() const
     {
-        return m_data.data();
+        return data_.data();
     }
     void *
     Data()
     {
-        return m_data.data();
+        return data_.data();
     }
 
     // Pixel accessors, valid only when the type matches the accessor.
@@ -118,20 +116,20 @@ class ImageData
     std::size_t
     Index(int x, int y, int c) const
     {
-        return (std::size_t(y) * m_width + x) * m_noChannels + c;
+        return (std::size_t(y) * width_ + x) * noChannels_ + c;
     }
 
     template <typename T>
     const T *
     ChannelPtr() const
     {
-        return reinterpret_cast<const T *>(m_data.data());
+        return reinterpret_cast<const T *>(data_.data());
     }
 
-    int m_width, m_height;
-    PixelDataType m_type;
-    int m_noChannels;
-    std::vector<std::uint8_t> m_data;
+    int width_, height_;
+    PixelDataType type_;
+    int noChannels_;
+    std::vector<std::uint8_t> data_;
 };
 
 } // namespace lux2

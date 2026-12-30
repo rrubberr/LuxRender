@@ -32,7 +32,7 @@ class ContrastOp : public ToneMap
 {
   public:
     explicit ContrastOp(float displayAdaptationY)
-        : m_displayAdaptationY(displayAdaptationY)
+        : displayAdaptationY_(displayAdaptationY)
     {
     }
     virtual ~ContrastOp() {}
@@ -43,7 +43,7 @@ class ContrastOp : public ToneMap
     static std::unique_ptr<ToneMap> CreateToneMap(const ParamSet &ps);
 
   private:
-    const float m_displayAdaptationY;
+    const float displayAdaptationY_;
 };
 } // namespace lux2
 

@@ -39,7 +39,7 @@ ScatterMaterial::coefficients(const DifferentialGeometryP &dg,
 {
     // Legacy ScatterMaterial::GetBSDF evaluates Kd with NO clamp (unlike
     // matte). g is clamped to [-1,1] before deriving Schlick k.
-    *R = m_Kd->Evaluate(dg, sw, active);
+    *R = Kd_->Evaluate(dg, sw, active);
     const FloatP g = enoki::clamp(anisotropy_->Evaluate(dg, sw, active),
                                   FloatP(-1.f), FloatP(1.f));
     // Legacy SchlickScatter ctor: k = g * (1.55 - 0.55 * g^2).
@@ -76,7 +76,7 @@ ScatterMaterial::SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
 
     enoki::masked(sample->wi, active) = wi;
     enoki::masked(sample->f, active)
-        = applyEnergyCap(select(ok, f, SWCSpectrumP(0.f)), m_energyCap);
+        = applyEnergyCap(select(ok, f, SWCSpectrumP(0.f)), energyCap_);
     enoki::masked(sample->pdf, active) = select(ok, pdf, FloatP(0.f));
     enoki::masked(sample->eta, active) = FloatP(1.f);
     enoki::masked(sample->sampledType, active)
@@ -125,7 +125,7 @@ ScatterMaterial::Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
     const MaskP ok = active && diffuse;
 
     enoki::masked(out->f, active)
-        = applyEnergyCap(select(ok, f, SWCSpectrumP(0.f)), m_energyCap);
+        = applyEnergyCap(select(ok, f, SWCSpectrumP(0.f)), energyCap_);
     // Solid angle phase densities for MIS where Schlick is symmetric.
     enoki::masked(out->pdf, active) = select(ok, phase, FloatP(0.f));
     enoki::masked(out->pdfRev, active) = select(ok, phase, FloatP(0.f));

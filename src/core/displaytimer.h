@@ -50,14 +50,14 @@ class DisplayTimer
   private:
     void Run();
 
-    Film &m_film;
-    RenderStatistics *m_stats;
+    Film &film_;
+    RenderStatistics *stats_;
 
-    std::thread m_thread;
-    std::atomic<bool> m_stop{ false };
-    bool m_joined = false;
-    std::mutex m_mutex;
-    std::condition_variable m_cv;
+    std::thread thread_;
+    std::atomic<bool> stop_{ false };
+    bool joined_ = false;
+    std::mutex mutex_;
+    std::condition_variable cv_;
 };
 
 } // namespace lux2

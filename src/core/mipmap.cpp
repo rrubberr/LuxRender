@@ -110,16 +110,16 @@ ResampleWeights(int oldres, int newres)
 
 MIPMap::MIPMap(ImageFilterType type, int xres, int yres, int channels,
                const float *data, float maxAniso, ImageWrap wrapMode)
-    : m_filterType(type), m_wrapMode(wrapMode), m_maxAniso(maxAniso),
-      m_channels(channels)
+    : filterType_(type), wrapMode_(wrapMode), maxAniso_(maxAniso),
+      channels_(channels)
 {
     if (xres <= 0 || yres <= 0 || channels < 1 || channels > 4 || !data)
         {
             LOG(LUX_ERROR, LUX_BADFILE) << "MIPMap: invalid image dimensions";
             // Degenerate 1x1 white map so lookups stay safe.
-            m_single.us = m_single.vs = 1;
-            m_single.data.assign(channels, 1.f);
-            m_singleUs = m_singleVs = 1;
+            single_.us = single_.vs = 1;
+            single_.data.assign(channels, 1.f);
+            singleUs_ = singleVs_ = 1;
             return;
         }
 
@@ -128,11 +128,11 @@ MIPMap::MIPMap(ImageFilterType type, int xres, int yres, int channels,
     if (!pyramid)
         {
             // NEAREST / BILINEAR single map, no resample.
-            m_single.us = xres;
-            m_single.vs = yres;
-            m_single.data.assign(data, data + size_t(xres) * yres * channels);
-            m_singleUs = xres;
-            m_singleVs = yres;
+            single_.us = xres;
+            single_.vs = yres;
+            single_.data.assign(data, data + size_t(xres) * yres * channels);
+            singleUs_ = xres;
+            singleVs_ = yres;
             return;
         }
 
@@ -236,19 +236,19 @@ MIPMap::MIPMap(ImageFilterType type, int xres, int yres, int channels,
         }
 
     const int nLevels = 1 + std::max(0, Log2Int(float(std::max(xres, yres))));
-    m_levels.resize(nLevels);
-    m_levels[0].us = xres;
-    m_levels[0].vs = yres;
-    m_levels[0].data.assign(img, img + size_t(xres) * yres * channels);
+    levels_.resize(nLevels);
+    levels_[0].us = xres;
+    levels_[0].vs = yres;
+    levels_[0].data.assign(img, img + size_t(xres) * yres * channels);
 
     for (int i = 1; i < nLevels; ++i)
         {
-            const int sRes = std::max(1, m_levels[i - 1].us / 2);
-            const int tRes = std::max(1, m_levels[i - 1].vs / 2);
-            m_levels[i].us = sRes;
-            m_levels[i].vs = tRes;
-            m_levels[i].data.resize(size_t(sRes) * tRes * channels);
-            const Level &prev = m_levels[i - 1];
+            const int sRes = std::max(1, levels_[i - 1].us / 2);
+            const int tRes = std::max(1, levels_[i - 1].vs / 2);
+            levels_[i].us = sRes;
+            levels_[i].vs = tRes;
+            levels_[i].data.resize(size_t(sRes) * tRes * channels);
+            const Level &prev = levels_[i - 1];
             for (int t = 0; t < tRes; ++t)
                 {
                     for (int s = 0; s < sRes; ++s)
@@ -280,7 +280,7 @@ MIPMap::MIPMap(ImageFilterType type, int xres, int yres, int channels,
                                                              + (2 * s + 1))
                                                                 * channels
                                                             + c];
-                                    m_levels[i]
+                                    levels_[i]
                                         .data[(size_t(t) * sRes + s) * channels
                                               + c] = v;
                                 }
@@ -292,9 +292,9 @@ MIPMap::MIPMap(ImageFilterType type, int xres, int yres, int channels,
 void
 MIPMap::ApplyWrap(int level, int &s, int &t, bool &inside) const
 {
-    const Level &l = m_levels.empty() ? m_single : m_levels[level];
+    const Level &l = levels_.empty() ? single_ : levels_[level];
     inside = true;
-    switch (m_wrapMode)
+    switch (wrapMode_)
         {
         case ImageWrap::Repeat:
             s = Mod(s, l.us);
@@ -317,17 +317,17 @@ MIPMap::Texel(int level, int s, int t, float out[4]) const
 {
     bool inside = true;
     ApplyWrap(level, s, t, inside);
-    const Level &l = m_levels[level];
+    const Level &l = levels_[level];
     if (!inside)
         {
-            const float fill = (m_wrapMode == ImageWrap::White) ? 1.f : 0.f;
+            const float fill = (wrapMode_ == ImageWrap::White) ? 1.f : 0.f;
             for (int c = 0; c < 4; ++c)
-                out[c] = (c < m_channels) ? fill : 1.f;
+                out[c] = (c < channels_) ? fill : 1.f;
             return;
         }
-    const float *px = &l.data[(size_t(t) * l.us + s) * m_channels];
+    const float *px = &l.data[(size_t(t) * l.us + s) * channels_];
     for (int c = 0; c < 4; ++c)
-        out[c] = (c < m_channels) ? px[c] : 1.f;
+        out[c] = (c < channels_) ? px[c] : 1.f;
 }
 
 void
@@ -337,22 +337,21 @@ MIPMap::TexelSingle(int s, int t, float out[4]) const
     ApplyWrap(0, s, t, inside);
     if (!inside)
         {
-            const float fill = (m_wrapMode == ImageWrap::White) ? 1.f : 0.f;
+            const float fill = (wrapMode_ == ImageWrap::White) ? 1.f : 0.f;
             for (int c = 0; c < 4; ++c)
-                out[c] = (c < m_channels) ? fill : 1.f;
+                out[c] = (c < channels_) ? fill : 1.f;
             return;
         }
-    const float *px
-        = &m_single.data[(size_t(t) * m_single.us + s) * m_channels];
+    const float *px = &single_.data[(size_t(t) * single_.us + s) * channels_];
     for (int c = 0; c < 4; ++c)
-        out[c] = (c < m_channels) ? px[c] : 1.f;
+        out[c] = (c < channels_) ? px[c] : 1.f;
 }
 
 void
 MIPMap::Triangle(int level, float s, float t, float out[4]) const
 {
-    level = enoki::clamp(level, 0, int(m_levels.size()) - 1);
-    const Level &l = m_levels[level];
+    level = enoki::clamp(level, 0, int(levels_.size()) - 1);
+    const Level &l = levels_[level];
     s *= l.us;
     t *= l.vs;
     s -= .5f;
@@ -376,8 +375,8 @@ MIPMap::Triangle(int level, float s, float t, float out[4]) const
 void
 MIPMap::TriangleSingle(float s, float t, float out[4]) const
 {
-    s *= m_single.us;
-    t *= m_single.vs;
+    s *= single_.us;
+    t *= single_.vs;
     s -= .5f;
     t -= .5f;
     const int s0 = Floor2Int(s), t0 = Floor2Int(t);
@@ -399,8 +398,8 @@ MIPMap::TriangleSingle(float s, float t, float out[4]) const
 void
 MIPMap::Nearest(float s, float t, float out[4]) const
 {
-    s *= m_single.us;
-    t *= m_single.vs;
+    s *= single_.us;
+    t *= single_.vs;
     s -= .5f;
     t -= .5f;
     TexelSingle(Floor2Int(s), Floor2Int(t), out);
@@ -410,22 +409,22 @@ void
 MIPMap::LookupRGB(float s, float t, float width, float out[3]) const
 {
     float px[4];
-    if (m_levels.empty())
+    if (levels_.empty())
         {
-            if (m_filterType == ImageFilterType::Nearest)
+            if (filterType_ == ImageFilterType::Nearest)
                 Nearest(s, t, px);
             else
                 TriangleSingle(s, t, px);
         }
     else
         {
-            const int nLevels = int(m_levels.size());
+            const int nLevels = int(levels_.size());
             const float level = nLevels - 1 + std::log2(std::max(width, 1e-8f));
             if (level < 0.f)
                 Triangle(0, s, t, px);
             else if (level >= nLevels - 1)
-                Texel(nLevels - 1, Floor2Int(s * m_levels[nLevels - 1].us),
-                      Floor2Int(t * m_levels[nLevels - 1].vs), px);
+                Texel(nLevels - 1, Floor2Int(s * levels_[nLevels - 1].us),
+                      Floor2Int(t * levels_[nLevels - 1].vs), px);
             else
                 {
                     const int iLevel = Floor2Int(level);
@@ -438,28 +437,28 @@ MIPMap::LookupRGB(float s, float t, float width, float out[3]) const
                 }
         }
     out[0] = px[0];
-    out[1] = m_channels >= 3 ? px[1] : px[0];
-    out[2] = m_channels >= 3 ? px[2] : px[0];
+    out[1] = channels_ >= 3 ? px[1] : px[0];
+    out[2] = channels_ >= 3 ? px[2] : px[0];
 }
 
 void
 MIPMap::LookupRGBA(float s, float t, float width, float out[4]) const
 {
-    if (m_levels.empty())
+    if (levels_.empty())
         {
-            if (m_filterType == ImageFilterType::Nearest)
+            if (filterType_ == ImageFilterType::Nearest)
                 Nearest(s, t, out);
             else
                 TriangleSingle(s, t, out);
             return;
         }
-    const int nLevels = int(m_levels.size());
+    const int nLevels = int(levels_.size());
     const float level = nLevels - 1 + std::log2(std::max(width, 1e-8f));
     if (level < 0.f)
         Triangle(0, s, t, out);
     else if (level >= nLevels - 1)
-        Texel(nLevels - 1, Floor2Int(s * m_levels[nLevels - 1].us),
-              Floor2Int(t * m_levels[nLevels - 1].vs), out);
+        Texel(nLevels - 1, Floor2Int(s * levels_[nLevels - 1].us),
+              Floor2Int(t * levels_[nLevels - 1].vs), out);
     else
         {
             const int iLevel = Floor2Int(level);
@@ -501,7 +500,7 @@ MIPMap::LookupFloat(TexChannel ch, float s, float t, float width) const
 {
     float px[4];
     LookupRGBA(s, t, width, px);
-    return ChannelValue(px, m_channels, ch);
+    return ChannelValue(px, channels_, ch);
 }
 
 void
@@ -509,27 +508,27 @@ MIPMap::DiscardMipmaps(int n)
 {
     for (int i = 0; i < n; ++i)
         {
-            if (m_levels.size() <= 1)
+            if (levels_.size() <= 1)
                 return;
-            m_levels.erase(m_levels.begin());
+            levels_.erase(levels_.begin());
         }
 }
 
 void
 MIPMap::GetMinMax(TexChannel ch, float *minValue, float *maxValue) const
 {
-    const Level &map = m_levels.empty() ? m_single : m_levels[0];
+    const Level &map = levels_.empty() ? single_ : levels_[0];
     float minv = INF_F, maxv = -INF_F;
     for (int t = 0; t < map.vs; ++t)
         {
             for (int s = 0; s < map.us; ++s)
                 {
                     const float *px
-                        = &map.data[(size_t(t) * map.us + s) * m_channels];
-                    float tmp[4] = { px[0], m_channels >= 2 ? px[1] : px[0],
-                                     m_channels >= 3 ? px[2] : px[0],
-                                     m_channels >= 4 ? px[3] : 1.f };
-                    const float v = ChannelValue(tmp, m_channels, ch);
+                        = &map.data[(size_t(t) * map.us + s) * channels_];
+                    float tmp[4] = { px[0], channels_ >= 2 ? px[1] : px[0],
+                                     channels_ >= 3 ? px[2] : px[0],
+                                     channels_ >= 4 ? px[3] : 1.f };
+                    const float v = ChannelValue(tmp, channels_, ch);
                     minv = std::min(minv, v);
                     maxv = std::max(maxv, v);
                 }

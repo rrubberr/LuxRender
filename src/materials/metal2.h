@@ -49,9 +49,8 @@ class Metal2Material : public Material, public BSDF
                    std::shared_ptr<FloatTexture> nv,
                    std::shared_ptr<FloatTexture> bumpMap = nullptr,
                    float energyCap = 0.f)
-        : m_fresnel(std::move(fresnel)), m_nu(std::move(nu)),
-          m_nv(std::move(nv)), m_bumpMap(std::move(bumpMap)),
-          m_energyCap(energyCap)
+        : fresnel_(std::move(fresnel)), nu_(std::move(nu)), nv_(std::move(nv)),
+          bumpMap_(std::move(bumpMap)), energyCap_(energyCap)
     {
     }
 
@@ -88,19 +87,19 @@ class Metal2Material : public Material, public BSDF
     void
     ApplyBump(DifferentialGeometryP *dg, MaskP active) const override
     {
-        applyBump(m_bumpMap.get(), dg, active);
+        applyBump(bumpMap_.get(), dg, active);
     }
 
     static std::shared_ptr<Material> CreateMaterial(const PluginContext &ctx);
 
   private:
-    std::shared_ptr<FresnelTexture> m_fresnel;
-    std::shared_ptr<FloatTexture> m_nu;
-    std::shared_ptr<FloatTexture> m_nv;
+    std::shared_ptr<FresnelTexture> fresnel_;
+    std::shared_ptr<FloatTexture> nu_;
+    std::shared_ptr<FloatTexture> nv_;
     // Optional bump/normal map (null = off).
-    std::shared_ptr<FloatTexture> m_bumpMap;
+    std::shared_ptr<FloatTexture> bumpMap_;
     // Biased cap on throughput f (0 = off).
-    float m_energyCap;
+    float energyCap_;
 };
 
 } // namespace lux2

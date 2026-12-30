@@ -29,12 +29,12 @@ namespace lux2
 {
 
 EqualEnergyTexture::EqualEnergyTexture(float energy)
-    : m_energy(energy), m_value(FloatP(energy))
+    : energy_(energy), value_(FloatP(energy))
 {
     // Legacy Y() == EqualSPD(e).Y() is a flat 2 sample table over [380,720].
     const float flat[2] = { energy, energy };
     RegularSPDTable spd(WAVELENGTH_START, WAVELENGTH_END, flat, 2);
-    m_lum = spd.Luminance();
+    lum_ = spd.Luminance();
 }
 
 std::shared_ptr<ColorTexture>

@@ -33,9 +33,9 @@ class GlareEffect final : public FilmEffect
   public:
     GlareEffect(bool enabled, float amount, float radius, int blades,
                 float threshold)
-        : m_enabled(enabled), m_amount(amount), m_radius(radius),
-          m_blades(blades < 1 ? 1 : blades), m_threshold(threshold),
-          m_dirty(enabled)
+        : enabled_(enabled), amount_(amount), radius_(radius),
+          blades_(blades < 1 ? 1 : blades), threshold_(threshold),
+          dirty_(enabled)
     {
     }
 
@@ -60,8 +60,8 @@ class GlareEffect final : public FilmEffect
     void
     ForceUpdate() override
     {
-        if (m_enabled)
-            m_dirty = true;
+        if (enabled_)
+            dirty_ = true;
     }
 
     static std::unique_ptr<FilmEffect> CreateFilmEffect(const ParamSet &ps);
@@ -77,26 +77,26 @@ class GlareEffect final : public FilmEffect
     bool RebuildMap(const std::vector<XYZColor> &src, int w, int h,
                     float absThreshold);
 
-    bool m_enabled;
-    float m_amount, m_radius;
-    int m_blades;
-    float m_threshold;
+    bool enabled_;
+    float amount_, radius_;
+    int blades_;
+    float threshold_;
 
     // Map mode state.
-    bool m_useMap = false;
-    std::string m_pupilFile, m_lashesFile;
+    bool useMap_ = false;
+    std::string pupilFile_, lashesFile_;
 
     // Cached kernel spectrum K-hat at padded frame size.
-    bool m_kernelValid = false;
-    std::string m_kernelPupil, m_kernelLashes;
-    int m_kernelW = 0, m_kernelH = 0;
-    std::vector<float> m_kernelRe, m_kernelIm;
+    bool kernelValid_ = false;
+    std::string kernelPupil_, kernelLashes_;
+    int kernelW_ = 0, kernelH_ = 0;
+    std::vector<float> kernelRe_, kernelIm_;
 
     // Persistent layer.
-    bool m_dirty = false;
-    bool m_haveLayer = false;
-    int m_layerW = 0, m_layerH = 0;
-    std::vector<XYZColor> m_layer;
+    bool dirty_ = false;
+    bool haveLayer_ = false;
+    int layerW_ = 0, layerH_ = 0;
+    std::vector<XYZColor> layer_;
 };
 
 } // namespace lux2

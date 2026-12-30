@@ -47,31 +47,31 @@ RoundPow2(uint32_t count)
 } // namespace
 
 LDSampler::LDSampler(uint32_t sampleCount, uint64_t baseSeed)
-    : m_sampleCount(RoundPow2(sampleCount)), m_dimensionIndex(0),
-      m_sampleIndex(0), m_baseSeed(baseSeed)
+    : sampleCount_(RoundPow2(sampleCount)), dimensionIndex_(0), sampleIndex_(0),
+      baseSeed_(baseSeed)
 {
-    m_scrambleSeed = UInt32P(0u);
+    scrambleSeed_ = UInt32P(0u);
 }
 
 void
 LDSampler::Seed(uint64_t seedOffset, size_t wavefrontSize)
 {
-    m_dimensionIndex = 0u;
-    m_sampleIndex = 0u;
+    dimensionIndex_ = 0u;
+    sampleIndex_ = 0u;
     (void)wavefrontSize;
 
     // Unique seed per (sequence, lane).
     const UInt32P laneIdx = enoki::arange<UInt32P>();
-    const UInt32P seq = UInt32P(uint32_t(m_baseSeed & 0xffffffffu))
+    const UInt32P seq = UInt32P(uint32_t(baseSeed_ & 0xffffffffu))
                         + UInt32P(uint32_t(seedOffset));
-    m_scrambleSeed = sample_tea_32(seq, laneIdx);
+    scrambleSeed_ = sample_tea_32(seq, laneIdx);
 }
 
 void
 LDSampler::Advance()
 {
-    m_dimensionIndex = 0u;
-    m_sampleIndex++;
+    dimensionIndex_ = 0u;
+    sampleIndex_++;
 }
 
 FloatP
@@ -80,7 +80,7 @@ LDSampler::Get1D(const UInt32P &seed, const UInt32P &sidx, const UInt32P &dim,
 {
     // Shuffle the sample order per dimension, then bit reverse.
     const UInt32P permSeed = seed + dim;
-    const UInt32P i = permute(sidx, m_sampleCount, permSeed);
+    const UInt32P i = permute(sidx, sampleCount_, permSeed);
     const UInt32P scramble = sample_tea_32(seed, SCRAMBLE_1D);
     return radical_inverse_2(i, scramble);
 }
@@ -91,7 +91,7 @@ LDSampler::Get2D(const UInt32P &seed, const UInt32P &sidx, const UInt32P &dim,
 {
     // One stream with two components via scramble.
     const UInt32P permSeed = seed + dim;
-    const UInt32P i = permute(sidx, m_sampleCount, permSeed);
+    const UInt32P i = permute(sidx, sampleCount_, permSeed);
     const UInt32P scrambleX = sample_tea_32(seed, SCRAMBLE_2D_X);
     const UInt32P scrambleY = sample_tea_32(seed, SCRAMBLE_2D_Y);
 
@@ -105,18 +105,18 @@ FloatP
 LDSampler::Next1D(MaskP active)
 {
     // Sequential view of current (scramble, sampleIndex, dimensionIndex).
-    const UInt32P dim(m_dimensionIndex);
-    FloatP v = Get1D(m_scrambleSeed, UInt32P(m_sampleIndex), dim, active);
-    ++m_dimensionIndex;
+    const UInt32P dim(dimensionIndex_);
+    FloatP v = Get1D(scrambleSeed_, UInt32P(sampleIndex_), dim, active);
+    ++dimensionIndex_;
     return v;
 }
 
 Point2fP
 LDSampler::Next2D(MaskP active)
 {
-    const UInt32P dim(m_dimensionIndex);
-    Point2fP v = Get2D(m_scrambleSeed, UInt32P(m_sampleIndex), dim, active);
-    ++m_dimensionIndex;
+    const UInt32P dim(dimensionIndex_);
+    Point2fP v = Get2D(scrambleSeed_, UInt32P(sampleIndex_), dim, active);
+    ++dimensionIndex_;
     return v;
 }
 

@@ -36,7 +36,7 @@ class FresnelColorTexture : public FresnelTexture
 {
   public:
     explicit FresnelColorTexture(std::shared_ptr<ColorTexture> color)
-        : m_color(std::move(color))
+        : color_(std::move(color))
     {
     }
 
@@ -44,7 +44,7 @@ class FresnelColorTexture : public FresnelTexture
     Evaluate(const DifferentialGeometryP &dg, const SpectrumWavelengthsP &sw,
              MaskP active) const override
     {
-        const SWCSpectrumP c = m_color->Evaluate(dg, sw, active);
+        const SWCSpectrumP c = color_->Evaluate(dg, sw, active);
         FresnelGeneralP f;
         f.eta = FresnelApproxEta(c);
         f.k = FresnelApproxK(c);
@@ -55,14 +55,14 @@ class FresnelColorTexture : public FresnelTexture
     const std::shared_ptr<ColorTexture> &
     GetColorTexture() const
     {
-        return m_color;
+        return color_;
     }
 
     static std::shared_ptr<FresnelTexture>
     CreateFresnelTexture(const PluginContext &ctx);
 
   private:
-    std::shared_ptr<ColorTexture> m_color;
+    std::shared_ptr<ColorTexture> color_;
 };
 
 } // namespace lux2

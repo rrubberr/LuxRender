@@ -59,11 +59,11 @@ class SamplerRenderer : public Renderer
     Pause() override
     {
         RenderState expected = RenderState::Run;
-        if (!m_state.compare_exchange_strong(expected, RenderState::Pause))
+        if (!state_.compare_exchange_strong(expected, RenderState::Pause))
             return; // already paused/terminating/done
-        while (!m_parked.load(std::memory_order_acquire))
+        while (!parked_.load(std::memory_order_acquire))
             {
-                const RenderState s = m_state.load(std::memory_order_acquire);
+                const RenderState s = state_.load(std::memory_order_acquire);
                 if (s == RenderState::Done || s == RenderState::Terminate)
                     break;
                 std::this_thread::sleep_for(std::chrono::microseconds(200));
@@ -73,30 +73,30 @@ class SamplerRenderer : public Renderer
     Resume() override
     {
         RenderState expected = RenderState::Pause;
-        m_state.compare_exchange_strong(expected, RenderState::Run);
+        state_.compare_exchange_strong(expected, RenderState::Run);
     }
     void
     Terminate() override
     {
-        m_state.store(RenderState::Terminate);
+        state_.store(RenderState::Terminate);
     }
     bool
     IsRendering() const override
     {
-        return m_state.load() == RenderState::Run;
+        return state_.load() == RenderState::Run;
     }
     RenderState
     State() const
     {
-        return m_state.load();
+        return state_.load();
     }
 
     static std::shared_ptr<Renderer> CreateRenderer(const PluginContext &ctx);
 
   private:
-    std::atomic<RenderState> m_state{ RenderState::Run };
+    std::atomic<RenderState> state_{ RenderState::Run };
     // Set by the render loop while it waits in the Pause state.
-    std::atomic<bool> m_parked{ false };
+    std::atomic<bool> parked_{ false };
 };
 
 } // namespace lux2

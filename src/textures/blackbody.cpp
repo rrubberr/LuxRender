@@ -36,9 +36,9 @@ BlackBodyTexture::BlackBodyTexture(float tempK)
     float samples[BLACKBODY_SAMPLES];
     BuildBlackbodySPD(tempK, samples);
 
-    m_spd = RegularSPDTable(WAVELENGTH_START, WAVELENGTH_END, samples,
-                            BLACKBODY_SAMPLES);
-    m_lum = m_spd.Luminance();
+    spd_ = RegularSPDTable(WAVELENGTH_START, WAVELENGTH_END, samples,
+                           BLACKBODY_SAMPLES);
+    lum_ = spd_.Luminance();
 }
 
 std::shared_ptr<ColorTexture>

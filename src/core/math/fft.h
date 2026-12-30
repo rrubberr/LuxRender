@@ -108,7 +108,7 @@ class FFTPlan
     using V = fft_detail::V;
 
     // n must be a power of two >= 2.
-    explicit FFTPlan(int n) : count_(n), m_twRe(size_t(n)), m_twIm(size_t(n))
+    explicit FFTPlan(int n) : count_(n), twRe_(size_t(n)), twIm_(size_t(n))
     {
         assert(IsPowerOfTwo(n) && n >= 2);
         // e^{-2 pi i k / n}, built one packet at a time.
@@ -118,10 +118,8 @@ class FFTPlan
                 const V idx = enoki::arange<V>() + V(float(k));
                 const V ang = idx * step;
                 const MaskP tail = idx < V(float(n));
-                enoki::store_unaligned(m_twRe.data() + k, enoki::cos(ang),
-                                       tail);
-                enoki::store_unaligned(m_twIm.data() + k, enoki::sin(ang),
-                                       tail);
+                enoki::store_unaligned(twRe_.data() + k, enoki::cos(ang), tail);
+                enoki::store_unaligned(twIm_.data() + k, enoki::sin(ang), tail);
             }
     }
 
@@ -146,11 +144,11 @@ class FFTPlan
                 const int m = len / 4;
                 for (int p = 0; p < m; ++p)
                     {
-                        const float w1r = m_twRe[p * s], w1i = m_twIm[p * s];
-                        const float w2r = m_twRe[2 * p * s],
-                                    w2i = m_twIm[2 * p * s];
-                        const float w3r = m_twRe[3 * p * s],
-                                    w3i = m_twIm[3 * p * s];
+                        const float w1r = twRe_[p * s], w1i = twIm_[p * s];
+                        const float w2r = twRe_[2 * p * s],
+                                    w2i = twIm_[2 * p * s];
+                        const float w3r = twRe_[3 * p * s],
+                                    w3i = twIm_[3 * p * s];
                         for (int q = 0; q < s; ++q)
                             {
                                 const CVec a{ xR[q + s * p], xI[q + s * p] };
@@ -224,14 +222,14 @@ class FFTPlan
   private:
     int count_;
     // e^{-2 pi i k / n}
-    std::vector<float> m_twRe, m_twIm;
+    std::vector<float> twRe_, twIm_;
 };
 
 // 2D complex DFT over separate float planes of size W * H.
 class FFT2DPlan
 {
   public:
-    FFT2DPlan(int w, int h) : m_rows(w), m_cols(h), width_(w), height_(h)
+    FFT2DPlan(int w, int h) : rows_(w), cols_(h), width_(w), height_(h)
     {
         assert(IsPowerOfTwo(w) && w >= fft_detail::kLanes);
         assert(IsPowerOfTwo(h) && h >= fft_detail::kLanes);
@@ -286,7 +284,7 @@ class FFT2DPlan
                                             si[x0 + k] = vi[k];
                                         }
                                 }
-                            m_rows.Forward(sr.data(), si.data(), scr.data());
+                            rows_.Forward(sr.data(), si.data(), scr.data());
                             for (int x0 = 0; x0 < W; x0 += kLanes)
                                 {
                                     V vr[kLanes], vi[kLanes];
@@ -327,7 +325,7 @@ class FFT2DPlan
                                     sr[y] = enoki::load_unaligned<V>(re + o);
                                     si[y] = enoki::load_unaligned<V>(im + o);
                                 }
-                            m_cols.Forward(sr.data(), si.data(), scr.data());
+                            cols_.Forward(sr.data(), si.data(), scr.data());
                             for (int y = 0; y < H; ++y)
                                 {
                                     const size_t o = size_t(y) * W + x0;
@@ -358,7 +356,7 @@ class FFT2DPlan
     }
 
   private:
-    FFTPlan m_rows, m_cols;
+    FFTPlan rows_, cols_;
     int width_, height_;
 };
 

@@ -46,7 +46,7 @@ ContrastOp::Map(std::vector<XYZColor> &xyz, int xRes, int yRes,
     Ywa = nPixels > 0 ? std::exp(Ywa / float(nPixels)) : 1.f;
 
     const float numerator
-        = 1.219f + std::pow(std::max(m_displayAdaptationY, 0.f), 0.4f);
+        = 1.219f + std::pow(std::max(displayAdaptationY_, 0.f), 0.4f);
     const float denominator = 1.219f + std::pow(Ywa, 0.4f);
     if (denominator <= 0.f || maxDisplayY <= 0.f)
         return;

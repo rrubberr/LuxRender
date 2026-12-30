@@ -36,7 +36,7 @@ ColorDepthTexture::Evaluate(const DifferentialGeometryP &dg,
                             const SpectrumWavelengthsP &sw, MaskP active) const
 {
     // Legacy Ln(color->Evaluate(sw, dg).Clamp(1e-9f, 1.f)) / d.
-    const FloatP c = m_color->Evaluate(dg, sw, active);
+    const FloatP c = color_->Evaluate(dg, sw, active);
     return enoki::log(clamp(c, FloatP(1e-9f), FloatP(1.f))) / FloatP(depth_);
 }
 

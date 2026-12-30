@@ -35,13 +35,13 @@ ExponentialTexture::Evaluate(const DifferentialGeometryP &dg,
                              const SpectrumWavelengthsP & /*sw*/,
                              MaskP active) const
 {
-    const Point3fP P = m_map.Map(dg, active);
+    const Point3fP P = map_.Map(dg, active);
     const Vector3fP d = P
-                        - Point3fP(FloatP(m_origin.x()), FloatP(m_origin.y()),
-                                   FloatP(m_origin.z()));
-    const Vector3fP up(FloatP(m_upDir.x()), FloatP(m_upDir.y()),
-                       FloatP(m_upDir.z()));
-    return clamp(enoki::exp(FloatP(-m_decay) * dot(d, up)), FloatP(0.f),
+                        - Point3fP(FloatP(origin_.x()), FloatP(origin_.y()),
+                                   FloatP(origin_.z()));
+    const Vector3fP up(FloatP(upDir_.x()), FloatP(upDir_.y()),
+                       FloatP(upDir_.z()));
+    return clamp(enoki::exp(FloatP(-decay_) * dot(d, up)), FloatP(0.f),
                  FloatP(1.f));
 }
 

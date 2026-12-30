@@ -82,14 +82,14 @@ class GeomXformTable
     std::size_t
     Records() const
     {
-        return m_records;
+        return records_;
     }
 
     // 64-byte aligned base pointer for LoadRecords.
     const std::uint32_t *
     Words() const
     {
-        return m_words.data();
+        return words_.data();
     }
 
     // p_obj = inv(L2W[slot]) * p, per lane.
@@ -98,8 +98,8 @@ class GeomXformTable
 
   private:
     // 64 byte aligned base for LoadRecords; small enough for normal pages.
-    std::vector<std::uint32_t, AlignedAllocator<std::uint32_t>> m_words;
-    std::size_t m_records = 1;
+    std::vector<std::uint32_t, AlignedAllocator<std::uint32_t>> words_;
+    std::size_t records_ = 1;
 };
 
 } // namespace lux2

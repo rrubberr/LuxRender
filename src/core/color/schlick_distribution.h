@@ -33,7 +33,7 @@ class SchlickDistribution
 {
   public:
     SchlickDistribution(const FloatP &roughness, const FloatP &anisotropy)
-        : m_roughness(roughness), m_anisotropy(anisotropy)
+        : roughness_(roughness), anisotropy_(anisotropy)
     {
     }
 
@@ -63,18 +63,17 @@ class SchlickDistribution
     FloatP
     SchlickG(const FloatP &costheta) const
     {
-        return costheta
-               / fmadd(costheta, FloatP(1.f) - m_roughness, m_roughness);
+        return costheta / fmadd(costheta, FloatP(1.f) - roughness_, roughness_);
     }
 
     FloatP
     SchlickZ(const FloatP &cosNH) const
     {
         const FloatP cosNH2 = cosNH * cosNH;
-        const FloatP d = fmadd(cosNH2, m_roughness, FloatP(1.f) - cosNH2);
+        const FloatP d = fmadd(cosNH2, roughness_, FloatP(1.f) - cosNH2);
         // (r/d)/d avoids overflow in d*d.
-        return select(eq(m_roughness, FloatP(0.f)), FloatP(INF_F),
-                      (m_roughness / d) / d);
+        return select(eq(roughness_, FloatP(0.f)), FloatP(INF_F),
+                      (roughness_ / d) / d);
     }
 
     FloatP
@@ -84,14 +83,14 @@ class SchlickDistribution
         const MaskP nonzero = h > FloatP(0.f);
         const FloatP hSafe = select(nonzero, h, FloatP(1.f));
         const FloatP w
-            = select(m_anisotropy > FloatP(0.f), H.x(), H.y()) / hSafe;
-        const FloatP p = FloatP(1.f) - abs(m_anisotropy);
+            = select(anisotropy_ > FloatP(0.f), H.x(), H.y()) / hSafe;
+        const FloatP p = FloatP(1.f) - abs(anisotropy_);
         const FloatP a = sqrt(p / fmadd(w * w, FloatP(1.f) - p * p, p * p));
         return select(nonzero, a, FloatP(1.f));
     }
 
-    FloatP m_roughness;
-    FloatP m_anisotropy;
+    FloatP roughness_;
+    FloatP anisotropy_;
 };
 
 } // namespace lux2

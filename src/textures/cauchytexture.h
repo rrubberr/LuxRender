@@ -37,7 +37,7 @@ class CauchyTexture : public FresnelTexture
 {
   public:
     CauchyTexture(float cauchya, float cauchyb)
-        : m_cauchya(cauchya), m_cb(cauchyb * 1e6f)
+        : cauchya_(cauchya), cb_(cauchyb * 1e6f)
     {
     }
 
@@ -55,8 +55,8 @@ class CauchyTexture : public FresnelTexture
     CreateFresnelTexture(const PluginContext &ctx);
 
   private:
-    float m_cauchya; // constant term of the IOR
-    float m_cb;      // cauchyb scaled by 1e6
+    float cauchya_; // constant term of the IOR
+    float cb_;      // cauchyb scaled by 1e6
 };
 
 // Converts Abbe number / refractive index into Cauchy coefficients

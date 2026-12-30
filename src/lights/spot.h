@@ -64,7 +64,7 @@ class SpotLight : public Light
     UInt
     group() const override
     {
-        return m_group;
+        return group_;
     }
 
     float
@@ -116,7 +116,7 @@ class SpotLight : public Light
     bool
     OriginPoint(Point3f *out) const override
     {
-        *out = m_pos;
+        *out = pos_;
         return true;
     }
 
@@ -127,13 +127,13 @@ class SpotLight : public Light
     FloatP Falloff(const Vector3fP &wWorld) const;
 
     std::shared_ptr<ColorTexture> emission_;
-    float m_gain; // effective = baseGain * photometric normalization
-    Point3f m_pos;
-    Vector3f m_axisWorld;     // emission axis in world space
-    Transform m_worldToLight; // rotate world directions into light frame
-    float m_cosTotalWidth;
-    float m_cosFalloffStart;
-    float m_conePdf; // 1 / (2*pi*(1 - cosTotalWidth))
+    float gain_; // effective = baseGain * photometric normalization
+    Point3f pos_;
+    Vector3f axisWorld_;     // emission axis in world space
+    Transform worldToLight_; // rotate world directions into light frame
+    float cosTotalWidth_;
+    float cosFalloffStart_;
+    float conePdf_; // 1 / (2*pi*(1 - cosTotalWidth))
 
     // Emission BSDF carrying the cone parameters.
     class SpotEmissionBSDF final : public BSDF
@@ -141,8 +141,8 @@ class SpotLight : public Light
       public:
         SpotEmissionBSDF(float cosTotalWidth, float cosFalloffStart,
                          float conePdf)
-            : m_cosTotalWidth(cosTotalWidth),
-              m_cosFalloffStart(cosFalloffStart), m_conePdf(conePdf)
+            : cosTotalWidth_(cosTotalWidth), cosFalloffStart_(cosFalloffStart),
+              conePdf_(conePdf)
         {
         }
 
@@ -171,12 +171,12 @@ class SpotLight : public Light
         ENOKI_CALL_SUPPORT_FRIEND()
 
       private:
-        float m_cosTotalWidth;
-        float m_cosFalloffStart;
-        float m_conePdf;
+        float cosTotalWidth_;
+        float cosFalloffStart_;
+        float conePdf_;
     };
 
-    SpotEmissionBSDF m_emit;
+    SpotEmissionBSDF emit_;
 };
 
 } // namespace lux2

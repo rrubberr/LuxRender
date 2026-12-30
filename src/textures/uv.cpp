@@ -36,7 +36,7 @@ UVTexture::Evaluate(const DifferentialGeometryP &dg,
                     const SpectrumWavelengthsP &sw, MaskP) const
 {
     FloatP s, t;
-    m_map.Map(dg, &s, &t);
+    map_.Map(dg, &s, &t);
     // r = fract(s), g = fract(t), b = 0.
     const RGBColorP rgb(s - enoki::floor(s), t - enoki::floor(t), FloatP(0.f));
     return RGBToSmitsSPD(rgb, sw, false);
@@ -46,7 +46,7 @@ void
 UVTexture::GetDuv(const DifferentialGeometryP &dg, FloatP *du, FloatP *dv) const
 {
     FloatP s, t, dsdu, dtdu, dsdv, dtdv;
-    m_map.MapDuv(dg, &s, &t, &dsdu, &dtdu, &dsdv, &dtdv);
+    map_.MapDuv(dg, &s, &t, &dsdu, &dtdu, &dsdv, &dtdv);
     *du = dsdu + dtdu;
     *dv = dsdv + dtdv;
 }

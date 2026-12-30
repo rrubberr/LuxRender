@@ -85,15 +85,15 @@ class GzipWriter
     bool
     ok() const
     {
-        return m_ok;
+        return ok_;
     }
 
   private:
     void pump(int flush);
 
-    std::ostream *m_sink;
-    void *m_stream; // z_stream* hidden from the header
-    bool m_ok;
+    std::ostream *sink_;
+    void *stream_; // z_stream* hidden from the header
+    bool ok_;
 };
 
 // Decompress a gzip (or zlib) stream.
@@ -110,7 +110,7 @@ class GzipReader
     bool
     ok() const
     {
-        return m_ok;
+        return ok_;
     }
 
     // Scalar reads.
@@ -122,12 +122,12 @@ class GzipReader
     bool readFloats(float *dst, std::size_t count);
 
   private:
-    std::istream *m_src;
-    void *m_stream; // z_stream* hidden from the header
-    char *m_inBuf;
-    std::size_t m_inAvail;
-    std::size_t m_inPos;
-    bool m_ok;
+    std::istream *src_;
+    void *stream_; // z_stream* hidden from the header
+    char *inBuf_;
+    std::size_t inAvail_;
+    std::size_t inPos_;
+    bool ok_;
 };
 
 // Header/parameter records.

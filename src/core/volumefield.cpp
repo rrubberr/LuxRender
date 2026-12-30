@@ -72,13 +72,13 @@ GridField::Eval(const Point3fP &pField, MaskP active) const
     auto axis = [&](const FloatP &u, int n, Int32P &i0, Int32P &i1, FloatP &f)
         {
             const FloatP q
-                = (m_wrap == WRAP_CLAMP ? enoki::clamp(u, 0.f, 1.f) : u)
+                = (wrap_ == WRAP_CLAMP ? enoki::clamp(u, 0.f, 1.f) : u)
                   * float(n);
             Int32P v = enoki::floor2int<Int32P>(q);
-            if (m_wrap == WRAP_CLAMP)
+            if (wrap_ == WRAP_CLAMP)
                 v = enoki::min(v, Int32P(n - 1));
             f = q - FloatP(v);
-            if (m_wrap == WRAP_REPEAT)
+            if (wrap_ == WRAP_REPEAT)
                 {
                     v = v % Int32P(n);
                     v = enoki::select(v < Int32P(0), v + Int32P(n), v);
@@ -89,14 +89,14 @@ GridField::Eval(const Point3fP &pField, MaskP active) const
 
     Int32P x0, x1, y0, y1, z0, z1;
     FloatP fx, fy, fz;
-    axis(ux, m_nx, x0, x1, fx);
-    axis(uy, m_ny, y0, y1, fy);
-    axis(uz, m_nz, z0, z1, fz);
+    axis(ux, nx_, x0, x1, fx);
+    axis(uy, ny_, y0, y1, fy);
+    axis(uz, nz_, z0, z1, fz);
 
     auto at = [&](const Int32P &x, const Int32P &y, const Int32P &z)
         {
             return enoki::gather<FloatP>(
-                m_density.data(), UInt32P((z * m_ny + y) * m_nx + x), active);
+                density_.data(), UInt32P((z * ny_ + y) * nx_ + x), active);
         };
     auto mix = [](const FloatP &a, const FloatP &b, const FloatP &t)
         { return a + (b - a) * t; };
@@ -107,11 +107,11 @@ GridField::Eval(const Point3fP &pField, MaskP active) const
                        mix(at(x0, y1, z1), at(x1, y1, z1), fx), fy),
                    fz);
 
-    if (m_wrap == WRAP_BLACK || m_wrap == WRAP_WHITE)
+    if (wrap_ == WRAP_BLACK || wrap_ == WRAP_WHITE)
         {
             const MaskP in = ux >= 0.f && ux < 1.f && uy >= 0.f && uy < 1.f
                              && uz >= 0.f && uz < 1.f;
-            r = enoki::select(in, r, FloatP(m_wrap == WRAP_WHITE ? 1.f : 0.f));
+            r = enoki::select(in, r, FloatP(wrap_ == WRAP_WHITE ? 1.f : 0.f));
         }
     return enoki::select(active, r, FloatP(0.f));
 }
@@ -120,11 +120,11 @@ void
 GridField::BuildMajorantGrid(MajorantGrid &grid, int res) const
 {
     // Conservative cell maximum for filtering (black/clamp).
-    grid.nx = std::min(res, m_nx);
-    grid.ny = std::min(res, m_ny);
-    grid.nz = std::min(res, m_nz);
-    grid.bound = m_extent;
-    const Vector3f d = m_extent.Diagonal();
+    grid.nx = std::min(res, nx_);
+    grid.ny = std::min(res, ny_);
+    grid.nz = std::min(res, nz_);
+    grid.bound = extent_;
+    const Vector3f d = extent_.Diagonal();
     grid.cellSize = Vector3f(d.x() / grid.nx, d.y() / grid.ny, d.z() / grid.nz);
     grid.invCellSize
         = Vector3f(1.f / grid.cellSize.x(), 1.f / grid.cellSize.y(),
@@ -144,9 +144,9 @@ GridField::BuildMajorantGrid(MajorantGrid &grid, int res) const
             for (int x = 0; x < grid.nx; ++x)
                 {
                     int x0, x1, y0, y1, z0, z1;
-                    range(x, grid.nx, m_nx, x0, x1);
-                    range(y, grid.ny, m_ny, y0, y1);
-                    range(z, grid.nz, m_nz, z0, z1);
+                    range(x, grid.nx, nx_, x0, x1);
+                    range(y, grid.ny, ny_, y0, y1);
+                    range(z, grid.nz, nz_, z0, z1);
                     float m = 0.f;
                     for (int k = z0; k <= z1; ++k)
                         for (int j = y0; j <= y1; ++j)
@@ -166,9 +166,9 @@ ExponentialField::BuildMajorantGrid(MajorantGrid &grid, int res) const
     // Defer to a single global max cell.
     static_cast<void>(res);
     grid.nx = grid.ny = grid.nz = 1;
-    grid.maxDensity.assign(1, m_maxDensity);
-    grid.bound = m_extent;
-    const Vector3f diag = m_extent.Diagonal();
+    grid.maxDensity.assign(1, maxDensity_);
+    grid.bound = extent_;
+    const Vector3f diag = extent_.Diagonal();
     grid.cellSize = diag;
     grid.invCellSize = Vector3f(diag.x() > 0.f ? 1.f / diag.x() : 0.f,
                                 diag.y() > 0.f ? 1.f / diag.y() : 0.f,

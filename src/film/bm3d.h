@@ -34,7 +34,7 @@ class BM3DEffect final : public FilmEffect
 {
   public:
     BM3DEffect(bool enabled, float strength)
-        : m_enabled(enabled), m_strength(strength)
+        : enabled_(enabled), strength_(strength)
     {
     }
 
@@ -54,15 +54,15 @@ class BM3DEffect final : public FilmEffect
     static std::unique_ptr<FilmEffect> CreateFilmEffect(const ParamSet &ps);
 
   private:
-    bool m_enabled;
+    bool enabled_;
     // Multiplier on the estimated noise sigma.
-    float m_strength;
+    float strength_;
 
     // Last input and output, so that redisplays of an unchanged film
     // (tonemap or response curve edits) do not denoise again.
-    std::vector<XYZColor> m_in, m_out;
-    int m_cacheW = 0, m_cacheH = 0;
-    float m_cacheStrength = 0.f;
+    std::vector<XYZColor> in_, out_;
+    int cacheW_ = 0, cacheH_ = 0;
+    float cacheStrength_ = 0.f;
 };
 
 } // namespace lux2

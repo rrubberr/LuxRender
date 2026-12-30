@@ -90,9 +90,9 @@ Metal2Material::SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
         return;
 
     FloatP roughness, anisotropy;
-    schlickParams(dg, sw, active, m_nu, m_nv, &roughness, &anisotropy);
+    schlickParams(dg, sw, active, nu_, nv_, &roughness, &anisotropy);
     const SchlickDistribution md(roughness, anisotropy);
-    const FresnelGeneralP fg = m_fresnel->Evaluate(dg, sw, active);
+    const FresnelGeneralP fg = fresnel_->Evaluate(dg, sw, active);
     const Frame fr = makeFrame(dg);
 
     // Legacy MicrofacetReflection::SampleF in (sn,tn,nn).
@@ -128,7 +128,7 @@ Metal2Material::SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
         = active && sameHemi && (st > FloatP(0.f))
           && ((typeMask & uint32_t(BSDFType::GlossyReflection)) != 0u);
     f = select(ok, f * modeJacobian(mode, st), SWCSpectrumP(0.f));
-    f = applyEnergyCap(f, m_energyCap);
+    f = applyEnergyCap(f, energyCap_);
 
     enoki::masked(sample->wi, active) = wi;
     enoki::masked(sample->f, active) = f;
@@ -149,7 +149,7 @@ Metal2Material::Pdf(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
     if ((typeMask & uint32_t(BSDFType::GlossyReflection)) == 0u)
         return FloatP(0.f);
     FloatP roughness, anisotropy;
-    schlickParams(dg, sw, active, m_nu, m_nv, &roughness, &anisotropy);
+    schlickParams(dg, sw, active, nu_, nv_, &roughness, &anisotropy);
     const SchlickDistribution md(roughness, anisotropy);
     const Frame fr = makeFrame(dg);
 
@@ -182,9 +182,9 @@ Metal2Material::Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
     // MicrofacetReflection::F(wo=light, wi=eye). For Lux2 the light
     // direction is wi and the eye direction is wo!
     FloatP roughness, anisotropy;
-    schlickParams(dg, sw, active, m_nu, m_nv, &roughness, &anisotropy);
+    schlickParams(dg, sw, active, nu_, nv_, &roughness, &anisotropy);
     const SchlickDistribution md(roughness, anisotropy);
-    const FresnelGeneralP fg = m_fresnel->Evaluate(dg, sw, active);
+    const FresnelGeneralP fg = fresnel_->Evaluate(dg, sw, active);
     const Frame fr = makeFrame(dg);
 
     const Vector3fP lightL = fr.toLocal(wi);
@@ -211,7 +211,7 @@ Metal2Material::Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
     const MaskP ok = valid && glossyIn && (st > FloatP(0.f));
     f = select(ok, f * modeJacobian(mode, st), SWCSpectrumP(0.f));
     // Relative mode is SampleF-only; Eval keeps absolute-only.
-    f = applyEnergyCap(f, m_energyCap, MaskP(true), false);
+    f = applyEnergyCap(f, energyCap_, MaskP(true), false);
 
     enoki::masked(out->f, active) = f;
     // Solid angle densities for MIS, legacy MicrofacetReflection::Pdf where

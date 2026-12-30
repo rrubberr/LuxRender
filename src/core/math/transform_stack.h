@@ -40,7 +40,7 @@ class TransformStack
     const Transform &
     current() const
     {
-        return m_current;
+        return current_;
     }
 
     // Post multiply the current transform
@@ -48,35 +48,35 @@ class TransformStack
     void
     postMultiply(const Transform &t)
     {
-        m_current = m_current * t;
+        current_ = current_ * t;
     }
 
     // Replace the current transform.
     void
     set(const Transform &t)
     {
-        m_current = t;
+        current_ = t;
     }
 
     void
     identity()
     {
-        m_current = Transform();
+        current_ = Transform();
     }
 
     // TransformBegin/End.
     void
     push()
     {
-        m_stack.push_back(m_current);
+        stack_.push_back(current_);
     }
     void
     pop()
     {
-        if (!m_stack.empty())
+        if (!stack_.empty())
             {
-                m_current = m_stack.back();
-                m_stack.pop_back();
+                current_ = stack_.back();
+                stack_.pop_back();
             }
     }
 
@@ -84,22 +84,22 @@ class TransformStack
     void
     nameCoordinateSystem(const std::string &name)
     {
-        m_named[name] = m_current;
+        named_[name] = current_;
     }
     bool
     useCoordinateSystem(const std::string &name)
     {
-        auto it = m_named.find(name);
-        if (it == m_named.end())
+        auto it = named_.find(name);
+        if (it == named_.end())
             return false;
-        m_current = it->second;
+        current_ = it->second;
         return true;
     }
 
   private:
-    Transform m_current;
-    std::vector<Transform> m_stack;
-    std::map<std::string, Transform> m_named;
+    Transform current_;
+    std::vector<Transform> stack_;
+    std::map<std::string, Transform> named_;
 };
 
 } // namespace lux2

@@ -93,15 +93,15 @@ RoughGlassMaterial::SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
         return;
 
     FloatP roughness, anisotropy;
-    schlickParams(dg, sw, active, m_nu, m_nv, &roughness, &anisotropy);
+    schlickParams(dg, sw, active, nu_, nv_, &roughness, &anisotropy);
     const SchlickDistribution md(roughness, anisotropy);
     const Frame fr = makeFrame(dg);
     const Vector3fP woL = fr.toLocal(wo);
 
-    const SWCSpectrumP R = min(m_Kr->Evaluate(dg, sw, active), FloatP(1.f));
-    const SWCSpectrumP T = min(m_Kt->Evaluate(dg, sw, active), FloatP(1.f));
-    const FloatP ior = cauchyIor(m_index->Evaluate(dg, sw, active),
-                                 m_cauchyb->Evaluate(dg, sw, active), sw.w);
+    const SWCSpectrumP R = min(Kr_->Evaluate(dg, sw, active), FloatP(1.f));
+    const SWCSpectrumP T = min(Kt_->Evaluate(dg, sw, active), FloatP(1.f));
+    const FloatP ior = cauchyIor(index_->Evaluate(dg, sw, active),
+                                 cauchyb_->Evaluate(dg, sw, active), sw.w);
 
     // Both lobes report Weight() == 1 so selection is a flat 50/50.
     const bool reflIn = (typeMask & uint32_t(BSDFType::GlossyReflection)) != 0u;
@@ -185,7 +185,7 @@ RoughGlassMaterial::SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
     f = select(ok, f * modeJacobian(mode, st), SWCSpectrumP(0.f));
     // Relative mode applies to the reflection lane only; transmission can
     // legitimately exceed 1 by the eta^2 radiance Jacobian.
-    f = applyEnergyCap(f, m_energyCap, st > FloatP(0.f));
+    f = applyEnergyCap(f, energyCap_, st > FloatP(0.f));
     pdf = select(ok, pdf, FloatP(0.f));
 
     enoki::masked(sample->wi, active) = wi;
@@ -212,7 +212,7 @@ RoughGlassMaterial::Pdf(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
         return FloatP(0.f);
 
     FloatP roughness, anisotropy;
-    schlickParams(dg, sw, active, m_nu, m_nv, &roughness, &anisotropy);
+    schlickParams(dg, sw, active, nu_, nv_, &roughness, &anisotropy);
     const SchlickDistribution md(roughness, anisotropy);
     const Frame fr = makeFrame(dg);
     const Vector3fP woL = fr.toLocal(wo), wiL = fr.toLocal(wi);
@@ -239,8 +239,8 @@ RoughGlassMaterial::Pdf(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
             // D(wh)*|cosThetaIH|/lengthSquared with wh = normalize(eta*wo+wi).
             const MaskP entering = woL.z() > FloatP(0.f);
             const FloatP ior
-                = cauchyIor(m_index->Evaluate(dg, sw, active),
-                            m_cauchyb->Evaluate(dg, sw, active), sw.w);
+                = cauchyIor(index_->Evaluate(dg, sw, active),
+                            cauchyb_->Evaluate(dg, sw, active), sw.w);
             const FloatP eta = select(entering, FloatP(1.f) / ior, ior);
             Vector3fP whL = woL * eta + wiL;
             const FloatP len2 = dot(whL, whL);
@@ -274,16 +274,16 @@ RoughGlassMaterial::Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
         = (typeMask & uint32_t(BSDFType::GlossyTransmission)) != 0u;
 
     FloatP roughness, anisotropy;
-    schlickParams(dg, sw, active, m_nu, m_nv, &roughness, &anisotropy);
+    schlickParams(dg, sw, active, nu_, nv_, &roughness, &anisotropy);
     const SchlickDistribution md(roughness, anisotropy);
     const Frame fr = makeFrame(dg);
     const Vector3fP lightL = fr.toLocal(wi);
     const Vector3fP eyeL = fr.toLocal(wo);
 
-    const SWCSpectrumP R = min(m_Kr->Evaluate(dg, sw, active), FloatP(1.f));
-    const SWCSpectrumP T = min(m_Kt->Evaluate(dg, sw, active), FloatP(1.f));
-    const FloatP ior = cauchyIor(m_index->Evaluate(dg, sw, active),
-                                 m_cauchyb->Evaluate(dg, sw, active), sw.w);
+    const SWCSpectrumP R = min(Kr_->Evaluate(dg, sw, active), FloatP(1.f));
+    const SWCSpectrumP T = min(Kt_->Evaluate(dg, sw, active), FloatP(1.f));
+    const FloatP ior = cauchyIor(index_->Evaluate(dg, sw, active),
+                                 cauchyb_->Evaluate(dg, sw, active), sw.w);
 
     const FloatP st = sideTest(wi, wo, dg); // dot(eye,ng)/dot(light,ng)
 
@@ -337,7 +337,7 @@ RoughGlassMaterial::Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
     // Legacy MultiBSDF::F applies |st| only when reverse=false.
     f = f * modeJacobian(mode, st);
     // Relative mode is SampleF-only; Eval keeps absolute-only.
-    f = applyEnergyCap(f, m_energyCap, MaskP(true), false);
+    f = applyEnergyCap(f, energyCap_, MaskP(true), false);
     enoki::masked(out->f, active) = f;
 
     // Mixture solid angle densities for MIS (MultiBSDF::Pdf).

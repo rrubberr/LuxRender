@@ -32,7 +32,7 @@ FloatP
 WindyTexture::Evaluate(const DifferentialGeometryP &dg,
                        const SpectrumWavelengthsP & /*sw*/, MaskP active) const
 {
-    const Point3fP P = m_map.Map(dg, active);
+    const Point3fP P = map_.Map(dg, active);
     const Point3fP windP{ FloatP(0.1f) * P.x(), FloatP(0.1f) * P.y(),
                           FloatP(0.1f) * P.z() };
     const FloatP windStrength = noise::FBm(windP, .5f, 3);

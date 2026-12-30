@@ -145,10 +145,10 @@ struct TextureResolver
 void
 Scene::Commit(SceneDescription &desc)
 {
-    m_summary = Summary{};
+    summary_ = Summary{};
     desc.meshes.clear();
     desc.materials.clear();
-    m_bsdfTable.ptrs.clear();
+    bsdfTable_.ptrs.clear();
 
     // Build texture tables from desc.textures.
     std::map<std::string, std::shared_ptr<ColorTexture>> colorTexTable;
@@ -156,12 +156,12 @@ Scene::Commit(SceneDescription &desc)
     std::map<std::string, std::shared_ptr<FresnelTexture>> fresnelTexTable;
 
     // Size the local coordinate table before textures resolve.
-    m_geomXforms.Resize(desc.shapes.size());
+    geomXforms_.Resize(desc.shapes.size());
 
     // Resolve every declared texture (and, recursively, the subtextures
     // each one references) into the type tables.
     TextureResolver resolver{ desc.textures, colorTexTable, floatTexTable,
-                              fresnelTexTable, &m_geomXforms };
+                              fresnelTexTable, &geomXforms_ };
     for (const auto &kv : desc.textures)
         resolver.resolve(kv.first);
 
@@ -239,20 +239,19 @@ Scene::Commit(SceneDescription &desc)
                 RGBColorP(FloatP(0.9f), FloatP(0.9f), FloatP(0.9f))),
             std::make_shared<ConstantFloatTexture>(FloatP(0.f)));
         desc.materials.push_back(defaultMat);
-        m_bsdfTable.ptrs.push_back(
-            defaultMat->GetBSDF(DifferentialGeometryP{}));
+        bsdfTable_.ptrs.push_back(defaultMat->GetBSDF(DifferentialGeometryP{}));
     }
 
     // Instantiate named materials. resolveNamed recursively instantiates
     // dependencies, but every entry is pushed here in map order.
     for (const auto &kv : desc.namedMaterials)
         {
-            m_summary.namedMaterialCount++;
+            summary_.namedMaterialCount++;
             auto mat = resolveNamed(kv.first);
             const std::uint32_t id
                 = static_cast<std::uint32_t>(desc.materials.size());
             desc.materials.push_back(mat);
-            m_bsdfTable.ptrs.push_back(mat->GetBSDF(DifferentialGeometryP{}));
+            bsdfTable_.ptrs.push_back(mat->GetBSDF(DifferentialGeometryP{}));
         }
 
     // Deduplicate inlined materials binding key -> material id.
@@ -290,7 +289,7 @@ Scene::Commit(SceneDescription &desc)
             const std::uint32_t id
                 = static_cast<std::uint32_t>(desc.materials.size());
             desc.materials.push_back(mat);
-            m_bsdfTable.ptrs.push_back(mat->GetBSDF(DifferentialGeometryP{}));
+            bsdfTable_.ptrs.push_back(mat->GetBSDF(DifferentialGeometryP{}));
             matIds[key] = id;
             return id;
         };
@@ -298,8 +297,8 @@ Scene::Commit(SceneDescription &desc)
     // -------------------------------------------------------------------
     // Medium Registry
     // -------------------------------------------------------------------
-    m_media.clear();
-    m_mediumTable.ptrs.clear();
+    media_.clear();
+    mediumTable_.ptrs.clear();
     auto &medReg = DynamicLoader::registeredMediums();
 
     // Instantiate a medium from its ParamSet.
@@ -325,7 +324,7 @@ Scene::Commit(SceneDescription &desc)
             pctx.transform = toWorld;
             // Media may reference named textures (sigma_a/sigma_s chains,
             // densitygrid) and use local 3D coordinates.
-            pctx.geomXforms = &m_geomXforms;
+            pctx.geomXforms = &geomXforms_;
             pctx.colorTextures = &colorTexTable;
             pctx.floatTextures = &floatTexTable;
             pctx.fresnelTextures = &fresnelTexTable;
@@ -353,8 +352,8 @@ Scene::Commit(SceneDescription &desc)
                 PluginContext pctx;
                 pctx.params = &empty;
                 auto clearMed = it->second(pctx);
-                m_media.push_back(clearMed);
-                m_mediumTable.ptrs.push_back(clearMed.get());
+                media_.push_back(clearMed);
+                mediumTable_.ptrs.push_back(clearMed.get());
             }
     }
 
@@ -363,9 +362,9 @@ Scene::Commit(SceneDescription &desc)
     for (const auto &kv : desc.namedVolumes)
         {
             auto med = instantiateMedium(kv.second, "");
-            const std::uint32_t id = static_cast<std::uint32_t>(m_media.size());
-            m_media.push_back(med);
-            m_mediumTable.ptrs.push_back(med ? med.get() : nullptr);
+            const std::uint32_t id = static_cast<std::uint32_t>(media_.size());
+            media_.push_back(med);
+            mediumTable_.ptrs.push_back(med ? med.get() : nullptr);
             medIds["#" + kv.first] = id;
         }
 
@@ -390,15 +389,15 @@ Scene::Commit(SceneDescription &desc)
             if (it != medIds.end())
                 return it->second;
             auto med = instantiateMedium(b.params, b.pluginName);
-            const std::uint32_t id = static_cast<std::uint32_t>(m_media.size());
-            m_media.push_back(med);
-            m_mediumTable.ptrs.push_back(med ? med.get() : nullptr);
+            const std::uint32_t id = static_cast<std::uint32_t>(media_.size());
+            media_.push_back(med);
+            mediumTable_.ptrs.push_back(med ? med.get() : nullptr);
             medIds[key] = id;
             return id;
         };
 
     // Region volumes become children of the ambient composite at id 0.
-    m_summary.regionCount = static_cast<int>(desc.volumeRegions.size());
+    summary_.regionCount = static_cast<int>(desc.volumeRegions.size());
     if (!desc.volumeRegions.empty())
         {
             auto composite = std::make_shared<RegionSetMedium>();
@@ -434,16 +433,16 @@ Scene::Commit(SceneDescription &desc)
                     composite->AddChild(hom);
                 }
             // Replace the clear medium at id 0 with the composite.
-            if (!m_media.empty())
-                m_media[0] = composite;
+            if (!media_.empty())
+                media_[0] = composite;
             else
-                m_media.push_back(composite);
-            if (!m_mediumTable.ptrs.empty())
-                m_mediumTable.ptrs[0] = composite.get();
+                media_.push_back(composite);
+            if (!mediumTable_.ptrs.empty())
+                mediumTable_.ptrs[0] = composite.get();
             else
-                m_mediumTable.ptrs.push_back(composite.get());
+                mediumTable_.ptrs.push_back(composite.get());
         }
-    m_summary.mediaCount = static_cast<int>(m_media.size());
+    summary_.mediaCount = static_cast<int>(media_.size());
 
     auto &shapeRegistry = DynamicLoader::registeredShapes();
     std::uint32_t nextAreaLightID = 0;
@@ -459,12 +458,12 @@ Scene::Commit(SceneDescription &desc)
 
     for (const auto &shape : desc.shapes)
         {
-            m_summary.shapeCount++;
+            summary_.shapeCount++;
 
             std::uint32_t lightID = LUX_NO_LIGHT;
             if (shape.isAreaLight)
                 {
-                    m_summary.areaLightShapeCount++;
+                    summary_.areaLightShapeCount++;
                     if (shape.areaLightName.empty())
                         LOG(LUX_ERROR, LUX_SYNTAX)
                             << "Area-light shape has no light plugin name";
@@ -530,28 +529,28 @@ Scene::Commit(SceneDescription &desc)
                     td.mediumBackID = ClampPackedID(medIn, "medium");
                 }
             md.bound = s->WorldBound();
-            m_summary.triangleCount += static_cast<int>(md.tris.size());
+            summary_.triangleCount += static_cast<int>(md.tris.size());
             // Record this mesh's object to world at the slot its Embree geomID
             // will occupy.
-            m_geomXforms.Set(desc.meshes.size(), shape.toWorld);
+            geomXforms_.Set(desc.meshes.size(), shape.toWorld);
             desc.meshes.push_back(std::move(md));
         }
 
     // Build Embree accelerator from tessellated meshes.
-    m_embree = std::make_unique<EmbreeScene>();
-    m_embree->BuildFromMeshes(desc.meshes);
-    m_worldBound = m_embree->WorldBound();
+    embree_ = std::make_unique<EmbreeScene>();
+    embree_->BuildFromMeshes(desc.meshes);
+    worldBound_ = embree_->WorldBound();
 
     // All media are registered.
-    m_mediumTable.RebuildNonVacuum();
+    mediumTable_.RebuildNonVacuum();
 
     // Record whether any material lets shadow rays through.
-    m_hasNull = false;
-    for (const BSDF *b : m_bsdfTable.ptrs)
+    hasNull_ = false;
+    for (const BSDF *b : bsdfTable_.ptrs)
         {
             if (b && has_flag(b->flags(), BSDFType::Null))
                 {
-                    m_hasNull = true;
+                    hasNull_ = true;
                     break;
                 }
         }
@@ -561,7 +560,7 @@ Scene::Commit(SceneDescription &desc)
         MaterialIdMap ids;
         for (size_t i = 0; i < desc.materials.size(); ++i)
             ids.Insert(desc.materials[i].get(), static_cast<uint32_t>(i));
-        for (const BSDF *b : m_bsdfTable.ptrs)
+        for (const BSDF *b : bsdfTable_.ptrs)
             if (b && b->MayResolve())
                 const_cast<BSDF *>(b)->BindChildren(ids);
     }
@@ -572,7 +571,7 @@ Scene::Commit(SceneDescription &desc)
     // Non-area lights are instantiated directly from their descriptors.
     for (const auto &light : desc.lights)
         {
-            m_summary.lightCount++;
+            summary_.lightCount++;
             if (light.name.empty())
                 {
                     LOG(LUX_ERROR, LUX_SYNTAX)
@@ -596,7 +595,7 @@ Scene::Commit(SceneDescription &desc)
             if (l)
                 {
                     l->SetGroup(light.lightGroupIndex);
-                    m_lights.push_back(std::move(l));
+                    lights_.push_back(std::move(l));
                 }
         }
 
@@ -637,42 +636,42 @@ Scene::Commit(SceneDescription &desc)
                 area->BindGeometry(tris);
             l->SetGroup(rec.groupIndex);
             // Store in lightID order (i == lightID) for HitP.lightID lookup.
-            m_areaLights.push_back(l);
-            m_lights.push_back(std::move(l));
+            areaLights_.push_back(l);
+            lights_.push_back(std::move(l));
         }
 
     // Build light group tables.
-    m_lightGroups = desc.lightGroups;
+    lightGroups_ = desc.lightGroups;
     // Place groupless lights in a default group.
-    if (!m_lights.empty() && m_lightGroups.empty())
-        m_lightGroups.push_back("default");
-    const int groupCount = static_cast<int>(m_lightGroups.size());
-    m_groupLights.assign(groupCount, {});
-    m_groupInf.assign(groupCount, {});
+    if (!lights_.empty() && lightGroups_.empty())
+        lightGroups_.push_back("default");
+    const int groupCount = static_cast<int>(lightGroups_.size());
+    groupLights_.assign(groupCount, {});
+    groupInf_.assign(groupCount, {});
 
     // Indexed by HitP.lightID (i == lightID).
-    m_lightGroupOfArea.clear();
-    m_lightGroupOfArea.reserve(areaLightRecords.size());
+    lightGroupOfArea_.clear();
+    lightGroupOfArea_.reserve(areaLightRecords.size());
     for (const AreaLightRecord &rec : areaLightRecords)
-        m_lightGroupOfArea.push_back(static_cast<int>(rec.groupIndex));
+        lightGroupOfArea_.push_back(static_cast<int>(rec.groupIndex));
 
     // Per-group NEE/env list.
-    for (const auto &l : m_lights)
+    for (const auto &l : lights_)
         {
             const int g = static_cast<int>(l->group());
             if (g >= 0 && g < groupCount)
                 {
-                    m_groupLights[g].push_back(l.get());
-                    m_groupInf[g].push_back(l->IsInfinite() ? 1.f : 0.f);
+                    groupLights_[g].push_back(l.get());
+                    groupInf_[g].push_back(l->IsInfinite() ? 1.f : 0.f);
                 }
         }
 
     // Inject the world bounding sphere radius.
-    if (m_worldBound.IsValid())
+    if (worldBound_.IsValid())
         {
-            const Vector3f diag = m_worldBound.Diagonal();
+            const Vector3f diag = worldBound_.Diagonal();
             const float worldRadius = 0.5f * enoki::norm(diag);
-            for (const auto &l : m_lights)
+            for (const auto &l : lights_)
                 if (l->IsInfinite())
                     if (auto *env = dynamic_cast<InfiniteLight *>(l.get()))
                         env->SetWorldRadius(worldRadius);
@@ -686,7 +685,7 @@ Scene::Commit(SceneDescription &desc)
         auto it = samplerReg.find(sname);
         if (it == samplerReg.end())
             {
-                // Never leave m_sampler null!
+                // Never leave sampler_ null!
                 LOG(LUX_WARNING, LUX_NOERROR)
                     << "No sampler plugin registered as '" << sname
                     << "'; using 'lowdiscrepancy' instead";
@@ -697,7 +696,7 @@ Scene::Commit(SceneDescription &desc)
             {
                 PluginContext pctx;
                 pctx.params = &desc.samplerParams;
-                m_sampler = it->second(pctx);
+                sampler_ = it->second(pctx);
             }
     }
 
@@ -726,7 +725,7 @@ Scene::Commit(SceneDescription &desc)
             {
                 PluginContext pctx;
                 pctx.params = &desc.samplerParams;
-                m_pixelSampler = it->second(pctx);
+                pixelSampler_ = it->second(pctx);
             }
     }
 
@@ -739,7 +738,7 @@ Scene::Commit(SceneDescription &desc)
             {
                 PluginContext pctx;
                 pctx.params = &desc.filterParams;
-                m_filter = it->second(pctx);
+                filter_ = it->second(pctx);
             }
         else
             {
@@ -759,7 +758,7 @@ Scene::Commit(SceneDescription &desc)
                 pctx.params = &desc.cameraParams;
                 pctx.transform = desc.cameraTransform;
                 pctx.filmParams = &desc.filmParams;
-                m_camera = it->second(pctx);
+                camera_ = it->second(pctx);
             }
         else
             {
@@ -778,16 +777,16 @@ Scene::Commit(SceneDescription &desc)
             {
                 PluginContext pctx;
                 pctx.params = &desc.filmParams;
-                pctx.filter = m_filter.get();
-                m_film = it->second(pctx);
+                pctx.filter = filter_.get();
+                film_ = it->second(pctx);
                 // Size the film's buffers and ordered group names.
-                m_film->SetLightGroupCount(groupCount);
-                m_film->SetLightGroupNames(desc.lightGroups);
+                film_->SetLightGroupCount(groupCount);
+                film_->SetLightGroupNames(desc.lightGroups);
                 // Merge a resume .flm now that groups are sized.
                 if (!desc.resumeFlmOverride.empty())
-                    m_film->ApplyResumeFlmOverride(desc.resumeFlmOverride);
+                    film_->ApplyResumeFlmOverride(desc.resumeFlmOverride);
                 else
-                    m_film->ResumeFromFlmIfNeeded();
+                    film_->ResumeFromFlmIfNeeded();
             }
         else
             {
@@ -806,7 +805,7 @@ Scene::Commit(SceneDescription &desc)
             {
                 PluginContext pctx;
                 pctx.params = &desc.surfIntParams;
-                m_surfaceIntegrator = it->second(pctx);
+                surfaceIntegrator_ = it->second(pctx);
             }
         else
             {
@@ -815,8 +814,8 @@ Scene::Commit(SceneDescription &desc)
                     << "'";
             }
         // Warn if the scene has media but integrator does not support.
-        if (m_mediumTable.HasMedia() && m_surfaceIntegrator
-            && !m_surfaceIntegrator->SupportsMedia())
+        if (mediumTable_.HasMedia() && surfaceIntegrator_
+            && !surfaceIntegrator_->SupportsMedia())
             {
                 LOG(LUX_WARNING, LUX_SYNTAX)
                     << "Scene contains volumes but surface integrator '"
@@ -843,7 +842,7 @@ Scene::Commit(SceneDescription &desc)
             {
                 PluginContext pctx;
                 pctx.params = &desc.rendererParams;
-                m_renderer = it->second(pctx);
+                renderer_ = it->second(pctx);
             }
         else
             {
@@ -853,29 +852,29 @@ Scene::Commit(SceneDescription &desc)
     }
 
     // Keep the materials alive.
-    m_materials = desc.materials;
+    materials_ = desc.materials;
 
     // Resolve autofocus now that geometry is committed.
-    if (m_camera && m_embree)
-        m_camera->AutoFocus(m_embree.get());
+    if (camera_ && embree_)
+        camera_->AutoFocus(embree_.get());
 
     // Resolve the medium enclosing each path origin.
-    if (m_embree && m_mediumTable.HasMedia())
+    if (embree_ && mediumTable_.HasMedia())
         {
             Point3f op;
-            if (m_camera && m_camera->OriginPoint(&op))
-                m_cameraMedium = m_embree->MediumIDAt(op);
-            for (const auto &l : m_lights)
+            if (camera_ && camera_->OriginPoint(&op))
+                cameraMedium_ = embree_->MediumIDAt(op);
+            for (const auto &l : lights_)
                 {
                     if (l->IsInfinite() || !l->OriginPoint(&op))
                         continue;
-                    const std::uint32_t med = m_embree->MediumIDAt(op);
+                    const std::uint32_t med = embree_->MediumIDAt(op);
                     if (med != LUX2_MEDIUM_CLEAR)
-                        m_lightMedium[l.get()] = med;
+                        lightMedium_[l.get()] = med;
                 }
         }
 
-    m_committed = true;
+    committed_ = true;
 }
 
 } // namespace lux2

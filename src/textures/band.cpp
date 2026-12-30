@@ -33,8 +33,8 @@ Int32P
 BandTexture::SegmentIndex(const FloatP &a) const
 {
     // raw p = number of offsets <= a.
-    const int n = int(m_offsets.size());
-    const float *off = m_offsets.data();
+    const int n = int(offsets_.size());
+    const float *off = offsets_.data();
     const Int32P p = enoki::binary_search(
         0, n, [&](const Int32P &mid) -> MaskP
             { return enoki::gather<FloatP>(off, mid) <= a; });
@@ -46,28 +46,28 @@ FloatP
 BandTexture::Evaluate(const DifferentialGeometryP &dg,
                       const SpectrumWavelengthsP &sw, MaskP active) const
 {
-    const int n = int(m_tex.size());
+    const int n = int(tex_.size());
     if (n == 0)
         return FloatP(0.f);
     if (n == 1)
-        return m_tex[0]->Evaluate(dg, sw, active);
+        return tex_[0]->Evaluate(dg, sw, active);
 
-    const FloatP a = m_amount->Evaluate(dg, sw, active);
+    const FloatP a = amount_->Evaluate(dg, sw, active);
     const Int32P p = SegmentIndex(a);
 
     // Select the per lane pair by segment.
     std::vector<FloatP> vals;
     vals.resize(size_t(n));
     for (int i = 0; i < n; ++i)
-        vals[size_t(i)] = m_tex[size_t(i)]->Evaluate(dg, sw, active);
+        vals[size_t(i)] = tex_[size_t(i)]->Evaluate(dg, sw, active);
 
     FloatP result(0.f);
     for (int i = 1; i < n; ++i)
         {
             const MaskP seg = eq(p, Int32P(i));
-            const FloatP denom = FloatP(m_offsets[i] - m_offsets[i - 1]);
-            FloatP t = (a - FloatP(m_offsets[i - 1]))
-                       / max(denom, FloatP(EPS_DENOM));
+            const FloatP denom = FloatP(offsets_[i] - offsets_[i - 1]);
+            FloatP t
+                = (a - FloatP(offsets_[i - 1])) / max(denom, FloatP(EPS_DENOM));
             t = clamp(t, FloatP(0.f), FloatP(1.f));
             const FloatP blended
                 = enoki::lerp(vals[size_t(i - 1)], vals[size_t(i)], t);
@@ -80,7 +80,7 @@ void
 BandTexture::GetDuv(const DifferentialGeometryP &dg, FloatP *du,
                     FloatP *dv) const
 {
-    const int n = int(m_tex.size());
+    const int n = int(tex_.size());
     if (n == 0)
         {
             *du = FloatP(0.f);
@@ -89,15 +89,15 @@ BandTexture::GetDuv(const DifferentialGeometryP &dg, FloatP *du,
         }
     if (n == 1)
         {
-            m_tex[0]->GetDuv(dg, du, dv);
+            tex_[0]->GetDuv(dg, du, dv);
             return;
         }
 
-    const FloatP a = m_amount->Evaluate(dg, SpectrumWavelengthsP());
+    const FloatP a = amount_->Evaluate(dg, SpectrumWavelengthsP());
     const Int32P p = SegmentIndex(a);
 
     FloatP dua, dva;
-    m_amount->GetDuv(dg, &dua, &dva);
+    amount_->GetDuv(dg, &dua, &dva);
 
     // Per texture gradients and reference wavelength values.
     std::vector<FloatP> duT, dvT, valT;
@@ -108,17 +108,17 @@ BandTexture::GetDuv(const DifferentialGeometryP &dg, FloatP *du,
     refSw.FromWavelength(FloatP(550.f));
     for (int i = 0; i < n; ++i)
         {
-            m_tex[size_t(i)]->GetDuv(dg, &duT[size_t(i)], &dvT[size_t(i)]);
-            valT[size_t(i)] = m_tex[size_t(i)]->Evaluate(dg, refSw);
+            tex_[size_t(i)]->GetDuv(dg, &duT[size_t(i)], &dvT[size_t(i)]);
+            valT[size_t(i)] = tex_[size_t(i)]->Evaluate(dg, refSw);
         }
 
     FloatP duOut(0.f), dvOut(0.f);
     for (int i = 1; i < n; ++i)
         {
             const MaskP seg = eq(p, Int32P(i));
-            const FloatP denom = FloatP(m_offsets[i] - m_offsets[i - 1]);
-            FloatP t = (a - FloatP(m_offsets[i - 1]))
-                       / max(denom, FloatP(EPS_DENOM));
+            const FloatP denom = FloatP(offsets_[i] - offsets_[i - 1]);
+            FloatP t
+                = (a - FloatP(offsets_[i - 1])) / max(denom, FloatP(EPS_DENOM));
             t = clamp(t, FloatP(0.f), FloatP(1.f));
 
             const FloatP d = valT[size_t(i)] - valT[size_t(i - 1)];

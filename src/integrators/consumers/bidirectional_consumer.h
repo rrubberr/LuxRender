@@ -92,7 +92,7 @@ class BidirEyeConsumer
     using Lanes = EyeLanes;
 
     BidirEyeConsumer(const WalkCtx &c, PathStore *ps, SampleTable *tbl)
-        : ctx_(c), m_ps(ps), m_tbl(tbl)
+        : ctx_(c), ps_(ps), tbl_(tbl)
     {
         // Start every lane dead.
         mL = EyeLanes::Fresh(PixelPlan{});
@@ -176,24 +176,24 @@ class BidirEyeConsumer
         {
             BidirRecordFirefly(
                 ctx_.diag, ctx_.cfg.threshold,
-                enoki::gather<FloatP>(m_tbl->x.data(), mL.slot, cont),
-                enoki::gather<FloatP>(m_tbl->y.data(), mL.slot, cont), cont, Lc,
+                enoki::gather<FloatP>(tbl_->x.data(), mL.slot, cont),
+                enoki::gather<FloatP>(tbl_->y.data(), mL.slot, cont), cont, Lc,
                 w, d2, Int32P(0), nE);
         }
 #endif
-        AddToSample(m_tbl->L.data(), mL.slot, Lc * w, cont);
+        AddToSample(tbl_->L.data(), mL.slot, Lc * w, cont);
     }
 
     // Environment escape.
     void
     OnEvent(LaneCore &core, const Event &ev)
     {
-        m_mediumEvent = ev.scatter;
+        mediumEvent_ = ev.scatter;
 
         // Medium flight emission.
         const MaskP fe = core.alive && (ev.flightEmission > SWCSpectrumP(0.f));
         if (any(fe))
-            AddToSample(m_tbl->L.data(), mL.slot, ev.flightEmission, fe);
+            AddToSample(tbl_->L.data(), mL.slot, ev.flightEmission, fe);
 
         const MaskP miss = core.alive && ev.escape;
         mL.alpha = select(miss && eq(mL.v, Int32P(1)), FloatP(0.f), mL.alpha);
@@ -208,7 +208,7 @@ class BidirEyeConsumer
     OnVertex(const SamplerSource &src, LaneCore &core, const Event &ev)
     {
         MaskP &alive = core.alive;
-        const MaskP mediumEvent = m_mediumEvent;
+        const MaskP mediumEvent = mediumEvent_;
         const MaskP hitMask = ev.surface;
         const Vector3fP wo = -core.d;
         const MaskP validVtx = (hitMask | mediumEvent) && alive;
@@ -243,8 +243,8 @@ class BidirEyeConsumer
         g.medID = select(mediumEvent, core.medium, UInt32P(LUX2_MEDIUM_CLEAR));
         g.medFront = select(mediumEvent, core.medium, ev.hit.mediumFrontID);
         g.medBack = select(mediumEvent, core.medium, ev.hit.mediumBackID);
-        const UInt32P rec = RecIdx(*m_ps, mL.path, mL.v, writeV);
-        StoreGeom(m_ps->arena->geomWords.data(), g, rec, writeV);
+        const UInt32P rec = RecIdx(*ps_, mL.path, mL.v, writeV);
+        StoreGeom(ps_->arena->geomWords.data(), g, rec, writeV);
 
         const FloatP invD2 = invp(d2);
         // gPrev[v] = cos_out(v-1) / dist(v-1, v). prevCosi carries
@@ -262,23 +262,23 @@ class BidirEyeConsumer
         const UInt32P dim = NeeDim(2, mL.v);
         const Point2fP u2bsdf = src.Get2D(dim);
         const FloatP ucomp = src.Get1D(dim + UInt32P(2u));
-        m_urr = src.Get1D(dim + UInt32P(3u));
+        urr_ = src.Get1D(dim + UInt32P(3u));
 
-        SampleVertex(vtx, core.sw, u2bsdf.x(), u2bsdf.y(), ucomp, &m_sample,
+        SampleVertex(vtx, core.sw, u2bsdf.x(), u2bsdf.y(), ucomp, &sample_,
                      sampleV);
         const MaskP specular
-            = hitMask && has_flag(m_sample.sampledType, BSDFType::Specular);
-        const MaskP sampOk = sampleV && (m_sample.pdf > FloatP(0.f));
+            = hitMask && has_flag(sample_.sampledType, BSDFType::Specular);
+        const MaskP sampOk = sampleV && (sample_.pdf > FloatP(0.f));
 
         BSDFEvalP ev2 = ZeroEval();
-        EvalVertex(vtx, core.sw, m_sample.wi, &ev2, sampleV && !specular);
+        EvalVertex(vtx, core.sw, sample_.wi, &ev2, sampleV && !specular);
 
-        const FloatP pdfR = m_sample.pdf;
-        const FloatP pdf = select(specular, m_sample.pdf, ev2.pdfRev);
+        const FloatP pdfR = sample_.pdf;
+        const FloatP pdf = select(specular, sample_.pdf, ev2.pdfRev);
         const FloatP cN
-            = select(mediumEvent, FloatP(1.f), abs(dot(m_sample.wi, ev.dg.ng)));
+            = select(mediumEvent, FloatP(1.f), abs(dot(sample_.wi, ev.dg.ng)));
 
-        const FloatP f = m_sample.f;
+        const FloatP f = sample_.f;
         const MaskP specNow = sampleV && specular;
 
         // O(1) MIS recursion step for vertex v. pFwd is the forward
@@ -300,28 +300,27 @@ class BidirEyeConsumer
         mv.B = B;
         mv.gPrev = gPrev;
         mv.bits = select(specNow, UInt32P(1u), UInt32P(0u));
-        StoreMis(m_ps->arena->misWords.data(), mv, rec, writeV);
+        StoreMis(ps_->arena->misWords.data(), mv, rec, writeV);
 
         const FloatP rrR = min(FloatP(1.f), max(ctx_.eyeRR, f));
 
         // Russian roulette.
         const MaskP rrActive
             = sampleV && ((mL.v + Int32P(1)) > Int32P(RR_START));
-        alive &= !(sampleV && !(m_sample.pdf > FloatP(0.f)));
+        alive &= !(sampleV && !(sample_.pdf > FloatP(0.f)));
         SWCSpectrumP newBeta = core.beta * f;
-        RussianRoulette(newBeta, alive, rrActive, rrR, m_urr);
+        RussianRoulette(newBeta, alive, rrActive, rrR, urr_);
         core.beta = newBeta;
         // A vertex written at the depth limit has no continuation
         // sample; don't trace a stale ray past max depth!
         alive &= !(writeV && !sampleV);
 
         // Spawn the next ray.
-        SpawnContinuation(core, ev, m_sample.wi, ctx_.hasMedia);
+        SpawnContinuation(core, ev, sample_.wi, ctx_.hasMedia);
 
         // Cone handling.
         const MaskP coneSpecular
-            = !mediumEvent
-              && has_flag(m_sample.sampledType, BSDFType::Specular);
+            = !mediumEvent && has_flag(sample_.sampledType, BSDFType::Specular);
         core.cone = Select(alive, NextCone(core.cone, coneSpecular), core.cone);
 
         // Advance registers to vertex.
@@ -331,7 +330,7 @@ class BidirEyeConsumer
         mL.prevN = select(writeV, ev.dg.n, mL.prevN);
         mL.prevRecvHasN
             = select(writeV, RecvHasNormal(hitMask, ev.bsdf), mL.prevRecvHasN);
-        m_wrote = writeV;
+        wrote_ = writeV;
     }
 
     // RR is folded into OnVertex.
@@ -344,8 +343,8 @@ class BidirEyeConsumer
     void
     PostVertex(LaneCore &, const Event &)
     {
-        mL.v = select(m_wrote, mL.v + Int32P(1), mL.v);
-        m_wrote = MaskP(false);
+        mL.v = select(wrote_, mL.v + Int32P(1), mL.v);
+        wrote_ = MaskP(false);
     }
 
     EyeLanes &
@@ -436,18 +435,18 @@ class BidirEyeConsumer
                                    (cosL * INVPI) * ecosi * invD2l);
                     n.pL2 = ef.pdfRev * gPrev;
                     const FloatP w = WeightNee(ctx_, Ans, B, n);
-                    AddToSample(m_tbl->L.data(), mL.slot, Lc * w, cont);
+                    AddToSample(tbl_->L.data(), mL.slot, Lc * w, cont);
                 });
     }
 
     const WalkCtx &ctx_;
-    PathStore *m_ps;
-    SampleTable *m_tbl;
+    PathStore *ps_;
+    SampleTable *tbl_;
     EyeLanes mL;
-    MaskP m_mediumEvent = MaskP(false);
-    MaskP m_wrote = MaskP(false);
-    BSDFSampleP m_sample;
-    FloatP m_urr = FloatP(0.f);
+    MaskP mediumEvent_ = MaskP(false);
+    MaskP wrote_ = MaskP(false);
+    BSDFSampleP sample_;
+    FloatP urr_ = FloatP(0.f);
 };
 
 // Light store walker.
@@ -458,7 +457,7 @@ class BidirLightConsumer
 
     BidirLightConsumer(const WalkCtx &c, PathStore *ps, SampleTable *tbl,
                        Film *film)
-        : ctx_(c), m_ps(ps), m_tbl(tbl), m_film(film)
+        : ctx_(c), ps_(ps), tbl_(tbl), film_(film)
     {
         mL = LightLanes::Fresh();
         mL.core.alive = MaskP(false);
@@ -486,7 +485,7 @@ class BidirLightConsumer
     void
     OnEvent(LaneCore &core, const Event &ev)
     {
-        m_mediumEvent = ev.scatter;
+        mediumEvent_ = ev.scatter;
         core.alive &= !(core.alive && ev.escape);
         // No vertex.
         core.alive &= ev.surface || ev.scatter;
@@ -551,8 +550,8 @@ class BidirLightConsumer
         g.medID = UInt32P(LUX2_MEDIUM_CLEAR);
         g.medFront = med;
         g.medBack = med;
-        const UInt32P rec0 = RecIdx(*m_ps, mL.path, Int32P(0), ok);
-        StoreGeom(m_ps->arena->geomWords.data(), g, rec0, ok);
+        const UInt32P rec0 = RecIdx(*ps_, mL.path, Int32P(0), ok);
+        StoreGeom(ps_->arena->geomWords.data(), g, rec0, ok);
 
         // Origin record {A, B, gPrev, bits}.
         const float k = ctx_.cfg.misPower;
@@ -561,7 +560,7 @@ class BidirLightConsumer
         mv.B = FloatP(0.f);
         mv.gPrev = FloatP(0.f);
         mv.bits = UInt32P(0u);
-        StoreMis(m_ps->arena->misWords.data(), mv, rec0, ok);
+        StoreMis(ps_->arena->misWords.data(), mv, rec0, ok);
 
         // Seed the recursion.
         mL.misAns = select(ok, mv.A, mL.misAns);
@@ -574,7 +573,7 @@ class BidirLightConsumer
             enoki::store_unaligned(pathA, mL.path);
             for (size_t i = 0; i < PACKET_WIDTH; ++i)
                 if (okA[i])
-                    m_ps->lightIdx[pathA[i]] = idxA[i];
+                    ps_->lightIdx[pathA[i]] = idxA[i];
         }
 
         // First ray out of the emitter.
@@ -599,7 +598,7 @@ class BidirLightConsumer
     OnVertex(const SamplerSource &src, LaneCore &core, const Event &ev)
     {
         MaskP &alive = core.alive;
-        const MaskP mediumEvent = m_mediumEvent;
+        const MaskP mediumEvent = mediumEvent_;
         const MaskP hitMask = ev.surface;
         const Vector3fP wi = -core.d; // back toward the light
         const MaskP validVtx = (hitMask | mediumEvent) && alive;
@@ -626,8 +625,8 @@ class BidirLightConsumer
         g.medID = select(mediumEvent, core.medium, UInt32P(LUX2_MEDIUM_CLEAR));
         g.medFront = select(mediumEvent, core.medium, ev.hit.mediumFrontID);
         g.medBack = select(mediumEvent, core.medium, ev.hit.mediumBackID);
-        const UInt32P rec = RecIdx(*m_ps, mL.path, mL.v, writeV);
-        StoreGeom(m_ps->arena->geomWords.data(), g, rec, writeV);
+        const UInt32P rec = RecIdx(*ps_, mL.path, mL.v, writeV);
+        StoreGeom(ps_->arena->geomWords.data(), g, rec, writeV);
 
         // directPdf1 at vertex 1: direct sampling of light[0] from vertex 1.
         const MaskP v1 = writeV && eq(mL.v, Int32P(1));
@@ -645,24 +644,24 @@ class BidirLightConsumer
                             + (UInt32P(mL.v) - UInt32P(1u)) * UInt32P(4u);
         const Point2fP u2bsdf = src.Get2D(dim);
         const FloatP ucomp = src.Get1D(dim + UInt32P(2u));
-        m_urr = src.Get1D(dim + UInt32P(3u));
+        urr_ = src.Get1D(dim + UInt32P(3u));
 
-        SampleVertex(vtx, core.sw, u2bsdf.x(), u2bsdf.y(), ucomp, &m_sample,
+        SampleVertex(vtx, core.sw, u2bsdf.x(), u2bsdf.y(), ucomp, &sample_,
                      sampleV, TransportMode::Importance);
         const MaskP specular
-            = hitMask && has_flag(m_sample.sampledType, BSDFType::Specular);
-        const MaskP sampOk = sampleV && (m_sample.pdf > FloatP(0.f));
+            = hitMask && has_flag(sample_.sampledType, BSDFType::Specular);
+        const MaskP sampOk = sampleV && (sample_.pdf > FloatP(0.f));
 
         BSDFEvalP ev2 = ZeroEval();
-        EvalVertex(vtx, core.sw, m_sample.wi, &ev2, sampleV && !specular,
+        EvalVertex(vtx, core.sw, sample_.wi, &ev2, sampleV && !specular,
                    TransportMode::Importance);
 
-        const FloatP pdf = m_sample.pdf;
-        const FloatP pdfR = select(specular, m_sample.pdf, ev2.pdfRev);
+        const FloatP pdf = sample_.pdf;
+        const FloatP pdfR = select(specular, sample_.pdf, ev2.pdfRev);
         const FloatP cN = select(mediumEvent, FloatP(1.f),
-                                 abs(dot(m_sample.wi, ev.dg.ng))); // v.coso
+                                 abs(dot(sample_.wi, ev.dg.ng))); // v.coso
 
-        const FloatP f = m_sample.f;
+        const FloatP f = sample_.f;
         const MaskP specNow = sampleV && specular;
 
         // O(1) MIS recursion step.
@@ -682,7 +681,7 @@ class BidirLightConsumer
         mv.B = B;
         mv.gPrev = gPrev;
         mv.bits = select(specNow, UInt32P(1u), UInt32P(0u));
-        StoreMis(m_ps->arena->misWords.data(), mv, rec, writeV);
+        StoreMis(ps_->arena->misWords.data(), mv, rec, writeV);
 
         // Light vertex -> camera (t = 1, s = v+1). The origin vertex
         // (v == 0) is handled by camera NEE.
@@ -694,20 +693,20 @@ class BidirLightConsumer
         // Russian roulette uses light.rr (forward).
         const MaskP rrActive
             = sampleV && ((mL.v + Int32P(1)) > Int32P(RR_START));
-        alive &= !(sampleV && !(m_sample.pdf > FloatP(0.f)));
+        alive &= !(sampleV && !(sample_.pdf > FloatP(0.f)));
         SWCSpectrumP newBeta = core.beta * f;
-        RussianRoulette(newBeta, alive, rrActive, rr, m_urr);
+        RussianRoulette(newBeta, alive, rrActive, rr, urr_);
         core.beta = newBeta;
         // A vertex written at the depth limit has no continuation!
         alive &= !(writeV && !sampleV);
 
-        SpawnContinuation(core, ev, m_sample.wi, ctx_.hasMedia);
+        SpawnContinuation(core, ev, sample_.wi, ctx_.hasMedia);
 
         mL.prevPdf = select(writeV, pdf, mL.prevPdf);
         mL.prevCosi = select(writeV, cN, mL.prevCosi);
         mL.prevP = select(writeV, pNew, mL.prevP);
         mL.prevN = select(writeV, ev.dg.n, mL.prevN);
-        m_wrote = writeV;
+        wrote_ = writeV;
     }
 
     void
@@ -718,8 +717,8 @@ class BidirLightConsumer
     void
     PostVertex(LaneCore &, const Event &)
     {
-        mL.v = select(m_wrote, mL.v + Int32P(1), mL.v);
-        m_wrote = MaskP(false);
+        mL.v = select(wrote_, mL.v + Int32P(1), mL.v);
+        wrote_ = MaskP(false);
     }
 
     LightLanes &
@@ -744,7 +743,7 @@ class BidirLightConsumer
         if (!any(gate))
             return;
         const UInt32P sample = mL.sample;
-        const Point3fP E0 = LoadCamOrigin(*m_tbl, sample, gate);
+        const Point3fP E0 = LoadCamOrigin(*tbl_, sample, gate);
         const Vector3fP dRaw = vtx.p - E0;
         const FloatP d2 = dot(dRaw, dRaw);
         const Vector3fP ewi = dRaw * enoki::sqrt(invp(d2));
@@ -787,7 +786,7 @@ class BidirLightConsumer
         const FloatP pE_m = We * lcoso * invD2c;
         const FloatP pE_mm1 = lf.pdf * gPrev;
         const FloatP w = WeightLightCam(ctx_, Ans, B, pE_m, pE_mm1);
-        m_film->SplatLight(px, py, Lc * w, core.sw, cont);
+        film_->SplatLight(px, py, Lc * w, core.sw, cont);
     }
 
     // directPdf1 = area-measure density of light[0] seen from vertex 1.
@@ -795,8 +794,8 @@ class BidirLightConsumer
     PatchDirectPdf1(const SamplerSource &, const Event &ev, const MaskP &v1)
     {
         // Origin position/normal and the selected light index.
-        const EmitVertexData o = LoadEmitVertex(*m_ps, mL.path, Int32P(0), v1);
-        const uint32_t *lid = m_ps->lightIdx.data();
+        const EmitVertexData o = LoadEmitVertex(*ps_, mL.path, Int32P(0), v1);
+        const uint32_t *lid = ps_->lightIdx.data();
         UInt32P selIdx(PACKET_WIDTH, 0u);
         {
             uint32_t pathA[PACKET_WIDTH], idxA[PACKET_WIDTH];
@@ -822,14 +821,14 @@ class BidirLightConsumer
     }
 
     const WalkCtx &ctx_;
-    PathStore *m_ps;
-    SampleTable *m_tbl;
-    Film *m_film;
+    PathStore *ps_;
+    SampleTable *tbl_;
+    Film *film_;
     LightLanes mL;
-    MaskP m_mediumEvent = MaskP(false);
-    MaskP m_wrote = MaskP(false);
-    BSDFSampleP m_sample;
-    FloatP m_urr = FloatP(0.f);
+    MaskP mediumEvent_ = MaskP(false);
+    MaskP wrote_ = MaskP(false);
+    BSDFSampleP sample_;
+    FloatP urr_ = FloatP(0.f);
 };
 
 } // namespace wf

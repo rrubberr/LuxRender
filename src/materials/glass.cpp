@@ -40,8 +40,8 @@ GlassMaterial::FresnelAt(const SpectrumWavelengthsP &sw,
 {
     // Reproduces Legacy FresnelCauchy two sided behavior where F = 1 under
     // TIR via the shared cauchyFresnel helper.
-    return cauchyFresnel(cauchyIor(m_index->Evaluate(dg, sw, active),
-                                   m_cauchyb->Evaluate(dg, sw, active), sw.w),
+    return cauchyFresnel(cauchyIor(index_->Evaluate(dg, sw, active),
+                                   cauchyb_->Evaluate(dg, sw, active), sw.w),
                          cosi);
 }
 
@@ -61,15 +61,15 @@ GlassMaterial::SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
     const FloatP cosi = dot(wo, dg.n);
     const MaskP entering = cosi > FloatP(0.f);
 
-    const FloatP R = min(m_Kr->Evaluate(dg, sw, active), FloatP(1.f));
-    const FloatP T = min(m_Kt->Evaluate(dg, sw, active), FloatP(1.f));
+    const FloatP R = min(Kr_->Evaluate(dg, sw, active), FloatP(1.f));
+    const FloatP T = min(Kt_->Evaluate(dg, sw, active), FloatP(1.f));
 
     const FloatP F = FresnelAt(sw, dg, cosi, active);
 
     // Legacy MultiBSDF component weights are pure Fresnel without Kr/Kt.
     // A component exists where K is not black.
     FloatP wR, wT;
-    if (m_architectural)
+    if (architectural_)
         {
             // ArchitecturalReflection::Weight takes F on the front side only.
             wR = select(cosi > FloatP(0.f), F, FloatP(0.f));
@@ -105,16 +105,16 @@ GlassMaterial::SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
     const FloatP w = select(pickR, wR, wT) / max(total, EPS_DENOM);
 
     const FloatP sini2 = max(FloatP(1.f) - cosi * cosi, FloatP(0.f));
-    const FloatP ior = cauchyIor(m_index->Evaluate(dg, sw, active),
-                                 m_cauchyb->Evaluate(dg, sw, active), sw.w);
+    const FloatP ior = cauchyIor(index_->Evaluate(dg, sw, active),
+                                 cauchyb_->Evaluate(dg, sw, active), sw.w);
 
     // Reflection wi = 2(n . wo)n - wo matching local (-x, -y, z).
     const Vector3fP n(dg.n.x(), dg.n.y(), dg.n.z());
     const Vector3fP wiR = n * (FloatP(2.f) * cosi) - wo;
 
     FloatP fR = F * R;
-    const FloatP film = m_film->Evaluate(dg, sw, active);
-    const FloatP filmindex = m_filmindex->Evaluate(dg, sw, active);
+    const FloatP film = film_->Evaluate(dg, sw, active);
+    const FloatP filmindex = filmindex_->Evaluate(dg, sw, active);
     const MaskP hasFilm = film > FloatP(0.f);
     if (any(hasFilm))
         {
@@ -125,7 +125,7 @@ GlassMaterial::SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
     // Transmission Snell with eta = 1/ior entering or architectural,
     // ior exiting wi = -eta*wo_t + cos(t)*n.
     const FloatP eta
-        = select(entering || MaskP(m_architectural), FloatP(1.f) / ior, ior);
+        = select(entering || MaskP(architectural_), FloatP(1.f) / ior, ior);
     const FloatP sint2 = eta * eta * sini2;
     // Legacy fails the sample under TIR; with F = 1 exactly on TIR lanes
     // wT is 0 so they are never selected.
@@ -133,11 +133,11 @@ GlassMaterial::SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
     const FloatP cost = sqrt(max(FloatP(1.f) - sint2, FloatP(0.f)));
     const FloatP cosT = select(entering, -cost, cost);
     Vector3fP wiT = fmadd(n, fmadd(eta, cosi, cosT), wo * (-eta));
-    if (m_architectural)
+    if (architectural_)
         wiT = -wo; // straight through without refraction
 
     FloatP fT;
-    if (m_architectural)
+    if (architectural_)
         {
             // Legacy architectural glass where reverse=true (Radiance) applies
             // the entry Fresnel on the exit side and reverse=false
@@ -185,7 +185,7 @@ GlassMaterial::SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
     f = select(ok, f * modeJacobian(mode, st), SWCSpectrumP(0.f));
     // Relative mode applies to the reflection lane only; transmission can
     // legitimately exceed 1 by the eta^2 radiance Jacobian.
-    f = applyEnergyCap(f, m_energyCap, st > FloatP(0.f));
+    f = applyEnergyCap(f, energyCap_, st > FloatP(0.f));
     pdf = select(ok, pdf, FloatP(0.f));
 
     enoki::masked(sample->wi, active) = wi;
@@ -215,7 +215,7 @@ GlassMaterial::Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
     // (reverse=true) applies no ng Jacobian; Importance (reverse=false)
     // multiplies by |sideTest|.
     FloatP f(0.f);
-    if (m_architectural)
+    if (architectural_)
         {
             // SimpleSpecularTransmission::F is straight through only,
             // side test transmission lobe requires wi on the opposite
@@ -224,8 +224,8 @@ GlassMaterial::Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
             const MaskP entering = cosi > FloatP(0.f);
             const FloatP sini2 = max(FloatP(1.f) - cosi * cosi, FloatP(0.f));
             const FloatP ior
-                = cauchyIor(m_index->Evaluate(dg, sw, active),
-                            m_cauchyb->Evaluate(dg, sw, active), sw.w);
+                = cauchyIor(index_->Evaluate(dg, sw, active),
+                            cauchyb_->Evaluate(dg, sw, active), sw.w);
             const FloatP eta = FloatP(1.f) / ior;
             const MaskP tir = (eta * eta * sini2) >= FloatP(1.f);
 
@@ -233,7 +233,7 @@ GlassMaterial::Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
             const FloatP Fe = select(entering, F, FloatP(0.f));
             const FloatP one(1.f);
             const SWCSpectrumP T
-                = min(m_Kt->Evaluate(dg, sw, active), FloatP(1.f));
+                = min(Kt_->Evaluate(dg, sw, active), FloatP(1.f));
 
             const FloatP st = sideTest(wo, wi, dg);
             // Legacy SimpleSpecularTransmission::F straight test uses
@@ -246,7 +246,7 @@ GlassMaterial::Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
             f = f * modeJacobian(mode, st);
         }
     // Relative mode is SampleF-only; Eval keeps absolute-only.
-    f = applyEnergyCap(f, m_energyCap, MaskP(true), false);
+    f = applyEnergyCap(f, energyCap_, MaskP(true), false);
 
     enoki::masked(out->f, active) = f;
     enoki::masked(out->pdf, active) = FloatP(0.f);

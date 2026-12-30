@@ -40,8 +40,8 @@ class CheckerboardCore
     CheckerboardCore(const TextureMapping2D &map2, const TextureMapping3D &map3,
                      bool is3D, std::shared_ptr<Texture<FloatP>> tex1,
                      std::shared_ptr<Texture<FloatP>> tex2)
-        : m_map2(map2), m_map3(map3), m_is3D(is3D), m_tex1(std::move(tex1)),
-          m_tex2(std::move(tex2))
+        : map2_(map2), map3_(map3), is3D_(is3D), tex1_(std::move(tex1)),
+          tex2_(std::move(tex2))
     {
     }
 
@@ -53,11 +53,11 @@ class CheckerboardCore
     void MapDuvJacobian(const DifferentialGeometryP &dg, FloatP *dsdu,
                         FloatP *dtdu, FloatP *dsdv, FloatP *dtdv) const;
 
-    TextureMapping2D m_map2;
-    TextureMapping3D m_map3;
-    bool m_is3D;
-    std::shared_ptr<Texture<FloatP>> m_tex1;
-    std::shared_ptr<Texture<FloatP>> m_tex2;
+    TextureMapping2D map2_;
+    TextureMapping3D map3_;
+    bool is3D_;
+    std::shared_ptr<Texture<FloatP>> tex1_;
+    std::shared_ptr<Texture<FloatP>> tex2_;
 };
 
 // Float checkerboard returns tex1/tex2 by parity.

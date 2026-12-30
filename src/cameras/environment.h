@@ -67,12 +67,12 @@ class EnvironmentCamera : public Camera
     int
     PixelWidth() const override
     {
-        return m_xRes;
+        return xRes_;
     }
     int
     PixelHeight() const override
     {
-        return m_yRes;
+        return yRes_;
     }
 
     bool OriginPoint(Point3f *out) const override;
@@ -83,19 +83,19 @@ class EnvironmentCamera : public Camera
     PrimaryCone(FloatP *width, FloatP *spread) const override
     {
         *width = FloatP(0.f);
-        *spread = FloatP(m_pixelSpread);
+        *spread = FloatP(pixelSpread_);
     }
 
     static std::shared_ptr<Camera> CreateCamera(const PluginContext &ctx);
 
   private:
-    Transform m_cameraToWorld;
-    Transform m_worldToCamera; // inverse
-    Point3fP m_pos;            // single ray origin (world)
-    float m_hither, m_yon;
-    float m_shutterOpen;
-    int m_xRes, m_yRes;
-    float m_pixelSpread; // angular size of one pixel (radians)
+    Transform cameraToWorld_;
+    Transform worldToCamera_; // inverse
+    Point3fP pos_;            // single ray origin (world)
+    float hither_, yon_;
+    float shutterOpen_;
+    int xRes_, yRes_;
+    float pixelSpread_; // angular size of one pixel (radians)
 };
 
 } // namespace lux2

@@ -73,8 +73,8 @@ EmbreeScene::AcquireDevice()
 
 EmbreeScene::~EmbreeScene()
 {
-    if (m_scene)
-        rtcReleaseScene(m_scene);
+    if (scene_)
+        rtcReleaseScene(scene_);
     // Device intentionally not released.
 }
 
@@ -92,23 +92,23 @@ void
 EmbreeScene::BuildFromMeshes(const std::vector<MeshDesc> &meshes)
 {
     // Release any prior scene so rebuilds do not leak.
-    if (m_scene)
+    if (scene_)
         {
-            rtcReleaseScene(m_scene);
-            m_scene = nullptr;
+            rtcReleaseScene(scene_);
+            scene_ = nullptr;
         }
-    m_bound = BBox();
+    bound_ = BBox();
 
-    m_device = AcquireDevice();
-    m_scene = rtcNewScene(m_device);
+    device_ = AcquireDevice();
+    scene_ = rtcNewScene(device_);
     // Default scene flags and build quality.
 
     // Single reserve pass.
-    m_triCount = 0;
+    triCount_ = 0;
     for (const MeshDesc &m : meshes)
-        m_triCount += m.tris.size();
+        triCount_ += m.tris.size();
 
-    triRecords.assign(size_t(m_triCount) * TRI_WORDS, 0u);
+    triRecords.assign(size_t(triCount_) * TRI_WORDS, 0u);
 
     geomToBase.assign(meshes.size(), 0u);
     std::uint32_t base = 0;
@@ -159,11 +159,11 @@ EmbreeScene::BuildFromMeshes(const std::vector<MeshDesc> &meshes)
                     putU(kTri_medFront, td.mediumFrontID);
                     putU(kTri_medBack, td.mediumBackID);
                 }
-            m_bound = Union(m_bound, m.bound);
+            bound_ = Union(bound_, m.bound);
 
             // Embree triangle geometry.
             RTCGeometry geom
-                = rtcNewGeometry(m_device, RTC_GEOMETRY_TYPE_TRIANGLE);
+                = rtcNewGeometry(device_, RTC_GEOMETRY_TYPE_TRIANGLE);
 
             // Triangle i references verts[3i..3i+2], so the
             // vertex buffer holds 3n vertices.
@@ -197,12 +197,12 @@ EmbreeScene::BuildFromMeshes(const std::vector<MeshDesc> &meshes)
             rtcSetGeometryBuildQuality(geom, RTC_BUILD_QUALITY_HIGH);
             rtcCommitGeometry(geom);
             // geomID == mesh index.
-            rtcAttachGeometryByID(m_scene, geom, static_cast<unsigned>(mi));
+            rtcAttachGeometryByID(scene_, geom, static_cast<unsigned>(mi));
             rtcReleaseGeometry(geom); // scene retains it
             base += static_cast<std::uint32_t>(n);
         }
 
-    rtcCommitScene(m_scene);
+    rtcCommitScene(scene_);
 }
 
 // ---------------------------------------------------------------------------
@@ -338,10 +338,10 @@ OccludedPacket(const RTCScene scene, const RayP &ray, MaskP active,
 void
 EmbreeScene::Intersect(RayP &ray, HitP &hit, Coherent hint) const
 {
-    if (!m_scene || none(ray.alive))
+    if (!scene_ || none(ray.alive))
         return;
 
-    IntersectPacket(m_scene, ray, hit, hint);
+    IntersectPacket(scene_, ray, hit, hint);
     ShadeHit(hit);
 }
 
@@ -352,10 +352,10 @@ EmbreeScene::Intersect(RayP &ray, HitP &hit, Coherent hint) const
 MaskP
 EmbreeScene::Occluded(const RayP &ray, MaskP active, Coherent hint) const
 {
-    if (!m_scene || none(active))
+    if (!scene_ || none(active))
         return MaskP(false);
 
-    return OccludedPacket(m_scene, ray, active, hint);
+    return OccludedPacket(scene_, ray, active, hint);
 }
 
 // ---------------------------------------------------------------------------
@@ -562,7 +562,7 @@ CastMedium(const RTCScene scene, const Point3f &p, const Vector3f &dir,
 std::uint32_t
 EmbreeScene::MediumIDAt(const Point3f &p) const
 {
-    if (!m_scene)
+    if (!scene_)
         return LUX2_MEDIUM_CLEAR;
 
     const Vector3f dirs[6]
@@ -575,7 +575,7 @@ EmbreeScene::MediumIDAt(const Point3f &p) const
     for (int i = 0; i < 6; ++i)
         {
             std::uint32_t med = LUX2_MEDIUM_CLEAR;
-            if (!CastMedium(m_scene, p, dirs[i], geomToBase, triRecords.data(),
+            if (!CastMedium(scene_, p, dirs[i], geomToBase, triRecords.data(),
                             &med))
                 med = LUX2_MEDIUM_CLEAR;
 

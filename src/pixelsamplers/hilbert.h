@@ -55,10 +55,10 @@ class HilbertPixelSampler : public PixelSampler
     GetPixel(uint32_t pos, const Tile &tile, int *x, int *y) const override
     {
         EnsureBuilt(tile);
-        if (pos < m_curve.size())
+        if (pos < curve_.size())
             {
-                *x = m_curve[pos].first;
-                *y = m_curve[pos].second;
+                *x = curve_[pos].first;
+                *y = curve_[pos].second;
             }
         else
             {
@@ -79,9 +79,9 @@ class HilbertPixelSampler : public PixelSampler
     void HilberCurve(uint32_t n, int xo, int yo, int xd, int yd, int xp, int yp,
                      int xEnd, int yEnd) const;
 
-    mutable Tile m_built{ 0, 0, 0, 0 };
-    mutable bool m_hasBuilt = false;
-    mutable std::vector<std::pair<int, int>> m_curve;
+    mutable Tile built_{ 0, 0, 0, 0 };
+    mutable bool hasBuilt_ = false;
+    mutable std::vector<std::pair<int, int>> curve_;
 };
 
 } // namespace lux2

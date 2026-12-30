@@ -42,14 +42,14 @@ Context2 *Context2::s_active = nullptr;
 void
 Context2::Init()
 {
-    m_state = LUX2_STATE_OPTIONS_BLOCK;
-    m_desc = SceneDescription();
-    m_xform = TransformStack();
-    m_gs.clear();
-    m_gs.emplace_back();
-    m_shapeNo = 0;
-    m_aborted.store(false);
-    m_terminated.store(false);
+    state_ = LUX2_STATE_OPTIONS_BLOCK;
+    desc_ = SceneDescription();
+    xform_ = TransformStack();
+    gs_.clear();
+    gs_.emplace_back();
+    shapeNo_ = 0;
+    aborted_.store(false);
+    terminated_.store(false);
 }
 
 void
@@ -57,28 +57,28 @@ Context2::Cleanup()
 {
     // Stop rendering. Abort the coordinator first so its render thread
     // unblocks before we join it.
-    m_aborted.store(true);
-    m_terminated.store(true);
-    if (m_session)
-        m_session->Abort();
-    else if (m_scene)
-        m_scene->GetRenderer().Terminate();
+    aborted_.store(true);
+    terminated_.store(true);
+    if (session_)
+        session_->Abort();
+    else if (scene_)
+        scene_->GetRenderer().Terminate();
     JoinRenderThread();
 
     // Destroy the statistics object.
-    m_stats.reset();
-    m_registry.Clear();
-    m_session.reset();
-    m_scene.reset();
-    m_gs.clear();
-    m_desc = SceneDescription();
-    m_state = LUX2_STATE_UNINITIALIZED;
+    stats_.reset();
+    registry_.Clear();
+    session_.reset();
+    scene_.reset();
+    gs_.clear();
+    desc_ = SceneDescription();
+    state_ = LUX2_STATE_UNINITIALIZED;
 }
 
 bool
 Context2::RequireWorld(const char *what)
 {
-    if (m_state != LUX2_STATE_WORLD_BLOCK)
+    if (state_ != LUX2_STATE_WORLD_BLOCK)
         {
             LOG(LUX_ERROR, LUX_NOTPRIMS)
                 << what << " must be called between WorldBegin and WorldEnd";
@@ -90,7 +90,7 @@ Context2::RequireWorld(const char *what)
 bool
 Context2::RequireOptions(const char *what)
 {
-    if (m_state != LUX2_STATE_OPTIONS_BLOCK)
+    if (state_ != LUX2_STATE_OPTIONS_BLOCK)
         {
             LOG(LUX_ERROR, LUX_NOTOPTIONS)
                 << what << " must be called before WorldBegin";
@@ -102,7 +102,7 @@ Context2::RequireOptions(const char *what)
 bool
 Context2::RequireInitialized(const char *what)
 {
-    if (m_state == LUX2_STATE_UNINITIALIZED || m_state == LUX2_STATE_PARSE_FAIL)
+    if (state_ == LUX2_STATE_UNINITIALIZED || state_ == LUX2_STATE_PARSE_FAIL)
         {
             LOG(LUX_ERROR, LUX_NOTSTARTED)
                 << what << " called on an uninitialized context";
@@ -119,8 +119,8 @@ Context2::Renderer(const std::string &name, const ParamSet &params)
 {
     if (!RequireOptions("Renderer"))
         return;
-    m_desc.rendererName = name;
-    m_desc.rendererParams = params;
+    desc_.rendererName = name;
+    desc_.rendererParams = params;
 }
 
 void
@@ -128,8 +128,8 @@ Context2::Sampler(const std::string &name, const ParamSet &params)
 {
     if (!RequireOptions("Sampler"))
         return;
-    m_desc.samplerName = name;
-    m_desc.samplerParams = params;
+    desc_.samplerName = name;
+    desc_.samplerParams = params;
 }
 
 void
@@ -145,8 +145,8 @@ Context2::Film(const std::string &name, const ParamSet &params)
 {
     if (!RequireOptions("Film"))
         return;
-    m_desc.filmName = name;
-    m_desc.filmParams = params;
+    desc_.filmName = name;
+    desc_.filmParams = params;
 }
 
 void
@@ -154,8 +154,8 @@ Context2::PixelFilter(const std::string &name, const ParamSet &params)
 {
     if (!RequireOptions("PixelFilter"))
         return;
-    m_desc.filterName = name;
-    m_desc.filterParams = params;
+    desc_.filterName = name;
+    desc_.filterParams = params;
 }
 
 void
@@ -163,9 +163,9 @@ Context2::Camera(const std::string &name, const ParamSet &params)
 {
     if (!RequireOptions("Camera"))
         return;
-    m_desc.cameraName = name;
-    m_desc.cameraParams = params;
-    m_desc.cameraTransform = m_xform.current();
+    desc_.cameraName = name;
+    desc_.cameraParams = params;
+    desc_.cameraTransform = xform_.current();
 }
 
 void
@@ -173,8 +173,8 @@ Context2::SurfaceIntegrator(const std::string &name, const ParamSet &params)
 {
     if (!RequireOptions("SurfaceIntegrator"))
         return;
-    m_desc.surfIntName = name;
-    m_desc.surfIntParams = params;
+    desc_.surfIntName = name;
+    desc_.surfIntParams = params;
 }
 
 void
@@ -182,8 +182,8 @@ Context2::VolumeIntegrator(const std::string &name, const ParamSet &params)
 {
     if (!RequireOptions("VolumeIntegrator"))
         return;
-    m_desc.volIntName = name;
-    m_desc.volIntParams = params;
+    desc_.volIntName = name;
+    desc_.volIntParams = params;
 }
 
 // ---------------------------------------------------------------------------
@@ -207,10 +207,10 @@ Context2::MakeNamedMaterial(const std::string &name, const ParamSet &params)
     if (!RequireWorld("MakeNamedMaterial"))
         return;
     if (gs().namedMaterials.find(name) == gs().namedMaterials.end()
-        && m_desc.namedMaterials.find(name) == m_desc.namedMaterials.end())
+        && desc_.namedMaterials.find(name) == desc_.namedMaterials.end())
         {
             // First definition in this scope.
-            m_desc.namedMaterials[name] = params;
+            desc_.namedMaterials[name] = params;
         }
     else
         {
@@ -226,7 +226,7 @@ Context2::NamedMaterial(const std::string &name)
     if (!RequireWorld("NamedMaterial"))
         return;
     if (gs().namedMaterials.find(name) == gs().namedMaterials.end()
-        && m_desc.namedMaterials.find(name) == m_desc.namedMaterials.end())
+        && desc_.namedMaterials.find(name) == desc_.namedMaterials.end())
         {
             LOG(LUX_ERROR, LUX_BADHANDLE)
                 << "Named material '" << name << "' unknown";
@@ -244,8 +244,8 @@ Context2::Texture(const std::string &texName, const std::string &texType,
 {
     if (!RequireWorld("Texture"))
         return;
-    TextureDesc d{ texType, pluginName, params, m_xform.current() };
-    m_desc.textures[texName] = d;
+    TextureDesc d{ texType, pluginName, params, xform_.current() };
+    desc_.textures[texName] = d;
     if (texType == "float")
         gs().floatTextures[texName] = d;
     else if (texType == "color")
@@ -265,11 +265,11 @@ Context2::LightSource(const std::string &name, const ParamSet &params)
     LightDesc d;
     d.name = name;
     d.params = params;
-    d.toWorld = m_xform.current();
+    d.toWorld = xform_.current();
     // Undefined lights placed in default.
     d.lightGroupIndex = ResolveLightGroup();
     d.lightGroup = gs().currentLightGroup;
-    m_desc.lights.push_back(d);
+    desc_.lights.push_back(d);
 }
 
 void
@@ -290,7 +290,7 @@ Context2::LightGroup(const std::string &name, const ParamSet &params)
     (void)params;
     // Register the light group.
     bool found = false;
-    for (const std::string &g : m_desc.lightGroups)
+    for (const std::string &g : desc_.lightGroups)
         {
             if (g == name)
                 {
@@ -299,7 +299,7 @@ Context2::LightGroup(const std::string &name, const ParamSet &params)
                 }
         }
     if (!found)
-        m_desc.lightGroups.push_back(name);
+        desc_.lightGroups.push_back(name);
     gs().currentLightGroup = name;
 }
 
@@ -312,7 +312,7 @@ Context2::ResolveLightGroup()
 
     for (;;)
         {
-            std::vector<std::string> &groups = m_desc.lightGroups;
+            std::vector<std::string> &groups = desc_.lightGroups;
             for (std::size_t i = 0; i < groups.size(); ++i)
                 {
                     if (gs().currentLightGroup == groups[i])
@@ -341,7 +341,7 @@ Context2::Shape(const std::string &name, const ParamSet &params)
     ShapeDesc d;
     d.name = name;
     d.params = params;
-    d.toWorld = m_xform.current();
+    d.toWorld = xform_.current();
     d.reverseOrientation = gs().reverseOrientation;
     d.material = gs().material;
     // Mesh bound volume bindings.
@@ -358,8 +358,8 @@ Context2::Shape(const std::string &name, const ParamSet &params)
             // An area light applies to exactly one following shape.
             gs().areaLightActive = false;
         }
-    m_desc.shapes.push_back(std::move(d));
-    ++m_shapeNo;
+    desc_.shapes.push_back(std::move(d));
+    ++shapeNo_;
 }
 
 // ---------------------------------------------------------------------------
@@ -370,7 +370,7 @@ Context2::AttributeBegin()
 {
     if (!RequireWorld("AttributeBegin"))
         return;
-    m_gs.push_back(gs());
+    gs_.push_back(gs());
 }
 
 void
@@ -378,8 +378,8 @@ Context2::AttributeEnd()
 {
     if (!RequireWorld("AttributeEnd"))
         return;
-    if (m_gs.size() > 1)
-        m_gs.pop_back();
+    if (gs_.size() > 1)
+        gs_.pop_back();
     else
         LOG(LUX_ERROR, LUX_NESTING)
             << "AttributeEnd without matching AttributeBegin";
@@ -390,7 +390,7 @@ Context2::TransformBegin()
 {
     if (!RequireWorld("TransformBegin"))
         return;
-    m_xform.push();
+    xform_.push();
 }
 
 void
@@ -398,7 +398,7 @@ Context2::TransformEnd()
 {
     if (!RequireWorld("TransformEnd"))
         return;
-    m_xform.pop();
+    xform_.pop();
 }
 
 void
@@ -406,7 +406,7 @@ Context2::Translate(float dx, float dy, float dz)
 {
     if (!RequireInitialized("Translate"))
         return;
-    m_xform.postMultiply(Transform::translate(Vector3f(dx, dy, dz)));
+    xform_.postMultiply(Transform::translate(Vector3f(dx, dy, dz)));
 }
 
 void
@@ -414,7 +414,7 @@ Context2::Rotate(float angle, float ax, float ay, float az)
 {
     if (!RequireInitialized("Rotate"))
         return;
-    m_xform.postMultiply(Transform::rotate(Vector3f(ax, ay, az), angle));
+    xform_.postMultiply(Transform::rotate(Vector3f(ax, ay, az), angle));
 }
 
 void
@@ -422,7 +422,7 @@ Context2::Scale(float sx, float sy, float sz)
 {
     if (!RequireInitialized("Scale"))
         return;
-    m_xform.postMultiply(Transform::scale(Vector3f(sx, sy, sz)));
+    xform_.postMultiply(Transform::scale(Vector3f(sx, sy, sz)));
 }
 
 void
@@ -430,7 +430,7 @@ Context2::Transform(const float m[16])
 {
     if (!RequireInitialized("Transform"))
         return;
-    m_xform.set(Transform::from_column_major(m));
+    xform_.set(Transform::from_column_major(m));
 }
 
 void
@@ -438,7 +438,7 @@ Context2::ConcatTransform(const float m[16])
 {
     if (!RequireInitialized("ConcatTransform"))
         return;
-    m_xform.postMultiply(Transform::from_column_major(m));
+    xform_.postMultiply(Transform::from_column_major(m));
 }
 
 void
@@ -446,7 +446,7 @@ Context2::Identity()
 {
     if (!RequireInitialized("Identity"))
         return;
-    m_xform.identity();
+    xform_.identity();
 }
 
 void
@@ -455,7 +455,7 @@ Context2::LookAt(float ex, float ey, float ez, float lx, float ly, float lz,
 {
     if (!RequireInitialized("LookAt"))
         return;
-    m_xform.postMultiply(Transform::look_at(
+    xform_.postMultiply(Transform::look_at(
         Point3f(ex, ey, ez), Point3f(lx, ly, lz), Vector3f(ux, uy, uz)));
 }
 
@@ -464,7 +464,7 @@ Context2::CoordinateSystem(const std::string &name)
 {
     if (!RequireInitialized("CoordinateSystem"))
         return;
-    m_xform.nameCoordinateSystem(name);
+    xform_.nameCoordinateSystem(name);
 }
 
 void
@@ -472,7 +472,7 @@ Context2::CoordSysTransform(const std::string &name)
 {
     if (!RequireInitialized("CoordSysTransform"))
         return;
-    if (!m_xform.useCoordinateSystem(name))
+    if (!xform_.useCoordinateSystem(name))
         LOG(LUX_ERROR, LUX_BADHANDLE)
             << "Named coordinate system '" << name << "' unknown";
 }
@@ -493,11 +493,11 @@ Context2::WorldBegin()
 {
     if (!RequireOptions("WorldBegin"))
         return;
-    m_state = LUX2_STATE_WORLD_BLOCK;
-    m_xform = TransformStack();
-    m_gs.clear();
-    m_gs.emplace_back();
-    m_shapeNo = 0;
+    state_ = LUX2_STATE_WORLD_BLOCK;
+    xform_ = TransformStack();
+    gs_.clear();
+    gs_.emplace_back();
+    shapeNo_ = 0;
 }
 
 void
@@ -505,71 +505,71 @@ Context2::WorldEnd()
 {
     if (!RequireWorld("WorldEnd"))
         return;
-    m_state = LUX2_STATE_OPTIONS_BLOCK;
+    state_ = LUX2_STATE_OPTIONS_BLOCK;
 
     // Build from the parsed description.
-    m_aborted.store(false);
-    m_terminated.store(false);
-    m_renderRound = 0; // first render is round 0
+    aborted_.store(false);
+    terminated_.store(false);
+    renderRound_ = 0; // first render is round 0
 
     // Propagate any resume film override to the committed film.
-    m_desc.resumeFlmOverride = m_resumeFlmOverride;
+    desc_.resumeFlmOverride = resumeFlmOverride_;
 
     // Build a coordinator with a master film. Rendering happens in spawned
     // workers.
-    if (m_nodeCount > 1)
+    if (nodeCount_ > 1)
         {
             const unsigned int total = RenderThreadPool::Get().Count();
-            const unsigned int perNode = total > 0 ? total / m_nodeCount : 0;
+            const unsigned int perNode = total > 0 ? total / nodeCount_ : 0;
             // A fixed base seed makes --nodes N match --nodes 1; otherwise
             // pick one so all workers share it.
-            uint64_t seed = m_baseSeed;
-            if (!m_hasBaseSeed)
+            uint64_t seed = baseSeed_;
+            if (!hasBaseSeed_)
                 seed = static_cast<uint64_t>(std::chrono::steady_clock::now()
                                                  .time_since_epoch()
                                                  .count());
             const int pinMode
                 = static_cast<int>(RenderThreadPool::Get().GetPinMode());
-            m_session = std::make_unique<NodeSession>(
-                m_desc, m_sceneFile, m_nodeCount, perNode, pinMode, seed);
+            session_ = std::make_unique<NodeSession>(
+                desc_, sceneFile_, nodeCount_, perNode, pinMode, seed);
             // Build the master film so statistics and the APIs
             // have a film before rendering starts.
-            if (!m_session->Prepare())
+            if (!session_->Prepare())
                 {
-                    m_session.reset();
+                    session_.reset();
                     return;
                 }
-            m_stats = std::make_unique<RenderStatistics>(
-                *m_session->GetFilm(), RenderThreadPool::Get().Count(),
-                m_session->WholeFrame(), double(m_session->PhotonsPerPass()));
-            m_registry.Insert(m_stats.get());
-            m_registry.Insert(m_stats->formattedLong.get());
-            m_registry.Insert(m_stats->formattedShort.get());
-            m_session->SetStats(m_stats.get());
+            stats_ = std::make_unique<RenderStatistics>(
+                *session_->GetFilm(), RenderThreadPool::Get().Count(),
+                session_->WholeFrame(), double(session_->PhotonsPerPass()));
+            registry_.Insert(stats_.get());
+            registry_.Insert(stats_->formattedLong.get());
+            registry_.Insert(stats_->formattedShort.get());
+            session_->SetStats(stats_.get());
             if (ShouldStartRenderingAfterParse())
                 StartRendering();
             return;
         }
 
-    m_scene = std::make_unique<Scene>();
-    m_scene->Commit(m_desc);
+    scene_ = std::make_unique<Scene>();
+    scene_->Commit(desc_);
 
     // Set a fixed seed for animations, debugging.
-    if (m_hasBaseSeed)
-        m_scene->GetSampler().SetBaseSeed(m_baseSeed);
-    else if (m_debugMode || !m_randomMode)
-        m_scene->GetSampler().SetBaseSeed(1001);
+    if (hasBaseSeed_)
+        scene_->GetSampler().SetBaseSeed(baseSeed_);
+    else if (debugMode_ || !randomMode_)
+        scene_->GetSampler().SetBaseSeed(1001);
 
     // Statistics reference the committed film.
-    if (m_scene->IsCommitted())
+    if (scene_->IsCommitted())
         {
-            class SurfaceIntegrator &si = m_scene->GetSurfaceIntegrator();
-            m_stats = std::make_unique<RenderStatistics>(
-                m_scene->GetFilm(), RenderThreadPool::Get().Count(),
+            class SurfaceIntegrator &si = scene_->GetSurfaceIntegrator();
+            stats_ = std::make_unique<RenderStatistics>(
+                scene_->GetFilm(), RenderThreadPool::Get().Count(),
                 si.WholeFrame(), double(si.PhotonsPerPass()));
-            m_registry.Insert(m_stats.get());
-            m_registry.Insert(m_stats->formattedLong.get());
-            m_registry.Insert(m_stats->formattedShort.get());
+            registry_.Insert(stats_.get());
+            registry_.Insert(stats_->formattedLong.get());
+            registry_.Insert(stats_->formattedShort.get());
         }
 
     if (ShouldStartRenderingAfterParse())
@@ -579,7 +579,7 @@ Context2::WorldEnd()
 void
 Context2::ParseEnd()
 {
-    m_state = LUX2_STATE_OPTIONS_BLOCK;
+    state_ = LUX2_STATE_OPTIONS_BLOCK;
 }
 
 // ---------------------------------------------------------------------------
@@ -588,57 +588,57 @@ Context2::ParseEnd()
 void
 Context2::StartRendering()
 {
-    if (m_session)
+    if (session_)
         {
-            std::lock_guard<std::mutex> lock(m_threadMutex);
-            if (m_renderThread.joinable())
+            std::lock_guard<std::mutex> lock(threadMutex_);
+            if (renderThread_.joinable())
                 return;
-            m_aborted.store(false);
-            m_terminated.store(false);
-            m_renderThread = std::thread([this] { m_session->Run(); });
+            aborted_.store(false);
+            terminated_.store(false);
+            renderThread_ = std::thread([this] { session_->Run(); });
             return;
         }
-    if (!m_scene || !m_scene->IsCommitted())
+    if (!scene_ || !scene_->IsCommitted())
         return;
-    std::lock_guard<std::mutex> lock(m_threadMutex);
-    if (m_renderThread.joinable())
+    std::lock_guard<std::mutex> lock(threadMutex_);
+    if (renderThread_.joinable())
         return; // already running
-    m_aborted.store(false);
-    m_terminated.store(false);
-    m_renderThread = std::thread([this] { RenderThreadMain(); });
+    aborted_.store(false);
+    terminated_.store(false);
+    renderThread_ = std::thread([this] { RenderThreadMain(); });
 }
 
 void
 Context2::RenderThreadMain()
 {
-    class Renderer &renderer = m_scene->GetRenderer();
-    class Film &film = m_scene->GetFilm();
+    class Renderer &renderer = scene_->GetRenderer();
+    class Film &film = scene_->GetFilm();
 
-    if (m_stats)
-        m_stats->Reset();
+    if (stats_)
+        stats_->Reset();
 
     // A render worker writes no files and runs no display timer.
     std::optional<DisplayTimer> timer;
-    if (!m_workerMode)
+    if (!workerMode_)
         {
-            timer.emplace(film, m_stats.get());
+            timer.emplace(film, stats_.get());
             timer->Start();
         }
-    if (m_stats)
-        m_stats->Start();
+    if (stats_)
+        stats_->Start();
 
     // Light-group wrapper.
-    RunGroupPasses(renderer, *m_scene, m_scene->GetSurfaceIntegrator(),
-                   &m_aborted, m_renderRound, m_randomMode);
-    ++m_renderRound;
+    RunGroupPasses(renderer, *scene_, scene_->GetSurfaceIntegrator(), &aborted_,
+                   renderRound_, randomMode_);
+    ++renderRound_;
 
-    if (m_stats)
-        m_stats->Stop();
+    if (stats_)
+        stats_->Stop();
     if (timer)
         timer->Stop();
 
     // Skip file output when aborted or in a worker.
-    if (!m_aborted.load() && !m_workerMode)
+    if (!aborted_.load() && !workerMode_)
         film.WriteImage(
             ImageType(IMAGE_FINAL | IMAGE_FILE_ALL | IMAGE_FRAMEBUFFER));
 }
@@ -646,48 +646,48 @@ Context2::RenderThreadMain()
 void
 Context2::JoinRenderThread()
 {
-    std::lock_guard<std::mutex> lock(m_threadMutex);
-    if (m_renderThread.joinable())
-        m_renderThread.join();
+    std::lock_guard<std::mutex> lock(threadMutex_);
+    if (renderThread_.joinable())
+        renderThread_.join();
 }
 
 void
 Context2::Pause()
 {
-    if (m_session)
-        m_session->Pause();
-    else if (m_scene)
-        m_scene->GetRenderer().Pause();
+    if (session_)
+        session_->Pause();
+    else if (scene_)
+        scene_->GetRenderer().Pause();
     // Exclude paused time.
-    if (m_stats)
-        m_stats->Stop();
+    if (stats_)
+        stats_->Stop();
 }
 
 void
 Context2::Resume()
 {
-    if (m_session)
-        m_session->Resume();
-    else if (m_scene)
-        m_scene->GetRenderer().Resume();
-    if (m_stats)
-        m_stats->Start();
+    if (session_)
+        session_->Resume();
+    else if (scene_)
+        scene_->GetRenderer().Resume();
+    if (stats_)
+        stats_->Start();
 }
 
 void
 Context2::Exit()
 {
-    m_terminated.store(true);
-    if (m_session)
-        m_session->Abort();
-    else if (m_scene)
-        m_scene->GetRenderer().Terminate();
+    terminated_.store(true);
+    if (session_)
+        session_->Abort();
+    else if (scene_)
+        scene_->GetRenderer().Terminate();
 }
 
 void
 Context2::Abort()
 {
-    m_aborted.store(true);
+    aborted_.store(true);
     Exit();
 }
 
@@ -700,9 +700,9 @@ Context2::Wait()
 bool
 Context2::IsRendering() const
 {
-    if (m_session)
-        return m_session->IsRendering();
-    return m_scene && m_scene->GetRenderer().IsRendering();
+    if (session_)
+        return session_->IsRendering();
+    return scene_ && scene_->GetRenderer().IsRendering();
 }
 
 // ---------------------------------------------------------------------------
@@ -711,34 +711,34 @@ Context2::IsRendering() const
 void
 Context2::UpdateFramebuffer()
 {
-    if (m_session)
-        m_session->UpdateFramebuffer();
-    else if (m_scene)
-        m_scene->GetFilm().UpdateFrameBuffer();
+    if (session_)
+        session_->UpdateFramebuffer();
+    else if (scene_)
+        scene_->GetFilm().UpdateFrameBuffer();
 }
 
 unsigned char *
 Context2::Framebuffer()
 {
-    if (m_session)
-        return m_session->Framebuffer();
-    return m_scene ? m_scene->GetFilm().GetFrameBuffer() : nullptr;
+    if (session_)
+        return session_->Framebuffer();
+    return scene_ ? scene_->GetFilm().GetFrameBuffer() : nullptr;
 }
 
 float *
 Context2::FloatFramebuffer()
 {
-    if (m_session)
-        return m_session->FloatFramebuffer();
-    return m_scene ? m_scene->GetFilm().GetFloatFrameBuffer() : nullptr;
+    if (session_)
+        return session_->FloatFramebuffer();
+    return scene_ ? scene_->GetFilm().GetFloatFrameBuffer() : nullptr;
 }
 
 float *
 Context2::AlphaBuffer()
 {
-    if (m_session)
-        return m_session->AlphaBuffer();
-    return m_scene ? m_scene->GetFilm().GetAlphaBuffer() : nullptr;
+    if (session_)
+        return session_->AlphaBuffer();
+    return scene_ ? scene_->GetFilm().GetAlphaBuffer() : nullptr;
 }
 
 float *
@@ -760,8 +760,8 @@ Context2::Volume(const std::string &name, const ParamSet &params)
     MediumDesc d;
     d.name = name;
     d.params = params;
-    d.toWorld = m_xform.current();
-    m_desc.volumeRegions.push_back(std::move(d));
+    d.toWorld = xform_.current();
+    desc_.volumeRegions.push_back(std::move(d));
 }
 
 void
@@ -772,12 +772,12 @@ Context2::MakeNamedVolume(const std::string &id, const std::string &name,
         return;
     // The grammar passes the plugin name as a separate argument.
     if (gs().namedVolumes.find(id) == gs().namedVolumes.end()
-        && m_desc.namedVolumes.find(id) == m_desc.namedVolumes.end())
+        && desc_.namedVolumes.find(id) == desc_.namedVolumes.end())
         {
             ParamSet stored = params;
             const std::string type = name;
             stored.AddString("type", &type, 1);
-            m_desc.namedVolumes[id] = std::move(stored);
+            desc_.namedVolumes[id] = std::move(stored);
         }
     else
         {

@@ -33,8 +33,8 @@ WrinkledTexture::Evaluate(const DifferentialGeometryP &dg,
                           const SpectrumWavelengthsP & /*sw*/,
                           MaskP active) const
 {
-    const Point3fP P = m_map.Map(dg, active);
-    return noise::Turbulence(P, m_omega, m_octaves);
+    const Point3fP P = map_.Map(dg, active);
+    return noise::Turbulence(P, omega_, octaves_);
 }
 
 void

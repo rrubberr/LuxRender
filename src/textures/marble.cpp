@@ -51,11 +51,11 @@ LerpS(float t, float a, float b)
 FloatP
 MarbleTexture::MarbleHeight(const DifferentialGeometryP &dg, MaskP active) const
 {
-    Point3fP P = m_map.Map(dg, active);
-    P = Point3fP{ FloatP(m_scale) * P.x(), FloatP(m_scale) * P.y(),
-                  FloatP(m_scale) * P.z() };
+    Point3fP P = map_.Map(dg, active);
+    P = Point3fP{ FloatP(scale_) * P.x(), FloatP(scale_) * P.y(),
+                  FloatP(scale_) * P.z() };
     const FloatP marble
-        = P.y() + FloatP(m_variation) * noise::FBm(P, m_omega, m_octaves);
+        = P.y() + FloatP(variation_) * noise::FBm(P, omega_, octaves_);
     return FloatP(.5f) + FloatP(.5f) * enoki::sin(marble);
 }
 

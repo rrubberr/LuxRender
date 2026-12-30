@@ -35,13 +35,13 @@ class PluginContext;
 class ConstantFloatTexture : public FloatTexture
 {
   public:
-    explicit ConstantFloatTexture(const FloatP &value) : m_value(value) {}
+    explicit ConstantFloatTexture(const FloatP &value) : value_(value) {}
 
     FloatP
     Evaluate(const DifferentialGeometryP &, const SpectrumWavelengthsP &,
              MaskP = MaskP(true)) const override
     {
-        return m_value;
+        return value_;
     }
 
     bool
@@ -54,21 +54,21 @@ class ConstantFloatTexture : public FloatTexture
     CreateFloatTexture(const PluginContext &ctx);
 
   private:
-    FloatP m_value;
+    FloatP value_;
 };
 
 // A fresnel texture returning a constant dielectric IOR.
 class ConstantFresnelTexture : public FresnelTexture
 {
   public:
-    explicit ConstantFresnelTexture(const FloatP &value) : m_value(value) {}
+    explicit ConstantFresnelTexture(const FloatP &value) : value_(value) {}
 
     FresnelGeneralP
     Evaluate(const DifferentialGeometryP &, const SpectrumWavelengthsP &,
              MaskP = MaskP(true)) const override
     {
         FresnelGeneralP f;
-        f.eta = m_value;
+        f.eta = value_;
         f.k = FloatP(0.f);
         f.model = FresnelModel::Dielectric;
         return f;
@@ -84,7 +84,7 @@ class ConstantFresnelTexture : public FresnelTexture
     CreateFresnelTexture(const PluginContext &ctx);
 
   private:
-    FloatP m_value;
+    FloatP value_;
 };
 
 } // namespace lux2

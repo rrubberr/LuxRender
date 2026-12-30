@@ -55,11 +55,11 @@ Check(bool cond, const char *what)
 class StubBSDF : public BSDF
 {
   public:
-    explicit StubBSDF(uint32_t f) : m_flags(f) {}
+    explicit StubBSDF(uint32_t f) : flags_(f) {}
     uint32_t
     flags() const override
     {
-        return m_flags;
+        return flags_;
     }
     void
     SampleF(const SpectrumWavelengthsP &, const Vector3fP &,
@@ -83,7 +83,7 @@ class StubBSDF : public BSDF
     }
 
   private:
-    uint32_t m_flags;
+    uint32_t flags_;
 };
 
 // Records how many times a Null crossing was reported per lane.

@@ -38,7 +38,7 @@ class ExponentialTexture : public FloatTexture
   public:
     ExponentialTexture(const Point3f &origin, const Vector3f &upDir,
                        float decay, const TextureMapping3D &map)
-        : m_origin(origin), m_upDir(upDir), m_decay(decay), m_map(map)
+        : origin_(origin), upDir_(upDir), decay_(decay), map_(map)
     {
     }
 
@@ -61,10 +61,10 @@ class ExponentialTexture : public FloatTexture
     CreateFloatTexture(const PluginContext &ctx);
 
   private:
-    Point3f m_origin;
-    Vector3f m_upDir;
-    float m_decay;
-    TextureMapping3D m_map;
+    Point3f origin_;
+    Vector3f upDir_;
+    float decay_;
+    TextureMapping3D map_;
 };
 
 } // namespace lux2

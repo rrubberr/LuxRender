@@ -103,16 +103,16 @@ MaskP
 CheckerboardCore::FirstCheck(const DifferentialGeometryP &dg,
                              MaskP active) const
 {
-    if (m_is3D)
+    if (is3D_)
         {
-            const Point3fP p = m_map3.Map(dg, active);
+            const Point3fP p = map3_.Map(dg, active);
             const Int32P ix = enoki::floor2int<Int32P>(p.x());
             const Int32P iy = enoki::floor2int<Int32P>(p.y());
             const Int32P iz = enoki::floor2int<Int32P>(p.z());
             return eq((ix + iy + iz) & Int32P(1), Int32P(0));
         }
     FloatP s, t;
-    m_map2.Map(dg, &s, &t);
+    map2_.Map(dg, &s, &t);
     const Int32P is = enoki::floor2int<Int32P>(s);
     const Int32P it = enoki::floor2int<Int32P>(t);
     return eq((is + it) & Int32P(1), Int32P(0));
@@ -123,7 +123,7 @@ CheckerboardCore::MapDuvJacobian(const DifferentialGeometryP &dg, FloatP *dsdu,
                                  FloatP *dtdu, FloatP *dsdv, FloatP *dtdv) const
 {
     FloatP s, t;
-    m_map2.MapDuv(dg, &s, &t, dsdu, dtdu, dsdv, dtdv);
+    map2_.MapDuv(dg, &s, &t, dsdu, dtdu, dsdv, dtdv);
 }
 
 // =========================================================================
@@ -136,8 +136,8 @@ CheckerboardFloatTexture::Evaluate(const DifferentialGeometryP &dg,
                                    MaskP active) const
 {
     const MaskP first = FirstCheck(dg, active);
-    return select(first, m_tex1->Evaluate(dg, sw, active),
-                  m_tex2->Evaluate(dg, sw, active));
+    return select(first, tex1_->Evaluate(dg, sw, active),
+                  tex2_->Evaluate(dg, sw, active));
 }
 
 void
@@ -145,31 +145,31 @@ CheckerboardFloatTexture::GetDuv(const DifferentialGeometryP &dg, FloatP *du,
                                  FloatP *dv) const
 {
     // 3D has no MapDuv (REV4): fall back to the active sub-texture only.
-    if (m_is3D)
+    if (is3D_)
         {
             const MaskP first = FirstCheck(dg, MaskP(true));
             const FloatP d1u = [&]
                 {
                     FloatP a, b;
-                    m_tex1->GetDuv(dg, &a, &b);
+                    tex1_->GetDuv(dg, &a, &b);
                     return a;
                 }();
             const FloatP d1v = [&]
                 {
                     FloatP a, b;
-                    m_tex1->GetDuv(dg, &a, &b);
+                    tex1_->GetDuv(dg, &a, &b);
                     return b;
                 }();
             const FloatP d2u = [&]
                 {
                     FloatP a, b;
-                    m_tex2->GetDuv(dg, &a, &b);
+                    tex2_->GetDuv(dg, &a, &b);
                     return a;
                 }();
             const FloatP d2v = [&]
                 {
                     FloatP a, b;
-                    m_tex2->GetDuv(dg, &a, &b);
+                    tex2_->GetDuv(dg, &a, &b);
                     return b;
                 }();
             *du = select(first, d1u, d2u);
@@ -178,7 +178,7 @@ CheckerboardFloatTexture::GetDuv(const DifferentialGeometryP &dg, FloatP *du,
         }
 
     FloatP s, t, dsdu, dtdu, dsdv, dtdv;
-    m_map2.MapDuv(dg, &s, &t, &dsdu, &dtdu, &dsdv, &dtdv);
+    map2_.MapDuv(dg, &s, &t, &dsdu, &dtdu, &dsdv, &dtdv);
     Int32P is, it;
     FloatP fs, ft;
     CellCoord(s, &is, &fs);
@@ -187,8 +187,8 @@ CheckerboardFloatTexture::GetDuv(const DifferentialGeometryP &dg, FloatP *du,
 
     // Base gradient from the active texture.
     FloatP bu1, bv1, bu2, bv2;
-    m_tex1->GetDuv(dg, &bu1, &bv1);
-    m_tex2->GetDuv(dg, &bu2, &bv2);
+    tex1_->GetDuv(dg, &bu1, &bv1);
+    tex2_->GetDuv(dg, &bu2, &bv2);
     *du = select(first, bu1, bu2);
     *dv = select(first, bv1, bv2);
 
@@ -199,8 +199,8 @@ CheckerboardFloatTexture::GetDuv(const DifferentialGeometryP &dg, FloatP *du,
         = (fs < ds * FloatP(0.5f)) || (fs > FloatP(1.f) - ds * FloatP(0.5f));
     const MaskP bt
         = (ft < dt * FloatP(0.5f)) || (ft > FloatP(1.f) - dt * FloatP(0.5f));
-    const FloatP d = m_tex2->Evaluate(dg, SpectrumWavelengthsP())
-                     - m_tex1->Evaluate(dg, SpectrumWavelengthsP());
+    const FloatP d = tex2_->Evaluate(dg, SpectrumWavelengthsP())
+                     - tex1_->Evaluate(dg, SpectrumWavelengthsP());
 
     const MaskP sgnS = bs && (first != (fs < FloatP(0.5f)));
     *du = select(sgnS, *du + d * dsdu, *du - d * dsdu);
@@ -239,39 +239,39 @@ CheckerboardColorTexture::Evaluate(const DifferentialGeometryP &dg,
                                    MaskP active) const
 {
     const MaskP first = FirstCheck(dg, active);
-    return select(first, m_tex1->Evaluate(dg, sw, active),
-                  m_tex2->Evaluate(dg, sw, active));
+    return select(first, tex1_->Evaluate(dg, sw, active),
+                  tex2_->Evaluate(dg, sw, active));
 }
 
 void
 CheckerboardColorTexture::GetDuv(const DifferentialGeometryP &dg, FloatP *du,
                                  FloatP *dv) const
 {
-    if (m_is3D)
+    if (is3D_)
         {
             const MaskP first = FirstCheck(dg, MaskP(true));
             const FloatP d1u = [&]
                 {
                     FloatP a, b;
-                    m_tex1->GetDuv(dg, &a, &b);
+                    tex1_->GetDuv(dg, &a, &b);
                     return a;
                 }();
             const FloatP d1v = [&]
                 {
                     FloatP a, b;
-                    m_tex1->GetDuv(dg, &a, &b);
+                    tex1_->GetDuv(dg, &a, &b);
                     return b;
                 }();
             const FloatP d2u = [&]
                 {
                     FloatP a, b;
-                    m_tex2->GetDuv(dg, &a, &b);
+                    tex2_->GetDuv(dg, &a, &b);
                     return a;
                 }();
             const FloatP d2v = [&]
                 {
                     FloatP a, b;
-                    m_tex2->GetDuv(dg, &a, &b);
+                    tex2_->GetDuv(dg, &a, &b);
                     return b;
                 }();
             *du = select(first, d1u, d2u);
@@ -280,7 +280,7 @@ CheckerboardColorTexture::GetDuv(const DifferentialGeometryP &dg, FloatP *du,
         }
 
     FloatP s, t, dsdu, dtdu, dsdv, dtdv;
-    m_map2.MapDuv(dg, &s, &t, &dsdu, &dtdu, &dsdv, &dtdv);
+    map2_.MapDuv(dg, &s, &t, &dsdu, &dtdu, &dsdv, &dtdv);
     Int32P is, it;
     FloatP fs, ft;
     CellCoord(s, &is, &fs);
@@ -288,8 +288,8 @@ CheckerboardColorTexture::GetDuv(const DifferentialGeometryP &dg, FloatP *du,
     const MaskP first = eq((is + it) & Int32P(1), Int32P(0));
 
     FloatP bu1, bv1, bu2, bv2;
-    m_tex1->GetDuv(dg, &bu1, &bv1);
-    m_tex2->GetDuv(dg, &bu2, &bv2);
+    tex1_->GetDuv(dg, &bu1, &bv1);
+    tex2_->GetDuv(dg, &bu2, &bv2);
     *du = select(first, bu1, bu2);
     *dv = select(first, bv1, bv2);
 
@@ -302,7 +302,7 @@ CheckerboardColorTexture::GetDuv(const DifferentialGeometryP &dg, FloatP *du,
     // A default constructed sw has no wavelengths.
     SpectrumWavelengthsP refSw;
     refSw.FromWavelength(FloatP(550.f));
-    const FloatP d = m_tex2->Evaluate(dg, refSw) - m_tex1->Evaluate(dg, refSw);
+    const FloatP d = tex2_->Evaluate(dg, refSw) - tex1_->Evaluate(dg, refSw);
 
     const MaskP sgnS = bs && (first != (fs < FloatP(0.5f)));
     *du = select(sgnS, *du + d * dsdu, *du - d * dsdu);

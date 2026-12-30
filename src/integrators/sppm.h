@@ -110,33 +110,33 @@ class SPPMIntegrator : public SurfaceIntegrator
     void UpdateAndResolve(Film &dest, uint32_t pass);
 
     sppm::Params params_;
-    const Scene *m_scene = nullptr;
+    const Scene *scene_ = nullptr;
 
-    std::vector<LightsSamplingStrategy> m_lsD, m_lsP;
-    TileCtx m_ctx; // immutable during a pass
+    std::vector<LightsSamplingStrategy> lsD_, lsP_;
+    TileCtx ctx_; // immutable during a pass
 
-    sppm::Arena m_arena;
-    sppm::PassStats m_stats;
-    uint32_t m_nValid = 0;        // surface hitpoints this pass
-    uint32_t m_nValidV = 0;       // volume hitpoints this pass
-    sppm::Box m_boxS, m_boxV;     // hitpoint bboxes this pass
-    bool m_arenaStale = true;     // force a fresh arena on the first pass
-    bool m_radiusSeeded = false;  // R2 seeded by the first non-empty pass
-    bool m_radiusSeededV = false; // R2V seeded by the first volume pass
+    sppm::Arena arena_;
+    sppm::PassStats stats_;
+    uint32_t nValid_ = 0;        // surface hitpoints this pass
+    uint32_t nValidV_ = 0;       // volume hitpoints this pass
+    sppm::Box boxS_, boxV_;      // hitpoint bboxes this pass
+    bool arenaStale_ = true;     // force a fresh arena on the first pass
+    bool radiusSeeded_ = false;  // R2 seeded by the first non-empty pass
+    bool radiusSeededV_ = false; // R2V seeded by the first volume pass
 
     // Medium enclosing the camera origin.
-    UInt32P m_camMedium = UInt32P(LUX2_MEDIUM_CLEAR);
+    UInt32P camMedium_ = UInt32P(LUX2_MEDIUM_CLEAR);
 
 #ifdef LUX2_SPPM_DEBUG
     // Firefly diagnosis store.
-    std::unique_ptr<SppmDiagStore> m_diagStore;
+    std::unique_ptr<SppmDiagStore> diagStore_;
 #endif
 
     // Eye pass traversal order.
-    std::shared_ptr<PixelSampler> m_eyePixelSampler;
+    std::shared_ptr<PixelSampler> eyePixelSampler_;
 
     // Dedicated ld stream for photons, sized to the pass.
-    std::unique_ptr<Sampler> m_photonSampler;
+    std::unique_ptr<Sampler> photonSampler_;
 };
 
 } // namespace lux2

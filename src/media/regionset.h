@@ -39,7 +39,7 @@ class RegionSetMedium : public TrackedMedium
     bool
     IsVacuum() const override
     {
-        return m_children.empty();
+        return children_.empty();
     }
 
     uint32_t flags() const override;
@@ -47,7 +47,7 @@ class RegionSetMedium : public TrackedMedium
     BBox
     Bounds() const override
     {
-        return m_worldUnion;
+        return worldUnion_;
     }
 
     void IntersectAABB(const RayP &ray, FloatP *t0, FloatP *t1, MaskP *hit,
@@ -101,9 +101,9 @@ class RegionSetMedium : public TrackedMedium
                             MaskP active, std::vector<FloatP> *w,
                             FloatP *sumW) const;
 
-    std::vector<Child> m_children;
-    BBox m_worldUnion;
-    bool m_emissive = false;
+    std::vector<Child> children_;
+    BBox worldUnion_;
+    bool emissive_ = false;
 };
 
 } // namespace lux2

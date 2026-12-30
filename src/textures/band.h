@@ -38,8 +38,8 @@ class BandTexture : public Texture<FloatP>
     BandTexture(std::vector<float> offsets,
                 std::vector<std::shared_ptr<Texture<FloatP>>> tex,
                 std::shared_ptr<Texture<FloatP>> amount)
-        : m_offsets(std::move(offsets)), m_tex(std::move(tex)),
-          m_amount(std::move(amount))
+        : offsets_(std::move(offsets)), tex_(std::move(tex)),
+          amount_(std::move(amount))
     {
     }
 
@@ -53,10 +53,10 @@ class BandTexture : public Texture<FloatP>
     bool
     IsConstant() const override
     {
-        for (const auto &t : m_tex)
+        for (const auto &t : tex_)
             if (!t->IsConstant())
                 return false;
-        return m_amount->IsConstant();
+        return amount_->IsConstant();
     }
 
     static std::shared_ptr<FloatTexture>
@@ -68,9 +68,9 @@ class BandTexture : public Texture<FloatP>
     // Per lane clamped segment index in [1, n-1] for the given amount.
     Int32P SegmentIndex(const FloatP &a) const;
 
-    std::vector<float> m_offsets;
-    std::vector<std::shared_ptr<Texture<FloatP>>> m_tex;
-    std::shared_ptr<Texture<FloatP>> m_amount;
+    std::vector<float> offsets_;
+    std::vector<std::shared_ptr<Texture<FloatP>>> tex_;
+    std::shared_ptr<Texture<FloatP>> amount_;
 };
 
 } // namespace lux2

@@ -48,11 +48,11 @@ class Glossy2Material : public Material, public BSDF
         std::shared_ptr<FloatTexture> nv, std::shared_ptr<FloatTexture> sigma,
         bool multibounce, std::shared_ptr<FloatTexture> bumpMap = nullptr,
         float energyCap = 0.f)
-        : m_Kd(std::move(Kd)), m_Ks(std::move(Ks)), m_Ka(std::move(Ka)),
-          m_index(std::move(index)), m_depth(std::move(depth)),
-          m_nu(std::move(nu)), m_nv(std::move(nv)), m_sigma(std::move(sigma)),
-          m_multibounce(multibounce), m_bumpMap(std::move(bumpMap)),
-          m_energyCap(energyCap)
+        : Kd_(std::move(Kd)), Ks_(std::move(Ks)), Ka_(std::move(Ka)),
+          index_(std::move(index)), depth_(std::move(depth)),
+          nu_(std::move(nu)), nv_(std::move(nv)), sigma_(std::move(sigma)),
+          multibounce_(multibounce), bumpMap_(std::move(bumpMap)),
+          energyCap_(energyCap)
     {
     }
 
@@ -91,25 +91,25 @@ class Glossy2Material : public Material, public BSDF
     void
     ApplyBump(DifferentialGeometryP *dg, MaskP active) const override
     {
-        applyBump(m_bumpMap.get(), dg, active);
+        applyBump(bumpMap_.get(), dg, active);
     }
 
 
     static std::shared_ptr<Material> CreateMaterial(const PluginContext &ctx);
 
   private:
-    std::shared_ptr<ColorTexture> m_Kd;
-    std::shared_ptr<ColorTexture> m_Ks;
-    std::shared_ptr<ColorTexture> m_Ka;
-    std::shared_ptr<FloatTexture> m_index;
-    std::shared_ptr<FloatTexture> m_depth;
-    std::shared_ptr<FloatTexture> m_nu;
-    std::shared_ptr<FloatTexture> m_nv;
-    std::shared_ptr<FloatTexture> m_sigma;
-    bool m_multibounce;
-    std::shared_ptr<FloatTexture> m_bumpMap;
+    std::shared_ptr<ColorTexture> Kd_;
+    std::shared_ptr<ColorTexture> Ks_;
+    std::shared_ptr<ColorTexture> Ka_;
+    std::shared_ptr<FloatTexture> index_;
+    std::shared_ptr<FloatTexture> depth_;
+    std::shared_ptr<FloatTexture> nu_;
+    std::shared_ptr<FloatTexture> nv_;
+    std::shared_ptr<FloatTexture> sigma_;
+    bool multibounce_;
+    std::shared_ptr<FloatTexture> bumpMap_;
     // Biased cap on throughput f (0 = off).
-    float m_energyCap;
+    float energyCap_;
 };
 
 } // namespace lux2

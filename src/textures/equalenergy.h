@@ -42,7 +42,7 @@ class EqualEnergyTexture : public ColorTexture
     Evaluate(const DifferentialGeometryP &, const SpectrumWavelengthsP &,
              MaskP = MaskP(true)) const override
     {
-        return m_value;
+        return value_;
     }
 
     bool
@@ -55,16 +55,16 @@ class EqualEnergyTexture : public ColorTexture
     std::optional<float>
     IntegratedLuminance() const override
     {
-        return m_lum;
+        return lum_;
     }
 
     static std::shared_ptr<ColorTexture>
     CreateColorTexture(const PluginContext &ctx);
 
   private:
-    float m_energy;
-    FloatP m_value;
-    float m_lum;
+    float energy_;
+    FloatP value_;
+    float lum_;
 };
 
 } // namespace lux2

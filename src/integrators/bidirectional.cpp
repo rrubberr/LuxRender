@@ -86,32 +86,32 @@ ResolveMinFill(int v)
 void
 BidirIntegrator::Start(const Scene &scene)
 {
-    m_scene = &scene;
+    scene_ = &scene;
 
     // Build the light sampling tables.
-    m_lsD.clear();
-    m_lsP.clear();
+    lsD_.clear();
+    lsP_.clear();
     const int tableGroups = std::max(1, scene.LightGroupCount());
     for (int g = 0; g < tableGroups; ++g)
         {
-            m_lsD.push_back(CreateLightsSamplingStrategy(
-                m_lightStrategy, scene.GroupLights(g), g, scene,
+            lsD_.push_back(CreateLightsSamplingStrategy(
+                lightStrategy_, scene.GroupLights(g), g, scene,
                 LightRole::Direct));
-            m_lsP.push_back(CreateLightsSamplingStrategy(
-                m_lightPathStrategy, scene.GroupLights(g), g, scene,
+            lsP_.push_back(CreateLightsSamplingStrategy(
+                lightPathStrategy_, scene.GroupLights(g), g, scene,
                 LightRole::LightPath));
         }
 
 #ifdef LUX2_INTEGRATOR_DEBUG
-    if (m_diagCfg.diag && !m_diagStore)
+    if (diagCfg_.diag && !diagStore_)
         {
-            m_diagStore = std::make_unique<BidirDiagStore>();
-            m_diagStore->Init(m_eyeDepth, m_lightDepth);
+            diagStore_ = std::make_unique<BidirDiagStore>();
+            diagStore_->Init(eyeDepth_, lightDepth_);
         }
 #endif
 
     // TODO: handles finite area lights only.
-    if (!m_warnedLights.exchange(true))
+    if (!warnedLights_.exchange(true))
         {
             const int nGroups = scene.LightGroupCount();
             for (int g = 0; g < nGroups; ++g)
@@ -140,8 +140,8 @@ void
 BidirIntegrator::End(const Scene &)
 {
 #ifdef LUX2_INTEGRATOR_DEBUG
-    if (m_diagStore)
-        BidirEndDump(*m_diagStore, m_diagCfg.threshold);
+    if (diagStore_)
+        BidirEndDump(*diagStore_, diagCfg_.threshold);
 #endif
 }
 
@@ -224,8 +224,8 @@ BidirIntegrator::RenderPixels(const Scene &scene, PixelBlockSource &src,
     if (state.ctxScene != &scene || state.ctxGroup != scene.GetActiveGroup())
         {
             TileCtxOptions opts;
-            opts.prebuiltD = &m_lsD;
-            opts.prebuiltP = &m_lsP;
+            opts.prebuiltD = &lsD_;
+            opts.prebuiltP = &lsP_;
             BuildTileCtx(scene, opts, ctx);
             state.ctxScene = &scene;
             state.ctxGroup = scene.GetActiveGroup();
@@ -235,13 +235,13 @@ BidirIntegrator::RenderPixels(const Scene &scene, PixelBlockSource &src,
     // camera in vacuum).
     ctx.cameraMediumID = UInt32P(scene.CameraMediumID());
     // Vmax convention == eyeDepth == Vmax, lightDepth == Vmax - 1.
-    ctx.eyeDepth = m_vMax;
-    ctx.lightDepth = m_vMax - 1;
-    ctx.vMax = m_vMax;
-    ctx.eyeRR = FloatP(m_eyeRRThreshold);
-    ctx.lightRR = FloatP(m_lightRRThreshold);
+    ctx.eyeDepth = vMax_;
+    ctx.lightDepth = vMax_ - 1;
+    ctx.vMax = vMax_;
+    ctx.eyeRR = FloatP(eyeRRThreshold_);
+    ctx.lightRR = FloatP(lightRRThreshold_);
     // Accumulators merged into the store at run end.
-    ctx.cfg = m_diagCfg;
+    ctx.cfg = diagCfg_;
 #ifdef LUX2_INTEGRATOR_DEBUG
     {
         // Record the configured depths.
@@ -250,16 +250,15 @@ BidirIntegrator::RenderPixels(const Scene &scene, PixelBlockSource &src,
             fprintf(stderr,
                     "[WFSTAT] config eyeDepth=%d lightDepth=%d "
                     "eyeRR=%.3f lightRR=%.3f wfSamples=%d minFill=%u\n",
-                    m_eyeDepth, m_lightDepth, m_eyeRRThreshold,
-                    m_lightRRThreshold, m_wfSamples,
-                    ResolveMinFill(m_wfMinFill));
+                    eyeDepth_, lightDepth_, eyeRRThreshold_, lightRRThreshold_,
+                    wfSamples_, ResolveMinFill(wfMinFill_));
     }
     // Only the first run performs the density check.
-    ctx.checkDensity = m_debug && !m_densityChecked.exchange(true);
+    ctx.checkDensity = debug_ && !densityChecked_.exchange(true);
     BidirDiagLocal dl;
-    if (m_diagStore)
+    if (diagStore_)
         {
-            dl.Init(m_eyeDepth, m_lightDepth);
+            dl.Init(eyeDepth_, lightDepth_);
             ctx.diag = &dl;
         }
 #endif
@@ -271,16 +270,16 @@ BidirIntegrator::RenderPixels(const Scene &scene, PixelBlockSource &src,
               : 1u;
 
     // Sample pool capacity Ns.
-    const uint32_t kNs = uint32_t(m_wfSamples);
+    const uint32_t kNs = uint32_t(wfSamples_);
     const uint32_t kLightPool
-        = m_wfLightPool > 0 ? uint32_t(m_wfLightPool) : kNs * nT;
+        = wfLightPool_ > 0 ? uint32_t(wfLightPool_) : kNs * nT;
     const uint32_t highWater
-        = m_wfHighWater > 0 ? uint32_t(m_wfHighWater) : 2u * kNs;
-    const uint32_t minFill = ResolveMinFill(m_wfMinFill);
+        = wfHighWater_ > 0 ? uint32_t(wfHighWater_) : 2u * kNs;
+    const uint32_t minFill = ResolveMinFill(wfMinFill_);
 
     // Build the wavefront once per pool/task key and reuse it across
     // pixels and passes.
-    state.Prepare({ kNs, kLightPool, nT, m_vMax, m_vMax - 1, m_vMax });
+    state.Prepare({ kNs, kLightPool, nT, vMax_, vMax_ - 1, vMax_ });
     wf::PathStore &psEye = state.psEye;
     wf::PathStore &psLight = state.psLight;
     wf::SampleTable &tbl = state.tbl;
@@ -533,8 +532,8 @@ BidirIntegrator::RenderPixels(const Scene &scene, PixelBlockSource &src,
 
 #ifdef LUX2_INTEGRATOR_DEBUG
     // Merge this run's diagnostics into the shared store.
-    if (m_diagStore)
-        BidirMergeTile(*m_diagStore, dl);
+    if (diagStore_)
+        BidirMergeTile(*diagStore_, dl);
 #endif
 }
 

@@ -161,24 +161,24 @@ class VolumeField
 class ConstantField : public VolumeField
 {
   public:
-    explicit ConstantField(float value) : m_value(value) {}
+    explicit ConstantField(float value) : value_(value) {}
 
     FloatP
     Eval(const Point3fP &, MaskP) const override
     {
-        return FloatP(m_value);
+        return FloatP(value_);
     }
     float
     Max() const override
     {
-        return m_value;
+        return value_;
     }
 
     void
     BuildMajorantGrid(MajorantGrid &grid, int res) const override
     {
         grid.nx = grid.ny = grid.nz = 1;
-        grid.maxDensity.assign(1, m_value);
+        grid.maxDensity.assign(1, value_);
         grid.bound = BBox(Point3f(-1.f), Point3f(1.f));
         grid.cellSize = grid.bound.Diagonal();
         grid.invCellSize
@@ -187,7 +187,7 @@ class ConstantField : public VolumeField
     }
 
   private:
-    float m_value;
+    float value_;
 };
 
 // ---------------------------------------------------------------------------
@@ -200,48 +200,48 @@ class ExponentialField : public VolumeField
   public:
     ExponentialField(float scale, float decay, const Point3f &base,
                      const Vector3f &dir, const BBox &extent)
-        : m_scale(scale), m_decay(decay), m_base(base),
-          m_dir(enoki::normalize(dir)), m_extent(extent)
+        : scale_(scale), decay_(decay), base_(base),
+          dir_(enoki::normalize(dir)), extent_(extent)
     {
         // Max density is at the lowest point along dir within extent.
         float minH = std::numeric_limits<float>::infinity();
         for (int i = 0; i < 8; ++i)
             {
-                Point3f c((i & 1) ? m_extent.pMax.x() : m_extent.pMin.x(),
-                          (i & 2) ? m_extent.pMax.y() : m_extent.pMin.y(),
-                          (i & 4) ? m_extent.pMax.z() : m_extent.pMin.z());
-                float h = dot(c - m_base, m_dir);
+                Point3f c((i & 1) ? extent_.pMax.x() : extent_.pMin.x(),
+                          (i & 2) ? extent_.pMax.y() : extent_.pMin.y(),
+                          (i & 4) ? extent_.pMax.z() : extent_.pMin.z());
+                float h = dot(c - base_, dir_);
                 minH = std::min(minH, h);
             }
-        m_maxDensity = m_scale * std::exp(-m_decay * minH);
+        maxDensity_ = scale_ * std::exp(-decay_ * minH);
     }
 
     FloatP
     Eval(const Point3fP &pField, MaskP active) const override
     {
-        Vector3fP dp = pField - Point3fP(m_base);
-        FloatP h = dot(dp, Vector3fP(m_dir));
-        FloatP d = m_scale * enoki::exp(-m_decay * h);
+        Vector3fP dp = pField - Point3fP(base_);
+        FloatP h = dot(dp, Vector3fP(dir_));
+        FloatP d = scale_ * enoki::exp(-decay_ * h);
         // Zero outside extent.
-        MaskP inExtent = all(pField >= Point3fP(m_extent.pMin)
-                             && pField <= Point3fP(m_extent.pMax));
+        MaskP inExtent = all(pField >= Point3fP(extent_.pMin)
+                             && pField <= Point3fP(extent_.pMax));
         return select(active && inExtent, d, FloatP(0.f));
     }
 
     float
     Max() const override
     {
-        return m_maxDensity;
+        return maxDensity_;
     }
 
     void BuildMajorantGrid(MajorantGrid &grid, int res) const override;
 
   private:
-    float m_scale, m_decay;
-    Point3f m_base;
-    Vector3f m_dir;
-    BBox m_extent;
-    float m_maxDensity;
+    float scale_, decay_;
+    Point3f base_;
+    Vector3f dir_;
+    BBox extent_;
+    float maxDensity_;
 };
 
 // ---------------------------------------------------------------------------
@@ -262,20 +262,20 @@ class GridField : public VolumeField
 
     GridField(int nx, int ny, int nz, const float *data, const BBox &extent,
               WrapMode wrap = WRAP_BLACK)
-        : m_nx(nx), m_ny(ny), m_nz(nz), m_extent(extent), m_wrap(wrap)
+        : nx_(nx), ny_(ny), nz_(nz), extent_(extent), wrap_(wrap)
     {
-        m_density.assign(data, data + nx * ny * nz);
+        density_.assign(data, data + nx * ny * nz);
         // Compute global max for the majorant bound.
-        m_maxVal = 0.f;
-        for (float v : m_density)
-            m_maxVal = std::max(m_maxVal, v);
+        maxVal_ = 0.f;
+        for (float v : density_)
+            maxVal_ = std::max(maxVal_, v);
     }
 
     FloatP Eval(const Point3fP &pField, MaskP active) const override;
     float
     Max() const override
     {
-        return m_maxVal;
+        return maxVal_;
     }
 
     void BuildMajorantGrid(MajorantGrid &grid, int res) const override;
@@ -283,49 +283,49 @@ class GridField : public VolumeField
     int
     Nx() const
     {
-        return m_nx;
+        return nx_;
     }
     int
     Ny() const
     {
-        return m_ny;
+        return ny_;
     }
     int
     Nz() const
     {
-        return m_nz;
+        return nz_;
     }
     const std::vector<float> &
     Data() const
     {
-        return m_density;
+        return density_;
     }
     const BBox &
     Extent() const
     {
-        return m_extent;
+        return extent_;
     }
     WrapMode
     Wrap() const
     {
-        return m_wrap;
+        return wrap_;
     }
 
   private:
     float
     D(int x, int y, int z) const
     {
-        x = enoki::clamp(x, 0, m_nx - 1);
-        y = enoki::clamp(y, 0, m_ny - 1);
-        z = enoki::clamp(z, 0, m_nz - 1);
-        return m_density[z * m_nx * m_ny + y * m_nx + x];
+        x = enoki::clamp(x, 0, nx_ - 1);
+        y = enoki::clamp(y, 0, ny_ - 1);
+        z = enoki::clamp(z, 0, nz_ - 1);
+        return density_[z * nx_ * ny_ + y * nx_ + x];
     }
 
-    int m_nx, m_ny, m_nz;
-    std::vector<float> m_density;
-    BBox m_extent;
-    WrapMode m_wrap;
-    float m_maxVal = 0.f;
+    int nx_, ny_, nz_;
+    std::vector<float> density_;
+    BBox extent_;
+    WrapMode wrap_;
+    float maxVal_ = 0.f;
 };
 
 } // namespace lux2

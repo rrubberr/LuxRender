@@ -213,7 +213,7 @@ copy_buffer(const float *src, int n)
 class PyContext
 {
   public:
-    explicit PyContext(const std::string &name) : m_name(name)
+    explicit PyContext(const std::string &name) : name_(name)
     {
         if (!luxIsInitialized())
             luxInit();
@@ -222,7 +222,7 @@ class PyContext
     std::string
     repr() const
     {
-        return "<pylux.Context " + m_name + ">";
+        return "<pylux.Context " + name_ + ">";
     }
 
     // Lifecycle.
@@ -781,7 +781,7 @@ class PyContext
     }
 
   private:
-    std::string m_name;
+    std::string name_;
 };
 
 void

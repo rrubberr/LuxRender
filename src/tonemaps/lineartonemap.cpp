@@ -49,7 +49,7 @@ EVOp::Map(std::vector<XYZColor> &xyz, int xRes, int yRes,
     if (Y <= 0.f)
         return;
 
-    const float factor = (1.25f / Y) * std::pow(118.f / 255.f, m_gamma);
+    const float factor = (1.25f / Y) * std::pow(118.f / 255.f, gamma_);
 
     for (int i = 0; i < numPixels; ++i)
         xyz[i] *= factor;

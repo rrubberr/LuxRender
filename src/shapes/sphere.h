@@ -47,12 +47,12 @@ class SphereShape : public Shape
     static std::shared_ptr<Shape> CreateShape(const PluginContext &ctx);
 
   private:
-    Transform m_toWorld;
-    float m_radius;
-    float m_zMin, m_zMax;
-    float m_thetaMin, m_thetaMax; // radians
-    float m_phiMax;               // radians
-    int m_nu, m_nv;               // grid resolution (phi, theta)
+    Transform toWorld_;
+    float radius_;
+    float zMin_, zMax_;
+    float thetaMin_, thetaMax_; // radians
+    float phiMax_;              // radians
+    int nu_, nv_;               // grid resolution (phi, theta)
 };
 
 } // namespace lux2

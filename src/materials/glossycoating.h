@@ -46,17 +46,17 @@ class GlossyCoatingMaterial : public Material, public BSDF
                           std::shared_ptr<FloatTexture> nu,
                           std::shared_ptr<FloatTexture> nv, bool multibounce,
                           float energyCap = 0.f)
-        : m_base(std::move(base)), m_Ks(std::move(Ks)), m_Ka(std::move(Ka)),
-          m_index(std::move(index)), m_depth(std::move(depth)),
-          m_nu(std::move(nu)), m_nv(std::move(nv)), m_multibounce(multibounce),
-          m_energyCap(energyCap)
+        : base_(std::move(base)), Ks_(std::move(Ks)), Ka_(std::move(Ka)),
+          index_(std::move(index)), depth_(std::move(depth)),
+          nu_(std::move(nu)), nv_(std::move(nv)), multibounce_(multibounce),
+          energyCap_(energyCap)
     {
     }
 
     uint32_t
     flags() const override
     {
-        return m_base->flags() | uint32_t(BSDFType::GlossyReflection);
+        return base_->flags() | uint32_t(BSDFType::GlossyReflection);
     }
 
     const BSDF *
@@ -89,16 +89,16 @@ class GlossyCoatingMaterial : public Material, public BSDF
     static std::shared_ptr<Material> CreateMaterial(const PluginContext &ctx);
 
   private:
-    std::shared_ptr<Material> m_base;
-    std::shared_ptr<ColorTexture> m_Ks;
-    std::shared_ptr<ColorTexture> m_Ka;
-    std::shared_ptr<FloatTexture> m_index;
-    std::shared_ptr<FloatTexture> m_depth;
-    std::shared_ptr<FloatTexture> m_nu;
-    std::shared_ptr<FloatTexture> m_nv;
-    bool m_multibounce;
+    std::shared_ptr<Material> base_;
+    std::shared_ptr<ColorTexture> Ks_;
+    std::shared_ptr<ColorTexture> Ka_;
+    std::shared_ptr<FloatTexture> index_;
+    std::shared_ptr<FloatTexture> depth_;
+    std::shared_ptr<FloatTexture> nu_;
+    std::shared_ptr<FloatTexture> nv_;
+    bool multibounce_;
     // Biased cap on throughput f (0 = off).
-    float m_energyCap;
+    float energyCap_;
 };
 
 } // namespace lux2

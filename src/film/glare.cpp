@@ -302,24 +302,24 @@ HorizontalGaussianBlur(const std::vector<XYZColor> &in,
 void
 GlareEffect::ApplyXYZ(std::vector<XYZColor> &xyz, const FilmEffectContext &ctx)
 {
-    if (m_amount <= 0.f)
+    if (amount_ <= 0.f)
         return;
 
     const int w = ctx.xCount, h = ctx.yCount;
     // Build only when dirty.
-    if (m_dirty)
+    if (dirty_)
         {
             RebuildLayer(xyz, ctx);
-            m_dirty = false;
+            dirty_ = false;
         }
-    if (!m_haveLayer || m_layerW != w || m_layerH != h)
+    if (!haveLayer_ || layerW_ != w || layerH_ != h)
         return;
 
     // Additive mix, unlike bloom's lerp.
-    const float amt = m_amount;
+    const float amt = amount_;
     XYZColor *dst = xyz.data();
-    const XYZColor *src = m_layer.data();
-    const size_t n = m_layer.size();
+    const XYZColor *src = layer_.data();
+    const size_t n = layer_.size();
     tbb::parallel_for(tbb::blocked_range<size_t>(0, n),
                       [&](const tbb::blocked_range<size_t> &r)
                           {
@@ -354,42 +354,42 @@ GlareEffect::RebuildLayer(const std::vector<XYZColor> &src,
     if (maxY <= 0.f)
         {
             // Nothing bright enough to glare.
-            m_layer.assign(size_t(w) * size_t(h), XYZColor(0.f));
-            m_layerW = w;
-            m_layerH = h;
-            m_haveLayer = true;
+            layer_.assign(size_t(w) * size_t(h), XYZColor(0.f));
+            layerW_ = w;
+            layerH_ = h;
+            haveLayer_ = true;
             return;
         }
 
     // Map mode else classic on load/composite failure.
-    if (m_useMap)
+    if (useMap_)
         {
-            if (RebuildMap(src, w, h, maxY * m_threshold))
+            if (RebuildMap(src, w, h, maxY * threshold_))
                 {
-                    m_layerW = w;
-                    m_layerH = h;
-                    m_haveLayer = true;
+                    layerW_ = w;
+                    layerH_ = h;
+                    haveLayer_ = true;
                     return;
                 }
             // Disable so we do not re-log on every subsequent layer rebuild.
-            m_useMap = false;
+            useMap_ = false;
             LOG(LUX_WARNING, LUX_BADFILE)
                 << "Error loading glare map files, falling back to classic "
                    "mode";
         }
 
     // Classic mode needs a positive radius.
-    if (m_radius <= 0.f)
+    if (radius_ <= 0.f)
         {
-            m_haveLayer = false;
-            m_layer.clear();
+            haveLayer_ = false;
+            layer_.clear();
             return;
         }
 
-    RebuildClassic(src, w, h, maxY * m_threshold);
-    m_layerW = w;
-    m_layerH = h;
-    m_haveLayer = true;
+    RebuildClassic(src, w, h, maxY * threshold_);
+    layerW_ = w;
+    layerH_ = h;
+    haveLayer_ = true;
 }
 
 bool
@@ -401,17 +401,17 @@ GlareEffect::RebuildMap(const std::vector<XYZColor> &src, int w, int h,
     const int fh = NextPowerOfTwo(std::max(h + kGlareGrid / 2, kKernelGrid));
 
     // Kernel cache keyed by (files, frame size).
-    if (!m_kernelValid || m_kernelPupil != m_pupilFile
-        || m_kernelLashes != m_lashesFile || m_kernelW != fw || m_kernelH != fh)
+    if (!kernelValid_ || kernelPupil_ != pupilFile_
+        || kernelLashes_ != lashesFile_ || kernelW_ != fw || kernelH_ != fh)
         {
-            m_kernelValid = BuildKernelSpectrum(m_pupilFile, m_lashesFile, fw,
-                                                fh, &m_kernelRe, &m_kernelIm);
-            m_kernelPupil = m_pupilFile;
-            m_kernelLashes = m_lashesFile;
-            m_kernelW = fw;
-            m_kernelH = fh;
+            kernelValid_ = BuildKernelSpectrum(pupilFile_, lashesFile_, fw, fh,
+                                               &kernelRe_, &kernelIm_);
+            kernelPupil_ = pupilFile_;
+            kernelLashes_ = lashesFile_;
+            kernelW_ = fw;
+            kernelH_ = fh;
         }
-    if (!m_kernelValid)
+    if (!kernelValid_)
         return false;
 
     const size_t n = size_t(fw) * size_t(fh);
@@ -419,7 +419,7 @@ GlareEffect::RebuildMap(const std::vector<XYZColor> &src, int w, int h,
     std::vector<float> re(n), im(n);
     FFT2DPlan plan(fw, fh);
 
-    m_layer.assign(size_t(w) * size_t(h), XYZColor(0.f));
+    layer_.assign(size_t(w) * size_t(h), XYZColor(0.f));
 
     // (X, Y) packed, then (Z, imag = 0).
     for (int pair = 0; pair < 2; ++pair)
@@ -533,12 +533,12 @@ GlareEffect::RebuildMap(const std::vector<XYZColor> &src, int w, int h,
                     });
 
             plan.Forward(re.data(), im.data());
-            ComplexMul(re.data(), im.data(), m_kernelRe.data(),
-                       m_kernelIm.data(), n);
+            ComplexMul(re.data(), im.data(), kernelRe_.data(), kernelIm_.data(),
+                       n);
             plan.Inverse(re.data(), im.data());
 
             // Centered crop, rescale, clamp >= 0.
-            float *lbase = reinterpret_cast<float *>(m_layer.data());
+            float *lbase = reinterpret_cast<float *>(layer_.data());
             tbb::parallel_for(
                 tbb::blocked_range<int>(0, h),
                 [&](const tbb::blocked_range<int> &rows)
@@ -578,8 +578,7 @@ GlareEffect::RebuildMap(const std::vector<XYZColor> &src, int w, int h,
                                     }
                                 for (; x < w; ++x)
                                     {
-                                        XYZColor &l
-                                            = m_layer[size_t(y) * w + x];
+                                        XYZColor &l = layer_[size_t(y) * w + x];
                                         l[c0] = std::max(0.f, rrow[x] * m0);
                                         if (c1 >= 0)
                                             l[c1] = std::max(0.f, irow[x] * m1);
@@ -613,16 +612,16 @@ GlareEffect::RebuildClassic(const std::vector<XYZColor> &src, int w, int h,
                                   }
                           });
 
-    m_layer.assign(size_t(w) * size_t(h), XYZColor(0.f));
+    layer_.assign(size_t(w) * size_t(h), XYZColor(0.f));
 
     // Blades run in sequence, scratch reused.
     std::vector<XYZColor> rotated, blurred;
-    const float radius = float(maxRes) * m_radius;
-    const float invBlades = 1.f / float(m_blades);
+    const float radius = float(maxRes) * radius_;
+    const float invBlades = 1.f / float(blades_);
     const int offX = (maxRes - w) / 2;
     const int offY = (maxRes - h) / 2;
 
-    for (int b = 0; b < m_blades; ++b)
+    for (int b = 0; b < blades_; ++b)
         {
             const float angle = 2.f * float(M_PI) * float(b) * invBlades;
 
@@ -640,18 +639,18 @@ GlareEffect::RebuildClassic(const std::vector<XYZColor> &src, int w, int h,
                                 const XYZColor *srow
                                     = rotated.data() + size_t(y + offY) * maxRes
                                       + offX;
-                                XYZColor *lrow = m_layer.data() + size_t(y) * w;
+                                XYZColor *lrow = layer_.data() + size_t(y) * w;
                                 for (int x = 0; x < w; ++x)
                                     lrow[x] += srow[x];
                             }
                     });
         }
 
-    tbb::parallel_for(tbb::blocked_range<size_t>(0, m_layer.size()),
+    tbb::parallel_for(tbb::blocked_range<size_t>(0, layer_.size()),
                       [&](const tbb::blocked_range<size_t> &r)
                           {
                               for (size_t i = r.begin(); i != r.end(); ++i)
-                                  m_layer[i] *= invBlades;
+                                  layer_[i] *= invBlades;
                           });
 }
 
@@ -661,33 +660,33 @@ GlareEffect::SetParameterValue(luxComponentParameters param, double value)
     switch (param)
         {
         case LUX_FILM_GLARE_AMOUNT:
-            m_amount = float(value);
+            amount_ = float(value);
             break;
         case LUX_FILM_GLARE_RADIUS:
             // Takes effect on the next layer update.
-            m_radius = float(value);
+            radius_ = float(value);
             break;
         case LUX_FILM_GLARE_BLADES:
-            m_blades = std::max(1, int(std::round(value)));
+            blades_ = std::max(1, int(std::round(value)));
             break;
         case LUX_FILM_GLARE_THRESHOLD:
-            m_threshold = float(value);
+            threshold_ = float(value);
             break;
         case LUX_FILM_GLARE_MAP:
-            m_useMap = value != 0.f;
+            useMap_ = value != 0.f;
             break;
         case LUX_FILM_UPDATEGLARELAYER:
             if (value != 0.f)
-                m_dirty = true;
+                dirty_ = true;
             break;
         case LUX_FILM_DELETEGLARELAYER:
             if (value != 0.f)
                 {
                     // Drop the layer and do not set dirty.
-                    m_layer.clear();
-                    m_layerW = m_layerH = 0;
-                    m_haveLayer = false;
-                    m_dirty = false;
+                    layer_.clear();
+                    layerW_ = layerH_ = 0;
+                    haveLayer_ = false;
+                    dirty_ = false;
                 }
             break;
         default:
@@ -702,19 +701,19 @@ GlareEffect::TryGetParameterValue(luxComponentParameters param,
     switch (param)
         {
         case LUX_FILM_GLARE_AMOUNT:
-            out = m_amount;
+            out = amount_;
             return true;
         case LUX_FILM_GLARE_RADIUS:
-            out = m_radius;
+            out = radius_;
             return true;
         case LUX_FILM_GLARE_BLADES:
-            out = m_blades;
+            out = blades_;
             return true;
         case LUX_FILM_GLARE_THRESHOLD:
-            out = m_threshold;
+            out = threshold_;
             return true;
         case LUX_FILM_GLARE_MAP:
-            out = m_useMap ? 1.0 : 0.0;
+            out = useMap_ ? 1.0 : 0.0;
             return true;
         default:
             return false;
@@ -728,16 +727,16 @@ GlareEffect::SetStringParameterValue(luxComponentParameters param,
     switch (param)
         {
         case LUX_FILM_GLARE_PUPIL:
-            m_pupilFile = value;
+            pupilFile_ = value;
             break;
         case LUX_FILM_GLARE_LASHES:
-            m_lashesFile = value;
+            lashesFile_ = value;
             break;
         default:
             return;
         }
     // Specifying a map filename implies map mode.
-    m_useMap = !m_pupilFile.empty() || !m_lashesFile.empty();
+    useMap_ = !pupilFile_.empty() || !lashesFile_.empty();
 }
 
 std::string
@@ -746,9 +745,9 @@ GlareEffect::GetStringParameterValue(luxComponentParameters param) const
     switch (param)
         {
         case LUX_FILM_GLARE_PUPIL:
-            return m_pupilFile;
+            return pupilFile_;
         case LUX_FILM_GLARE_LASHES:
-            return m_lashesFile;
+            return lashesFile_;
         default:
             return std::string();
         }

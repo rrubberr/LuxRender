@@ -118,24 +118,24 @@ class ConnFifo
     Push(const ConnItem &it)
     {
         queue_.push(it);
-        ++m_items;
+        ++items_;
     }
 
     bool
     Empty() const
     {
-        return m_items == 0u;
+        return items_ == 0u;
     }
     uint32_t
     Size() const
     {
-        return m_items;
+        return items_;
     }
     void
     Clear()
     {
         queue_.clear();
-        m_items = 0u;
+        items_ = 0u;
     }
 
     // Pop up to PACKET_WIDTH items in FIFO order into the arrays.
@@ -158,7 +158,7 @@ class ConnFifo
                 stA[k] = it.s;
                 ++k;
             }
-        m_items -= k;
+        items_ -= k;
         for (uint32_t i = k; i < PACKET_WIDTH; ++i)
             {
                 eA[i] = lA[i] = sA[i] = slA[i] = 0u;
@@ -175,7 +175,7 @@ class ConnFifo
 
   private:
     Ring<ConnItem> queue_;
-    uint32_t m_items = 0u;
+    uint32_t items_ = 0u;
 };
 
 // Sample/path lifecycle.

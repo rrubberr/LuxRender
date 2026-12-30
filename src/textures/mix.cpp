@@ -30,9 +30,9 @@ FloatP
 MixTexture::Evaluate(const DifferentialGeometryP &dg,
                      const SpectrumWavelengthsP &sw, MaskP active) const
 {
-    const FloatP t1 = m_t1->Evaluate(dg, sw, active);
-    const FloatP t2 = m_t2->Evaluate(dg, sw, active);
-    const FloatP amt = m_amount->Evaluate(dg, sw, active);
+    const FloatP t1 = t1_->Evaluate(dg, sw, active);
+    const FloatP t2 = t2_->Evaluate(dg, sw, active);
+    const FloatP amt = amount_->Evaluate(dg, sw, active);
     return enoki::lerp(t1, t2, amt);
 }
 
@@ -41,15 +41,15 @@ MixTexture::GetDuv(const DifferentialGeometryP &dg, FloatP *du,
                    FloatP *dv) const
 {
     FloatP dua, dva, du1, dv1, du2, dv2;
-    m_amount->GetDuv(dg, &dua, &dva);
-    m_t1->GetDuv(dg, &du1, &dv1);
-    m_t2->GetDuv(dg, &du2, &dv2);
-    const FloatP a = m_amount->Evaluate(dg, SpectrumWavelengthsP());
+    amount_->GetDuv(dg, &dua, &dva);
+    t1_->GetDuv(dg, &du1, &dv1);
+    t2_->GetDuv(dg, &du2, &dv2);
+    const FloatP a = amount_->Evaluate(dg, SpectrumWavelengthsP());
 
     // Legacy d = tex2->EvalFloat - tex1->EvalFloat.
     SpectrumWavelengthsP refSw;
     refSw.FromWavelength(FloatP(550.f));
-    const FloatP d = m_t2->Evaluate(dg, refSw) - m_t1->Evaluate(dg, refSw);
+    const FloatP d = t2_->Evaluate(dg, refSw) - t1_->Evaluate(dg, refSw);
 
     // Lerp(a, du1, du2) + d * dua.
     *du = enoki::lerp(du1, du2, a) + d * dua;

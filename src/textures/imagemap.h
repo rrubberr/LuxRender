@@ -40,14 +40,14 @@ class ImageTextureBase
   public:
     ImageTextureBase(const std::shared_ptr<MIPMap> &mipmap, float gain,
                      float gamma, const TextureMapping2D &map)
-        : m_mipmap(mipmap), m_gain(gain), m_gamma(gamma), m_map(map)
+        : mipmap_(mipmap), gain_(gain), gamma_(gamma), map_(map)
     {
     }
 
     const MIPMap *
     GetMIPMap() const
     {
-        return m_mipmap.get();
+        return mipmap_.get();
     }
 
   protected:
@@ -55,10 +55,10 @@ class ImageTextureBase
     void MapUV(const DifferentialGeometryP &dg, float *s, float *t,
                float *width) const;
 
-    std::shared_ptr<MIPMap> m_mipmap;
-    float m_gain;
-    float m_gamma;
-    TextureMapping2D m_map;
+    std::shared_ptr<MIPMap> mipmap_;
+    float gain_;
+    float gamma_;
+    TextureMapping2D map_;
 };
 
 // Reconstruct a spectrum from the filtered RGB texel via Smits.
@@ -69,7 +69,7 @@ class ImageColorTexture : public ColorTexture, public ImageTextureBase
                       float gamma, bool isIlluminant,
                       const TextureMapping2D &map)
         : ImageTextureBase(mipmap, gain, gamma, map),
-          m_isIlluminant(isIlluminant)
+          isIlluminant_(isIlluminant)
     {
     }
 
@@ -81,14 +81,14 @@ class ImageColorTexture : public ColorTexture, public ImageTextureBase
     void
     SetIlluminant()
     {
-        m_isIlluminant = true;
+        isIlluminant_ = true;
     }
 
     static std::shared_ptr<ColorTexture>
     CreateColorTexture(const PluginContext &ctx);
 
   private:
-    bool m_isIlluminant;
+    bool isIlluminant_;
 };
 
 // Select one channel of the filtered texel.
@@ -98,7 +98,7 @@ class ImageFloatTexture : public FloatTexture, public ImageTextureBase
     ImageFloatTexture(const std::shared_ptr<MIPMap> &mipmap, float gain,
                       float gamma, TexChannel channel,
                       const TextureMapping2D &map)
-        : ImageTextureBase(mipmap, gain, gamma, map), m_channel(channel)
+        : ImageTextureBase(mipmap, gain, gamma, map), channel_(channel)
     {
     }
 
@@ -113,14 +113,14 @@ class ImageFloatTexture : public FloatTexture, public ImageTextureBase
     TexChannel
     GetChannel() const
     {
-        return m_channel;
+        return channel_;
     }
 
     static std::shared_ptr<FloatTexture>
     CreateFloatTexture(const PluginContext &ctx);
 
   private:
-    TexChannel m_channel;
+    TexChannel channel_;
 };
 
 // Tangent space normal map.

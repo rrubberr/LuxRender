@@ -36,7 +36,7 @@ constexpr auto kTick = std::chrono::seconds(1);
 } // namespace
 
 DisplayTimer::DisplayTimer(Film &film, RenderStatistics *stats)
-    : m_film(film), m_stats(stats)
+    : film_(film), stats_(stats)
 {
 }
 
@@ -45,25 +45,25 @@ DisplayTimer::~DisplayTimer() { Stop(); }
 void
 DisplayTimer::Start()
 {
-    if (m_thread.joinable())
+    if (thread_.joinable())
         return;
-    m_stop.store(false);
-    m_joined = false;
-    m_thread = std::thread([this] { Run(); });
+    stop_.store(false);
+    joined_ = false;
+    thread_ = std::thread([this] { Run(); });
 }
 
 void
 DisplayTimer::Stop()
 {
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
-        m_stop.store(true);
+        std::lock_guard<std::mutex> lock(mutex_);
+        stop_.store(true);
     }
-    m_cv.notify_all();
-    if (m_thread.joinable() && !m_joined)
+    cv_.notify_all();
+    if (thread_.joinable() && !joined_)
         {
-            m_thread.join();
-            m_joined = true;
+            thread_.join();
+            joined_ = true;
         }
 }
 
@@ -81,35 +81,35 @@ DisplayTimer::Run()
     while (true)
         {
             {
-                std::unique_lock<std::mutex> lock(m_mutex);
-                m_cv.wait_for(lock, kTick, [this] { return m_stop.load(); });
-                if (m_stop.load())
+                std::unique_lock<std::mutex> lock(mutex_);
+                cv_.wait_for(lock, kTick, [this] { return stop_.load(); });
+                if (stop_.load())
                     return;
             }
 
             const double now
                 = std::chrono::duration<double>(Clock::now() - start).count();
 
-            const int displayInterval = m_film.DisplayInterval();
+            const int displayInterval = film_.DisplayInterval();
             if (displayInterval > 0 && now - lastDisplay >= displayInterval)
                 {
-                    m_film.UpdateFrameBuffer();
-                    if (m_stats)
-                        m_stats->UpdateWindow();
+                    film_.UpdateFrameBuffer();
+                    if (stats_)
+                        stats_->UpdateWindow();
                     lastDisplay = now;
                 }
 
-            const int writeInterval = m_film.WriteInterval();
+            const int writeInterval = film_.WriteInterval();
             if (writeInterval > 0 && now - lastWrite >= writeInterval)
                 {
-                    m_film.WriteImage(IMAGE_FILEOUTPUT);
+                    film_.WriteImage(IMAGE_FILEOUTPUT);
                     lastWrite = now;
                 }
 
-            const int flmInterval = m_film.FlmWriteInterval();
+            const int flmInterval = film_.FlmWriteInterval();
             if (flmInterval > 0 && now - lastFlmWrite >= flmInterval)
                 {
-                    m_film.WriteImage(IMAGE_FLMOUTPUT);
+                    film_.WriteImage(IMAGE_FLMOUTPUT);
                     lastFlmWrite = now;
                 }
         }

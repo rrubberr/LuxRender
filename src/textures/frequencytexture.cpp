@@ -53,9 +53,9 @@ FrequencyTexture::FrequencyTexture(float freq, float phase, float refl)
             samples[i] = std::max(0.f, (std::sin(w * freq + phase) + 1.0f)
                                            * 0.5f * refl);
         }
-    m_spd = RegularSPDTable(FREQ_CACHE_START, FREQ_CACHE_END, samples.data(),
-                            samples.size());
-    m_lum = m_spd.Luminance();
+    spd_ = RegularSPDTable(FREQ_CACHE_START, FREQ_CACHE_END, samples.data(),
+                           samples.size());
+    lum_ = spd_.Luminance();
 }
 
 std::shared_ptr<ColorTexture>

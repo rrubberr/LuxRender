@@ -63,40 +63,40 @@ TiffErrorHandler(const char *, const char *, va_list)
 class TiffErrorScope
 {
   public:
-    TiffErrorScope() : m_installed(false) {}
+    TiffErrorScope() : installed_(false) {}
     ~TiffErrorScope() { Remove(); }
 
     void
     Install()
     {
-        m_oldHandler = TIFFSetErrorHandler(TiffErrorHandler);
+        oldHandler_ = TIFFSetErrorHandler(TiffErrorHandler);
         TIFFSetWarningHandler(nullptr);
-        g_tiffError = &m_manager;
-        m_installed = true;
+        g_tiffError = &manager_;
+        installed_ = true;
     }
 
     TiffErrorManager *
     Manager()
     {
-        return &m_manager;
+        return &manager_;
     }
 
     void
     Remove()
     {
-        if (m_installed)
+        if (installed_)
             {
-                TIFFSetErrorHandler(m_oldHandler);
-                if (g_tiffError == &m_manager)
+                TIFFSetErrorHandler(oldHandler_);
+                if (g_tiffError == &manager_)
                     g_tiffError = nullptr;
-                m_installed = false;
+                installed_ = false;
             }
     }
 
   private:
-    TiffErrorManager m_manager;
-    TIFFErrorHandler m_oldHandler;
-    bool m_installed;
+    TiffErrorManager manager_;
+    TIFFErrorHandler oldHandler_;
+    bool installed_;
 };
 
 // Exact rational form of a float with a fixed denominator.

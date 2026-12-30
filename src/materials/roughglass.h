@@ -49,10 +49,10 @@ class RoughGlassMaterial : public Material, public BSDF
                        std::shared_ptr<FloatTexture> cauchyb, bool dispersion,
                        std::shared_ptr<FloatTexture> bumpMap = nullptr,
                        float energyCap = 0.f)
-        : m_Kr(std::move(Kr)), m_Kt(std::move(Kt)), m_nu(std::move(nu)),
-          m_nv(std::move(nv)), m_index(std::move(index)),
-          m_cauchyb(std::move(cauchyb)), m_dispersion(dispersion),
-          m_bumpMap(std::move(bumpMap)), m_energyCap(energyCap)
+        : Kr_(std::move(Kr)), Kt_(std::move(Kt)), nu_(std::move(nu)),
+          nv_(std::move(nv)), index_(std::move(index)),
+          cauchyb_(std::move(cauchyb)), dispersion_(dispersion),
+          bumpMap_(std::move(bumpMap)), energyCap_(energyCap)
     {
     }
 
@@ -93,23 +93,23 @@ class RoughGlassMaterial : public Material, public BSDF
     void
     ApplyBump(DifferentialGeometryP *dg, MaskP active) const override
     {
-        applyBump(m_bumpMap.get(), dg, active);
+        applyBump(bumpMap_.get(), dg, active);
     }
 
 
     static std::shared_ptr<Material> CreateMaterial(const PluginContext &ctx);
 
   private:
-    std::shared_ptr<ColorTexture> m_Kr; // reflection transmittance
-    std::shared_ptr<ColorTexture> m_Kt; // transmission transmittance
-    std::shared_ptr<FloatTexture> m_nu; // u roughness
-    std::shared_ptr<FloatTexture> m_nv; // v roughness
-    std::shared_ptr<FloatTexture> m_index;
-    std::shared_ptr<FloatTexture> m_cauchyb;
-    bool m_dispersion;
-    std::shared_ptr<FloatTexture> m_bumpMap;
+    std::shared_ptr<ColorTexture> Kr_; // reflection transmittance
+    std::shared_ptr<ColorTexture> Kt_; // transmission transmittance
+    std::shared_ptr<FloatTexture> nu_; // u roughness
+    std::shared_ptr<FloatTexture> nv_; // v roughness
+    std::shared_ptr<FloatTexture> index_;
+    std::shared_ptr<FloatTexture> cauchyb_;
+    bool dispersion_;
+    std::shared_ptr<FloatTexture> bumpMap_;
     // Biased cap on throughput f (0 = off).
-    float m_energyCap;
+    float energyCap_;
 };
 
 } // namespace lux2

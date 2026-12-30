@@ -71,7 +71,7 @@ class RenderStatistics : public Queryable
     unsigned int
     ThreadCount() const
     {
-        return m_threadCount;
+        return threadCount_;
     }
     // Film refresh interval in seconds (0 = no periodic display update).
     // Hosts should print status no more often than this.
@@ -81,7 +81,7 @@ class RenderStatistics : public Queryable
     bool
     WholeFrame() const
     {
-        return m_wholeFrame;
+        return wholeFrame_;
     }
     double PassCount() const;
     double PassesPerSecondWindow() const;
@@ -165,20 +165,20 @@ class RenderStatistics : public Queryable
   private:
     using Clock = std::chrono::steady_clock;
 
-    const Film &m_film;
-    unsigned int m_threadCount;
-    bool m_wholeFrame = false;
-    double m_photonsPerPass = 0.0;
+    const Film &film_;
+    unsigned int threadCount_;
+    bool wholeFrame_ = false;
+    double photonsPerPass_ = 0.0;
 
-    mutable std::mutex m_mutex;
+    mutable std::mutex mutex_;
     // Accumulated holds completed run intervals.
-    double m_accumulated = 0.0;
-    Clock::time_point m_runStart{};
-    bool m_running = false;
+    double accumulated_ = 0.0;
+    Clock::time_point runStart_{};
+    bool running_ = false;
 
-    double m_windowStartTime = 0.0;
-    double m_windowSampleCount = 0.0;
-    double m_exponentialMovingAverage = 0.0;
+    double windowStartTime_ = 0.0;
+    double windowSampleCount_ = 0.0;
+    double exponentialMovingAverage_ = 0.0;
 };
 
 } // namespace lux2

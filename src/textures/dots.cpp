@@ -79,10 +79,10 @@ DotsFloatTexture::Evaluate(const DifferentialGeometryP &dg,
                            const SpectrumWavelengthsP &sw, MaskP active) const
 {
     FloatP s, t;
-    m_map.Map(dg, &s, &t);
+    map_.Map(dg, &s, &t);
     const DotCell c = ComputeDots(s, t);
-    return select(c.inside, m_inside->Evaluate(dg, sw, active),
-                  m_outside->Evaluate(dg, sw, active));
+    return select(c.inside, inside_->Evaluate(dg, sw, active),
+                  outside_->Evaluate(dg, sw, active));
 }
 
 void
@@ -91,7 +91,7 @@ DotsFloatTexture::GetDuv(const DifferentialGeometryP &dg, FloatP *du,
 {
     // Edge term's sqrt(r2)*delta becomes sqrt(r2).
     FloatP s, t, dsdu, dtdu, dsdv, dtdv;
-    m_map.MapDuv(dg, &s, &t, &dsdu, &dtdu, &dsdv, &dtdv);
+    map_.MapDuv(dg, &s, &t, &dsdu, &dtdu, &dsdv, &dtdv);
     const DotCell c = ComputeDots(s, t);
 
     // Flip the Jacobian by the quadrant.
@@ -108,15 +108,15 @@ DotsFloatTexture::GetDuv(const DifferentialGeometryP &dg, FloatP *du,
 
     // Base gradient from the active texture.
     FloatP bu1, bv1, bu2, bv2;
-    m_inside->GetDuv(dg, &bu1, &bv1);
-    m_outside->GetDuv(dg, &bu2, &bv2);
+    inside_->GetDuv(dg, &bu1, &bv1);
+    outside_->GetDuv(dg, &bu2, &bv2);
     *du = select(c.inside, bu1, bu2);
     *dv = select(c.inside, bv1, bv2);
 
     // Edge correction only where a dot exists.
     const FloatP r = enoki::sqrt(max(c.r2, FloatP(EPS_DENOM)));
-    const FloatP d = (m_outside->Evaluate(dg, SpectrumWavelengthsP())
-                      - m_inside->Evaluate(dg, SpectrumWavelengthsP()))
+    const FloatP d = (outside_->Evaluate(dg, SpectrumWavelengthsP())
+                      - inside_->Evaluate(dg, SpectrumWavelengthsP()))
                      / max(r, FloatP(EPS_DENOM));
 
     // Inside branch r2 > radius2 + dst2 - dst*radius.

@@ -50,13 +50,13 @@ MirrorMaterial::SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
     const Vector3fP wi = fmadd(n, FloatP(2.f) * cosi, wo * (-FloatP(1.f)));
 
     // lordcrc's clamp where Kr is [0,1] to avoid >1 reflection.
-    const SWCSpectrumP R = min(m_Kr->Evaluate(dg, sw, active), FloatP(1.f));
+    const SWCSpectrumP R = min(Kr_->Evaluate(dg, sw, active), FloatP(1.f));
 
     // FresnelNoOp evaluates to 1 so the folded multiplier is R, optionally
     // modulated by thinfilm interference when film > 0.
     const FloatP sini2 = max(FloatP(1.f) - cosi * cosi, FloatP(0.f));
-    const FloatP film = m_film->Evaluate(dg, sw, active);
-    const FloatP filmindex = m_filmindex->Evaluate(dg, sw, active);
+    const FloatP film = film_->Evaluate(dg, sw, active);
+    const FloatP filmindex = filmindex_->Evaluate(dg, sw, active);
     const MaskP hasFilm = film > FloatP(0.f);
 
     SWCSpectrumP f = R;
@@ -81,7 +81,7 @@ MirrorMaterial::SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
     // Legacy applies the ng Jacobian only when reverse=false
     // (Importance); the eye path (Radiance) skips it.
     f = select(ok, f * modeJacobian(mode, st), SWCSpectrumP(0.f));
-    f = applyEnergyCap(f, m_energyCap);
+    f = applyEnergyCap(f, energyCap_);
 
     enoki::masked(sample->wi, active) = wi;
     enoki::masked(sample->f, active) = f;

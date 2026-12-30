@@ -37,43 +37,43 @@ class LanczosSincFilter : public Filter
 {
   public:
     LanczosSincFilter(float xw, float yw, float t)
-        : m_xWidth(xw), m_yWidth(yw), m_invXWidth(1.f / xw),
-          m_invYWidth(1.f / yw), m_tau(t)
+        : xWidth_(xw), yWidth_(yw), invXWidth_(1.f / xw), invYWidth_(1.f / yw),
+          tau_(t)
     {
     }
 
     float
     GetXWidth() const override
     {
-        return m_xWidth;
+        return xWidth_;
     }
     float
     GetYWidth() const override
     {
-        return m_yWidth;
+        return yWidth_;
     }
 
     // Separable 1D kernels.
     float
     EvaluateX(float dx) const override
     {
-        return K(std::abs(dx) * m_invXWidth);
+        return K(std::abs(dx) * invXWidth_);
     }
     float
     EvaluateY(float dy) const override
     {
-        return K(std::abs(dy) * m_invYWidth);
+        return K(std::abs(dy) * invYWidth_);
     }
 
     FloatP
     EvaluateXP(const FloatP &dx) const override
     {
-        return KP(enoki::abs(dx) * FloatP(m_invXWidth));
+        return KP(enoki::abs(dx) * FloatP(invXWidth_));
     }
     FloatP
     EvaluateYP(const FloatP &dy) const override
     {
-        return KP(enoki::abs(dy) * FloatP(m_invYWidth));
+        return KP(enoki::abs(dy) * FloatP(invYWidth_));
     }
 
     static std::shared_ptr<Filter> CreateFilter(const PluginContext &ctx);
@@ -88,7 +88,7 @@ class LanczosSincFilter : public Filter
         if (x > 1.f)
             return 0.f;
         const float t = x * float(M_PI);
-        const float sinc = std::sin(t * m_tau) / (t * m_tau);
+        const float sinc = std::sin(t * tau_) / (t * tau_);
         const float lanczos = std::sin(t) / t;
         return sinc * lanczos;
     }
@@ -98,14 +98,14 @@ class LanczosSincFilter : public Filter
     {
         // Dead lanes must not NaN.
         const FloatP t = x * FloatP(M_PI);
-        const FloatP tt = enoki::max(t * m_tau, FloatP(1e-20f));
+        const FloatP tt = enoki::max(t * tau_, FloatP(1e-20f));
         const FloatP tl = enoki::max(t, FloatP(1e-20f));
         const FloatP w = enoki::sin(tt) / tt * (enoki::sin(tl) / tl);
         return enoki::select(x < 1e-5f, FloatP(1.f),
                              enoki::select(x > 1.f, FloatP(0.f), w));
     }
 
-    float m_xWidth, m_yWidth, m_invXWidth, m_invYWidth, m_tau;
+    float xWidth_, yWidth_, invXWidth_, invYWidth_, tau_;
 };
 
 } // namespace lux2

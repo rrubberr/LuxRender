@@ -122,9 +122,9 @@ GlossyTranslucentMaterial::SampleF(const SpectrumWavelengthsP &sw,
     if (none(active))
         return;
 
-    const Coeffs c = evaluateCoeffs(dg, sw, active, m_Kd, m_Kt, m_Ks, m_KsBf,
-                                    m_Ka, m_KaBf, m_index, m_indexBf, m_depth,
-                                    m_depthBf, m_nu, m_nuBf, m_nv, m_nvBf);
+    const Coeffs c = evaluateCoeffs(dg, sw, active, Kd_, Kt_, Ks_, KsBf_, Ka_,
+                                    KaBf_, index_, indexBf_, depth_, depthBf_,
+                                    nu_, nuBf_, nv_, nvBf_);
     const SchlickDistribution mdFront(c.roughness, c.anisotropy);
     const SchlickDistribution mdBack(c.broughness, c.banisotropy);
     const coating::Frame fr = coating::makeFrame(dg);
@@ -181,7 +181,7 @@ GlossyTranslucentMaterial::SampleF(const SpectrumWavelengthsP &sw,
     f = select(ok, f * modeJacobian(mode, st), SWCSpectrumP(0.f));
     // Relative mode applies to the reflection lane only; transmission can
     // legitimately exceed 1 by the eta^2 radiance Jacobian.
-    f = applyEnergyCap(f, m_energyCap, st > FloatP(0.f));
+    f = applyEnergyCap(f, energyCap_, st > FloatP(0.f));
     pdf = select(ok, pdf, FloatP(0.f));
 
     enoki::masked(sample->wi, active) = wi;
@@ -202,9 +202,9 @@ GlossyTranslucentMaterial::Pdf(const SpectrumWavelengthsP &sw,
                                MaskP active) const
 {
     // Weight normalized mixture (legacy MultiBSDF::Pdf).
-    const Coeffs c = evaluateCoeffs(dg, sw, active, m_Kd, m_Kt, m_Ks, m_KsBf,
-                                    m_Ka, m_KaBf, m_index, m_indexBf, m_depth,
-                                    m_depthBf, m_nu, m_nuBf, m_nv, m_nvBf);
+    const Coeffs c = evaluateCoeffs(dg, sw, active, Kd_, Kt_, Ks_, KsBf_, Ka_,
+                                    KaBf_, index_, indexBf_, depth_, depthBf_,
+                                    nu_, nuBf_, nv_, nvBf_);
     const SchlickDistribution mdFront(c.roughness, c.anisotropy);
     const SchlickDistribution mdBack(c.broughness, c.banisotropy);
     const coating::Frame fr = coating::makeFrame(dg);
@@ -237,9 +237,9 @@ GlossyTranslucentMaterial::Eval(const SpectrumWavelengthsP &sw,
 
     // Legacy NEE calls MultiBSDF::F(reverse=true), so st > 0 evaluates the
     // reflection BRDF F, st < 0 the translucent BTDF F.
-    const Coeffs c = evaluateCoeffs(dg, sw, active, m_Kd, m_Kt, m_Ks, m_KsBf,
-                                    m_Ka, m_KaBf, m_index, m_indexBf, m_depth,
-                                    m_depthBf, m_nu, m_nuBf, m_nv, m_nvBf);
+    const Coeffs c = evaluateCoeffs(dg, sw, active, Kd_, Kt_, Ks_, KsBf_, Ka_,
+                                    KaBf_, index_, indexBf_, depth_, depthBf_,
+                                    nu_, nuBf_, nv_, nvBf_);
     const SchlickDistribution mdFront(c.roughness, c.anisotropy);
     const SchlickDistribution mdBack(c.broughness, c.banisotropy);
     const coating::Frame fr = coating::makeFrame(dg);
@@ -262,7 +262,7 @@ GlossyTranslucentMaterial::Eval(const SpectrumWavelengthsP &sw,
                  select(st < FloatP(0.f), fTrans, SWCSpectrumP(0.f)));
     f = f * modeJacobian(mode, st);
     // Relative mode is SampleF-only; Eval keeps absolute-only.
-    f = applyEnergyCap(f, m_energyCap, MaskP(true), false);
+    f = applyEnergyCap(f, energyCap_, MaskP(true), false);
     enoki::masked(out->f, active) = f;
 
     // Mixture solid angle densities for MIS (legacy MultiBSDF::Pdf both ways).

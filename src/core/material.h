@@ -38,18 +38,18 @@ class MaterialIdMap
     void
     Insert(const Material *m, uint32_t id)
     {
-        m_map[m] = id;
+        map_[m] = id;
     }
 
     uint32_t
     Find(const Material *m) const
     {
-        auto it = m_map.find(m);
-        return it != m_map.end() ? it->second : LUX2_INVALID_MATID;
+        auto it = map_.find(m);
+        return it != map_.end() ? it->second : LUX2_INVALID_MATID;
     }
 
   private:
-    std::unordered_map<const Material *, uint32_t> m_map;
+    std::unordered_map<const Material *, uint32_t> map_;
 };
 
 // Abstract material.

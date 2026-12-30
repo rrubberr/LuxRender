@@ -69,9 +69,9 @@ bool
 PerspectiveCamera::OriginPoint(Point3f *out) const
 {
     alignas(64) float x[PACKET_WIDTH], y[PACKET_WIDTH], z[PACKET_WIDTH];
-    enoki::store_unaligned(x, m_pos.x());
-    enoki::store_unaligned(y, m_pos.y());
-    enoki::store_unaligned(z, m_pos.z());
+    enoki::store_unaligned(x, pos_.x());
+    enoki::store_unaligned(y, pos_.y());
+    enoki::store_unaligned(z, pos_.z());
     *out = Point3f(x[0], y[0], z[0]);
     return true;
 }
@@ -83,32 +83,32 @@ PerspectiveCamera::PerspectiveCamera(const Transform &cameraToWorld,
                                      float focalDistance, int blades,
                                      int distribution, int power,
                                      bool autoFocus)
-    : m_cameraToWorld(cameraToWorld), m_worldToCamera(cameraToWorld.inverse()),
-      m_hither(hither), m_yon(yon), m_shutterOpen(shutterOpen), m_xRes(xRes),
-      m_yRes(yRes), m_lensRadius(lensRadius), m_focalDistance(focalDistance),
-      m_apertureShape(blades), m_distribution(distribution), m_power(power),
-      m_wantsAutoFocus(autoFocus)
+    : cameraToWorld_(cameraToWorld), worldToCamera_(cameraToWorld.inverse()),
+      hither_(hither), yon_(yon), shutterOpen_(shutterOpen), xRes_(xRes),
+      yRes_(yRes), lensRadius_(lensRadius), focalDistance_(focalDistance),
+      apertureShape_(blades), distribution_(distribution), power_(power),
+      wantsAutoFocus_(autoFocus)
 {
-    (void)m_distribution; // radial profiles are uniform-only for now
-    (void)m_power;
+    (void)distribution_; // radial profiles are uniform-only for now
+    (void)power_;
     // Film plane window at z == 1.
-    m_screenX0 = screen[0];
-    m_screenX1 = screen[1];
-    m_screenY0 = screen[2];
-    m_screenY1 = screen[3];
+    screenX0_ = screen[0];
+    screenX1_ = screen[1];
+    screenY0_ = screen[2];
+    screenY1_ = screen[3];
 
     // Origin and forward normal in world space.
-    m_pos = m_cameraToWorld * Point3fP(FloatP(0.f), FloatP(0.f), FloatP(0.f));
-    m_normal = normalize(m_cameraToWorld
-                         * Vector3fP(FloatP(0.f), FloatP(0.f), FloatP(1.f)));
+    pos_ = cameraToWorld_ * Point3fP(FloatP(0.f), FloatP(0.f), FloatP(0.f));
+    normal_ = normalize(cameraToWorld_
+                        * Vector3fP(FloatP(0.f), FloatP(0.f), FloatP(1.f)));
 
     // Physical pixel area at the film plane.
-    m_tanHalf = std::tan(fovDeg * (PI / 180.f) * 0.5f);
+    tanHalf_ = std::tan(fovDeg * (PI / 180.f) * 0.5f);
     const float xPixelWidth
-        = 2.f * m_tanHalf * (screen[1] - screen[0]) * 0.5f / float(xRes);
+        = 2.f * tanHalf_ * (screen[1] - screen[0]) * 0.5f / float(xRes);
     const float yPixelHeight
-        = 2.f * m_tanHalf * (screen[3] - screen[2]) * 0.5f / float(yRes);
-    m_apixel = xPixelWidth * yPixelHeight;
+        = 2.f * tanHalf_ * (screen[3] - screen[2]) * 0.5f / float(yRes);
+    apixel_ = xPixelWidth * yPixelHeight;
 }
 
 void
@@ -118,36 +118,36 @@ PerspectiveCamera::GenerateRay(const FloatP &x, const FloatP &y,
                                const FloatP &uLensY) const
 {
     // Raster -> film-plane screen coords.
-    const FloatP fx = x / FloatP(float(m_xRes));
-    const FloatP fy = y / FloatP(float(m_yRes));
-    const FloatP screenX = m_screenX0 + (m_screenX1 - m_screenX0) * fx;
-    const FloatP screenY = m_screenY1 + (m_screenY0 - m_screenY1) * fy;
+    const FloatP fx = x / FloatP(float(xRes_));
+    const FloatP fy = y / FloatP(float(yRes_));
+    const FloatP screenX = screenX0_ + (screenX1_ - screenX0_) * fx;
+    const FloatP screenY = screenY1_ + (screenY0_ - screenY1_) * fy;
 
     // Camera space direction to the film plane at z == 1.
-    const FloatP tanHalf(m_tanHalf);
+    const FloatP tanHalf(tanHalf_);
     const Vector3fP dirCam(screenX * tanHalf, screenY * tanHalf, FloatP(1.f));
 
     Point3fP originWorld;
     Vector3fP dirWorld;
-    if (m_lensRadius > 0.f)
+    if (lensRadius_ > 0.f)
         {
             // Map raw uniforms onto the aperture disk/polygon.
             FloatP lx, ly;
-            sampleLens(uLensX, uLensY, m_apertureShape, m_distribution, m_power,
+            sampleLens(uLensX, uLensY, apertureShape_, distribution_, power_,
                        &lx, &ly);
-            const Vector3fP pLens(lx * FloatP(m_lensRadius),
-                                  ly * FloatP(m_lensRadius), FloatP(0.f));
+            const Vector3fP pLens(lx * FloatP(lensRadius_),
+                                  ly * FloatP(lensRadius_), FloatP(0.f));
             // Converge the pinhole ray toward the focal plane.
             // (pFocus - pLens)/f == dirCam - pLens/f since dirCam.z == 1.
-            const FloatP invF(1.f / m_focalDistance);
+            const FloatP invF(1.f / focalDistance_);
             originWorld
-                = m_cameraToWorld * Point3fP(pLens.x(), pLens.y(), FloatP(0.f));
-            dirWorld = normalize(m_cameraToWorld * (dirCam - pLens * invF));
+                = cameraToWorld_ * Point3fP(pLens.x(), pLens.y(), FloatP(0.f));
+            dirWorld = normalize(cameraToWorld_ * (dirCam - pLens * invF));
         }
     else
         {
-            originWorld = m_pos;
-            dirWorld = normalize(m_cameraToWorld * dirCam);
+            originWorld = pos_;
+            dirWorld = normalize(cameraToWorld_ * dirCam);
         }
 
     enoki::masked(ray->o, active) = originWorld;
@@ -155,11 +155,11 @@ PerspectiveCamera::GenerateRay(const FloatP &x, const FloatP &y,
 
     // Clip along the view axis t such that (t * dirWorld).z_cam == hither/yon.
     // Both the pinhole and the lens plane sit at z_cam == 0.
-    const FloatP cosT = dot(dirWorld, m_normal);
+    const FloatP cosT = dot(dirWorld, normal_);
     const FloatP safeCos
         = select(cosT > FloatP(EPS_DENOM), cosT, FloatP(EPS_DENOM));
-    enoki::masked(ray->mint, active) = FloatP(m_hither) / safeCos;
-    enoki::masked(ray->maxt, active) = FloatP(m_yon) / safeCos;
+    enoki::masked(ray->mint, active) = FloatP(hither_) / safeCos;
+    enoki::masked(ray->maxt, active) = FloatP(yon_) / safeCos;
 
     enoki::masked(ray->time, active) = time;
     if (weight)
@@ -172,8 +172,8 @@ PerspectiveCamera::SampleRay(const FloatP &uPixelX, const FloatP &uPixelY,
                              FloatP *weight, MaskP active, const FloatP &uLensX,
                              const FloatP &uLensY) const
 {
-    const FloatP x = uPixelX * FloatP(float(m_xRes));
-    const FloatP y = uPixelY * FloatP(float(m_yRes));
+    const FloatP x = uPixelX * FloatP(float(xRes_));
+    const FloatP y = uPixelY * FloatP(float(yRes_));
     GenerateRay(x, y, time, ray, weight, active, uLensX, uLensY);
     enoki::masked(*pdf, active) = Pdf(*ray, active);
 }
@@ -183,39 +183,38 @@ PerspectiveCamera::Pdf(const RayP &ray, MaskP active) const
 {
     // Solid angle density of the primary ray.
     const Vector3fP d = normalize(ray.d);
-    const FloatP cosT = dot(d, m_normal);
+    const FloatP cosT = dot(d, normal_);
     MaskP valid = active && (cosT > FloatP(EPS_DENOM));
 
-    if (m_lensRadius > 0.f)
+    if (lensRadius_ > 0.f)
         {
             // A lens ray is generatable only if its aperture hit lies inside
             // the lens and its focus point projects inside the film window.
-            const Point3fP oCam = m_worldToCamera * ray.o;
-            const Vector3fP dCam = normalize(m_worldToCamera * ray.d);
+            const Point3fP oCam = worldToCamera_ * ray.o;
+            const Vector3fP dCam = normalize(worldToCamera_ * ray.d);
             const FloatP tLens = -oCam.z() / max(dCam.z(), FloatP(EPS_DENOM));
             const Point3fP pLens = oCam + dCam * tLens;
-            valid
-                = valid && InsideAperture(pLens, m_apertureShape, m_lensRadius);
+            valid = valid && InsideAperture(pLens, apertureShape_, lensRadius_);
 
-            const FloatP f(m_focalDistance);
+            const FloatP f(focalDistance_);
             const FloatP tFocus
                 = (f - oCam.z()) / max(dCam.z(), FloatP(EPS_DENOM));
             const Point3fP pFocus = oCam + dCam * tFocus;
-            const FloatP tanHalf(m_tanHalf);
+            const FloatP tanHalf(tanHalf_);
             const FloatP sx = pFocus.x() / (tanHalf * f);
             const FloatP sy = pFocus.y() / (tanHalf * f);
-            const FloatP fx = (sx - FloatP(m_screenX0))
-                              / FloatP(m_screenX1 - m_screenX0)
-                              * FloatP(float(m_xRes));
-            const FloatP fy = (sy - FloatP(m_screenY1))
-                              / FloatP(m_screenY0 - m_screenY1)
-                              * FloatP(float(m_yRes));
-            valid = valid && (fx >= FloatP(0.f)) && (fx < FloatP(float(m_xRes)))
-                    && (fy >= FloatP(0.f)) && (fy < FloatP(float(m_yRes)));
+            const FloatP fx = (sx - FloatP(screenX0_))
+                              / FloatP(screenX1_ - screenX0_)
+                              * FloatP(float(xRes_));
+            const FloatP fy = (sy - FloatP(screenY1_))
+                              / FloatP(screenY0_ - screenY1_)
+                              * FloatP(float(yRes_));
+            valid = valid && (fx >= FloatP(0.f)) && (fx < FloatP(float(xRes_)))
+                    && (fy >= FloatP(0.f)) && (fy < FloatP(float(yRes_)));
         }
 
     const FloatP cos2 = cosT * cosT;
-    const FloatP pdf = FloatP(1.f) / (FloatP(m_apixel) * cos2 * cosT);
+    const FloatP pdf = FloatP(1.f) / (FloatP(apixel_) * cos2 * cosT);
     return select(valid, pdf, FloatP(0.f));
 }
 
@@ -224,22 +223,21 @@ PerspectiveCamera::Project(const Vector3fP &dirWorld, FloatP *x, FloatP *y,
                            FloatP *We, FloatP *cosCam, MaskP active,
                            const Point3fP &origin) const
 {
-    const Vector3fP d = normalize(m_worldToCamera * dirWorld);
+    const Vector3fP d = normalize(worldToCamera_ * dirWorld);
     const FloatP cosT = d.z();
-    const FloatP tanHalf(m_tanHalf);
+    const FloatP tanHalf(tanHalf_);
     MaskP valid = active && (cosT > FloatP(EPS_DENOM));
 
     FloatP sx, sy;
-    if (m_lensRadius > 0.f)
+    if (lensRadius_ > 0.f)
         {
             // The camera vertex is the lens point.
-            const Point3fP oCam = m_worldToCamera * origin;
+            const Point3fP oCam = worldToCamera_ * origin;
             const FloatP tLens = -oCam.z() / max(d.z(), FloatP(EPS_DENOM));
             const Point3fP pLens = oCam + d * tLens;
-            valid
-                = valid && InsideAperture(pLens, m_apertureShape, m_lensRadius);
+            valid = valid && InsideAperture(pLens, apertureShape_, lensRadius_);
 
-            const FloatP f(m_focalDistance);
+            const FloatP f(focalDistance_);
             const FloatP tFocus
                 = (f - oCam.z()) / max(d.z(), FloatP(EPS_DENOM));
             const Point3fP pFocus = oCam + d * tFocus;
@@ -251,48 +249,46 @@ PerspectiveCamera::Project(const Vector3fP &dirWorld, FloatP *x, FloatP *y,
             sx = d.x() / (cosT * tanHalf);
             sy = d.y() / (cosT * tanHalf);
         }
-    const FloatP fx
-        = (sx - FloatP(m_screenX0)) / FloatP(m_screenX1 - m_screenX0);
-    const FloatP fy
-        = (sy - FloatP(m_screenY1)) / FloatP(m_screenY0 - m_screenY1);
-    enoki::masked(*x, active) = fx * FloatP(float(m_xRes));
-    enoki::masked(*y, active) = fy * FloatP(float(m_yRes));
+    const FloatP fx = (sx - FloatP(screenX0_)) / FloatP(screenX1_ - screenX0_);
+    const FloatP fy = (sy - FloatP(screenY1_)) / FloatP(screenY0_ - screenY1_);
+    enoki::masked(*x, active) = fx * FloatP(float(xRes_));
+    enoki::masked(*y, active) = fy * FloatP(float(yRes_));
     enoki::masked(*cosCam, active) = cosT;
     const FloatP cos2 = cosT * cosT;
-    enoki::masked(*We, active) = FloatP(1.f) / (FloatP(m_apixel) * cos2 * cosT);
+    enoki::masked(*We, active) = FloatP(1.f) / (FloatP(apixel_) * cos2 * cosT);
 
     // `valid` already carries the forward test and, for lens cameras, the
     // aperture containment. Add the film-window bounds.
-    return valid && (*x >= FloatP(0.f)) && (*x < FloatP(float(m_xRes)))
-           && (*y >= FloatP(0.f)) && (*y < FloatP(float(m_yRes)));
+    return valid && (*x >= FloatP(0.f)) && (*x < FloatP(float(xRes_)))
+           && (*y >= FloatP(0.f)) && (*y < FloatP(float(yRes_)));
 }
 
 void
 PerspectiveCamera::AutoFocus(const EmbreeScene *scene)
 {
-    if (!m_wantsAutoFocus || !scene)
+    if (!wantsAutoFocus_ || !scene)
         return;
 
     // Trace the center view ray and read the hit distance.
-    const FloatP sx = FloatP(0.5f * (m_screenX0 + m_screenX1));
-    const FloatP sy = FloatP(0.5f * (m_screenY0 + m_screenY1));
-    const Vector3fP dirCam(sx * FloatP(m_tanHalf), sy * FloatP(m_tanHalf),
+    const FloatP sx = FloatP(0.5f * (screenX0_ + screenX1_));
+    const FloatP sy = FloatP(0.5f * (screenY0_ + screenY1_));
+    const Vector3fP dirCam(sx * FloatP(tanHalf_), sy * FloatP(tanHalf_),
                            FloatP(1.f));
     RayP ray;
-    enoki::masked(ray.o, MaskP(true)) = m_pos;
-    enoki::masked(ray.d, MaskP(true)) = normalize(m_cameraToWorld * dirCam);
-    ray.mint = FloatP(m_hither);
-    ray.maxt = FloatP(m_yon);
+    enoki::masked(ray.o, MaskP(true)) = pos_;
+    enoki::masked(ray.d, MaskP(true)) = normalize(cameraToWorld_ * dirCam);
+    ray.mint = FloatP(hither_);
+    ray.maxt = FloatP(yon_);
 
     HitP hit;
     scene->Intersect(ray, hit, Coherent::Yes);
     if (hit.hit[0])
         {
-            // hit.t is distance along the ray; m_focalDistance is measured
+            // hit.t is distance along the ray; focalDistance_ is measured
             // along the view axis.
-            const Vector3fP dCam = normalize(m_worldToCamera * ray.d);
+            const Vector3fP dCam = normalize(worldToCamera_ * ray.d);
             const FloatP axial = hit.t[0] * dCam.z()[0];
-            m_focalDistance = float(axial[0]);
+            focalDistance_ = float(axial[0]);
         }
     else
         {

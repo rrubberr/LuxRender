@@ -37,17 +37,17 @@ namespace lux2
 EnvironmentCamera::EnvironmentCamera(const Transform &cameraToWorld,
                                      float hither, float yon, float shutterOpen,
                                      int xRes, int yRes)
-    : m_cameraToWorld(cameraToWorld), m_worldToCamera(cameraToWorld.inverse()),
-      m_hither(hither), m_yon(yon), m_shutterOpen(shutterOpen), m_xRes(xRes),
-      m_yRes(yRes)
+    : cameraToWorld_(cameraToWorld), worldToCamera_(cameraToWorld.inverse()),
+      hither_(hither), yon_(yon), shutterOpen_(shutterOpen), xRes_(xRes),
+      yRes_(yRes)
 {
-    (void)m_shutterOpen; // static transform
+    (void)shutterOpen_; // static transform
 
     // Single ray origin at the camera position.
-    m_pos = m_cameraToWorld * Point3fP(FloatP(0.f), FloatP(0.f), FloatP(0.f));
+    pos_ = cameraToWorld_ * Point3fP(FloatP(0.f), FloatP(0.f), FloatP(0.f));
 
     // Conservative angular footprint of one pixel (worst case sin=1).
-    m_pixelSpread = std::max(PI / float(yRes), 2.f * PI / float(xRes));
+    pixelSpread_ = std::max(PI / float(yRes), 2.f * PI / float(xRes));
 }
 
 void
@@ -57,18 +57,18 @@ EnvironmentCamera::GenerateRay(const FloatP &x, const FloatP &y,
                                const FloatP &) const
 {
     // Pixel -> spherical angles (legacy theta=pi*u2/yRes, phi=2pi*u1/xRes).
-    const FloatP theta = PI * y / FloatP(float(m_yRes));
-    const FloatP phi = FloatP(2.f) * PI * x / FloatP(float(m_xRes));
+    const FloatP theta = PI * y / FloatP(float(yRes_));
+    const FloatP phi = FloatP(2.f) * PI * x / FloatP(float(xRes_));
 
     const FloatP sinT = sin(theta);
     // Camera space direction (legacy ns) (-sinT*sinP, cosT, -sinT*cosP).
     const Vector3fP dirCam(-sinT * sin(phi), cos(theta), -sinT * cos(phi));
-    const Vector3fP dirWorld = normalize(m_cameraToWorld * dirCam);
+    const Vector3fP dirWorld = normalize(cameraToWorld_ * dirCam);
 
-    enoki::masked(ray->o, active) = m_pos;
+    enoki::masked(ray->o, active) = pos_;
     enoki::masked(ray->d, active) = dirWorld;
-    enoki::masked(ray->mint, active) = FloatP(m_hither);
-    enoki::masked(ray->maxt, active) = FloatP(m_yon);
+    enoki::masked(ray->mint, active) = FloatP(hither_);
+    enoki::masked(ray->maxt, active) = FloatP(yon_);
     enoki::masked(ray->time, active) = time;
     if (weight)
         enoki::masked(*weight, active) = FloatP(1.f);
@@ -80,8 +80,8 @@ EnvironmentCamera::SampleRay(const FloatP &uPixelX, const FloatP &uPixelY,
                              FloatP *weight, MaskP active, const FloatP &uLensX,
                              const FloatP &uLensY) const
 {
-    const FloatP x = uPixelX * FloatP(float(m_xRes));
-    const FloatP y = uPixelY * FloatP(float(m_yRes));
+    const FloatP x = uPixelX * FloatP(float(xRes_));
+    const FloatP y = uPixelY * FloatP(float(yRes_));
     GenerateRay(x, y, time, ray, weight, active, uLensX, uLensY);
     enoki::masked(*pdf, active) = Pdf(*ray, active);
 }
@@ -91,7 +91,7 @@ EnvironmentCamera::Pdf(const RayP &ray, MaskP active) const
 {
     // Solid angle density 1 / (2*pi^2*sin(theta)) with theta recovered from the
     // camera space direction's y component.
-    const Vector3fP dCam = normalize(m_worldToCamera * ray.d);
+    const Vector3fP dCam = normalize(worldToCamera_ * ray.d);
     const FloatP cosTheta = clamp(dCam.y(), FloatP(-1.f), FloatP(1.f));
     const FloatP sinTheta
         = sqrt(max(FloatP(0.f), FloatP(1.f) - cosTheta * cosTheta));
@@ -107,10 +107,10 @@ EnvironmentCamera::Project(const Vector3fP &dirWorld, FloatP *x, FloatP *y,
 {
     // Inverse of GenerateRay, to recover spherical angles from the
     // camera space direction.
-    const Vector3fP w = normalize(m_worldToCamera * dirWorld);
+    const Vector3fP w = normalize(worldToCamera_ * dirWorld);
     const FloatP cosTheta = min(FloatP(1.f), w.y());
     const FloatP theta = acos(cosTheta);
-    enoki::masked(*y, active) = theta * FloatP(float(m_yRes)) * INVPI;
+    enoki::masked(*y, active) = theta * FloatP(float(yRes_)) * INVPI;
 
     const FloatP sinTheta = sqrt(
         clamp(FloatP(1.f) - cosTheta * cosTheta, FloatP(1e-5f), FloatP(1.f)));
@@ -118,24 +118,24 @@ EnvironmentCamera::Project(const Vector3fP &dirWorld, FloatP *x, FloatP *y,
     const FloatP phi = acos(cosPhi);
     // Legacy w.x >= 0 -> (2pi - phi), else phi.
     const FloatP az = select(w.x() >= FloatP(0.f), FloatP(2.f) * PI - phi, phi);
-    enoki::masked(*x, active) = az * FloatP(float(m_xRes)) * INV_TWOPI;
+    enoki::masked(*x, active) = az * FloatP(float(xRes_)) * INV_TWOPI;
 
     enoki::masked(*cosCam, active) = FloatP(1.f);
     const FloatP denom
         = max(FloatP(2.f) * PI * PI * sinTheta, FloatP(EPS_DENOM));
     enoki::masked(*We, active) = FloatP(1.f) / denom;
 
-    return active && (*x >= FloatP(0.f)) && (*x < FloatP(float(m_xRes)))
-           && (*y >= FloatP(0.f)) && (*y < FloatP(float(m_yRes)));
+    return active && (*x >= FloatP(0.f)) && (*x < FloatP(float(xRes_)))
+           && (*y >= FloatP(0.f)) && (*y < FloatP(float(yRes_)));
 }
 
 bool
 EnvironmentCamera::OriginPoint(Point3f *out) const
 {
     alignas(64) float x[PACKET_WIDTH], y[PACKET_WIDTH], z[PACKET_WIDTH];
-    enoki::store_unaligned(x, m_pos.x());
-    enoki::store_unaligned(y, m_pos.y());
-    enoki::store_unaligned(z, m_pos.z());
+    enoki::store_unaligned(x, pos_.x());
+    enoki::store_unaligned(y, pos_.y());
+    enoki::store_unaligned(z, pos_.z());
     *out = Point3f(x[0], y[0], z[0]);
     return true;
 }

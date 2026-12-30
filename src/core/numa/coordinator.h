@@ -62,7 +62,7 @@ class NodeSession
     void
     SetStats(RenderStatistics *s)
     {
-        m_stats = s;
+        stats_ = s;
     }
 
     // Spawn workers, render to halt, combine, write the final image.
@@ -76,24 +76,24 @@ class NodeSession
     bool
     IsRendering() const
     {
-        return m_running;
+        return running_;
     }
 
     Film *
     GetFilm()
     {
-        return m_master.get();
+        return master_.get();
     }
     // Integrator characteristics for statistics (valid after Prepare()).
     bool
     WholeFrame() const
     {
-        return m_integrator && m_integrator->WholeFrame();
+        return integrator_ && integrator_->WholeFrame();
     }
     uint64_t
     PhotonsPerPass() const
     {
-        return m_integrator ? m_integrator->PhotonsPerPass() : 0;
+        return integrator_ ? integrator_->PhotonsPerPass() : 0;
     }
     void UpdateFramebuffer();
     unsigned char *Framebuffer();
@@ -139,40 +139,40 @@ class NodeSession
     void MarkWritten();
     double ElapsedNow() const;
 
-    SceneDescription &m_desc;
-    std::string m_sceneFile;
-    unsigned int m_nodeCount;
-    unsigned int m_threadsPerNode;
-    int m_pinMode;
-    uint64_t m_seed;
+    SceneDescription &desc_;
+    std::string sceneFile_;
+    unsigned int nodeCount_;
+    unsigned int threadsPerNode_;
+    int pinMode_;
+    uint64_t seed_;
 
-    std::shared_ptr<Filter> m_filter;
-    std::shared_ptr<FlexImageFilm> m_master;
+    std::shared_ptr<Filter> filter_;
+    std::shared_ptr<FlexImageFilm> master_;
     // Built to report WholeFrame()/PhotonsPerPass() for statistics.
-    std::shared_ptr<SurfaceIntegrator> m_integrator;
-    bool m_prepared = false;
-    RenderStatistics *m_stats = nullptr; // owned by Context2, may be null
+    std::shared_ptr<SurfaceIntegrator> integrator_;
+    bool prepared_ = false;
+    RenderStatistics *stats_ = nullptr; // owned by Context2, may be null
 
     // Guards the master film against concurrent combine (render thread)
     // and framebuffer reads (GUI thread).
-    mutable std::mutex m_filmMutex;
+    mutable std::mutex filmMutex_;
 
     using Clock = std::chrono::steady_clock;
-    Clock::time_point m_startTime{};
-    double m_lastDisplay = 0.0;
-    double m_lastWrite = 0.0;
+    Clock::time_point startTime_{};
+    double lastDisplay_ = 0.0;
+    double lastWrite_ = 0.0;
 
-    int m_ctlFd = -1;
-    void *m_ctlMap = nullptr;
-    size_t m_ctlBytes = 0;
-    int m_filmFd = -1;
-    size_t m_sliceBytes = 0; // page aligned worker slice
-    void *m_filmMap = nullptr;
-    std::vector<const std::byte *> m_snap; // one per worker
+    int ctlFd_ = -1;
+    void *ctlMap_ = nullptr;
+    size_t ctlBytes_ = 0;
+    int filmFd_ = -1;
+    size_t sliceBytes_ = 0; // page aligned worker slice
+    void *filmMap_ = nullptr;
+    std::vector<const std::byte *> snap_; // one per worker
 
-    std::vector<Worker> m_workers;
-    bool m_running = false;
-    std::atomic<bool> m_aborted{ false };
+    std::vector<Worker> workers_;
+    bool running_ = false;
+    std::atomic<bool> aborted_{ false };
 };
 
 } // namespace lux2

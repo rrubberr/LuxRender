@@ -50,9 +50,9 @@ class MatteTranslucentMaterial : public Material, public BSDF
                              bool energyConserving,
                              std::shared_ptr<FloatTexture> bumpMap = nullptr,
                              float energyCap = 0.f)
-        : m_Kr(std::move(kr)), m_Kt(std::move(kt)), m_sigma(std::move(sigma)),
-          m_energyConserving(energyConserving), m_bumpMap(std::move(bumpMap)),
-          m_energyCap(energyCap)
+        : Kr_(std::move(kr)), Kt_(std::move(kt)), sigma_(std::move(sigma)),
+          energyConserving_(energyConserving), bumpMap_(std::move(bumpMap)),
+          energyCap_(energyCap)
     {
     }
 
@@ -92,7 +92,7 @@ class MatteTranslucentMaterial : public Material, public BSDF
     void
     ApplyBump(DifferentialGeometryP *dg, MaskP active) const override
     {
-        applyBump(m_bumpMap.get(), dg, active);
+        applyBump(bumpMap_.get(), dg, active);
     }
 
 
@@ -106,13 +106,13 @@ class MatteTranslucentMaterial : public Material, public BSDF
                       SWCSpectrumP *R, SWCSpectrumP *T, FloatP *A,
                       FloatP *B) const;
 
-    std::shared_ptr<ColorTexture> m_Kr;
-    std::shared_ptr<ColorTexture> m_Kt;
-    std::shared_ptr<FloatTexture> m_sigma;
-    bool m_energyConserving;
-    std::shared_ptr<FloatTexture> m_bumpMap;
+    std::shared_ptr<ColorTexture> Kr_;
+    std::shared_ptr<ColorTexture> Kt_;
+    std::shared_ptr<FloatTexture> sigma_;
+    bool energyConserving_;
+    std::shared_ptr<FloatTexture> bumpMap_;
     // Biased cap on throughput f (0 = off).
-    float m_energyCap;
+    float energyCap_;
 };
 
 } // namespace lux2

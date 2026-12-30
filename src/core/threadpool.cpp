@@ -98,7 +98,7 @@ class PinningObserver : public tbb::task_scheduler_observer
 {
   public:
     PinningObserver(tbb::task_arena &arena, const std::vector<uint32_t> *plan)
-        : tbb::task_scheduler_observer(arena), m_plan(plan)
+        : tbb::task_scheduler_observer(arena), plan_(plan)
     {
         observe(true);
     }
@@ -107,21 +107,21 @@ class PinningObserver : public tbb::task_scheduler_observer
     on_scheduler_entry(bool /*is_worker*/) override
     {
         const int idx = tbb::this_task_arena::current_thread_index();
-        if (idx < 0 || idx >= static_cast<int>(m_plan->size()))
+        if (idx < 0 || idx >= static_cast<int>(plan_->size()))
             return;
         cpu_set_t set;
         CPU_ZERO(&set);
-        CPU_SET((*m_plan)[idx], &set);
+        CPU_SET((*plan_)[idx], &set);
         if (sched_setaffinity(0, sizeof(set), &set) != 0)
             {
                 LOG(LUX_WARNING, LUX_NOERROR)
                     << "lux2: failed to pin worker " << idx << " to cpu "
-                    << (*m_plan)[idx];
+                    << (*plan_)[idx];
             }
     }
 
   private:
-    const std::vector<uint32_t> *m_plan;
+    const std::vector<uint32_t> *plan_;
 };
 } // namespace
 
@@ -136,7 +136,7 @@ RenderThreadPool::Get()
 std::unique_ptr<tbb::task_scheduler_observer>
 RenderThreadPool::MakePinningObserver(tbb::task_arena &arena) const
 {
-    return std::make_unique<PinningObserver>(arena, &m_pinPlan);
+    return std::make_unique<PinningObserver>(arena, &pinPlan_);
 }
 
 void
@@ -145,7 +145,7 @@ RenderThreadPool::Init(unsigned int nThreads)
     // Resolve the requested worker count, with pin-aware defaults.
     if (nThreads == 0)
         {
-            if (m_pinMode == ThreadPinMode::Cores)
+            if (pinMode_ == ThreadPinMode::Cores)
                 nThreads = static_cast<unsigned int>(
                     std::thread::hardware_concurrency()); // refined below
             else
@@ -156,20 +156,20 @@ RenderThreadPool::Init(unsigned int nThreads)
 
     // Build the pin plan; this may lower the worker count (cores mode).
     unsigned int cap = nThreads;
-    if (m_pinMode != ThreadPinMode::Off)
-        cap = BuildPlan(m_pinMode, nThreads, m_pinPlan);
+    if (pinMode_ != ThreadPinMode::Off)
+        cap = BuildPlan(pinMode_, nThreads, pinPlan_);
     else
-        m_pinPlan.clear();
+        pinPlan_.clear();
     if (cap == 0)
         cap = 1;
 
-    if (!m_control)
+    if (!control_)
         {
             // First Init sets the process-wide parallelism cap.
-            m_control = std::make_unique<tbb::global_control>(
+            control_ = std::make_unique<tbb::global_control>(
                 tbb::global_control::max_allowed_parallelism,
                 static_cast<size_t>(cap));
-            m_count = cap;
+            count_ = cap;
             LOG(LUX_INFO, LUX_NOERROR)
                 << "lux2: TBB scheduler capped at " << cap
                 << " worker(s) (shared with Embree).";
@@ -177,17 +177,17 @@ RenderThreadPool::Init(unsigned int nThreads)
     else
         {
             // The parallelism cap is fixed for the process.
-            m_count = cap;
+            count_ = cap;
         }
 
-    if (m_pinMode != ThreadPinMode::Off && !m_pinPlan.empty())
+    if (pinMode_ != ThreadPinMode::Off && !pinPlan_.empty())
         {
             std::ostringstream oss;
-            for (size_t i = 0; i < m_pinPlan.size(); ++i)
-                oss << (i ? "," : "") << m_pinPlan[i];
+            for (size_t i = 0; i < pinPlan_.size(); ++i)
+                oss << (i ? "," : "") << pinPlan_[i];
             LOG(LUX_INFO, LUX_NOERROR)
                 << "lux2: pinning "
-                << (m_pinMode == ThreadPinMode::Cores ? "cores" : "threads")
+                << (pinMode_ == ThreadPinMode::Cores ? "cores" : "threads")
                 << "; worker->cpu = [" << oss.str() << "]";
         }
 }

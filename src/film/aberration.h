@@ -32,7 +32,7 @@ class AberrationEffect final : public FilmEffect
 {
   public:
     AberrationEffect(bool enabled, float amount)
-        : m_enabled(enabled), m_amount(amount)
+        : enabled_(enabled), amount_(amount)
     {
     }
 
@@ -52,12 +52,12 @@ class AberrationEffect final : public FilmEffect
     bool
     Enabled() const
     {
-        return m_enabled;
+        return enabled_;
     }
     float
     Amount() const
     {
-        return m_amount;
+        return amount_;
     }
 
     static std::unique_ptr<FilmEffect> CreateFilmEffect(const ParamSet &ps);
@@ -66,11 +66,11 @@ class AberrationEffect final : public FilmEffect
     bool
     Active() const
     {
-        return m_enabled && m_amount > 0.f;
+        return enabled_ && amount_ > 0.f;
     }
 
-    bool m_enabled;
-    float m_amount;
+    bool enabled_;
+    float amount_;
 };
 
 } // namespace lux2

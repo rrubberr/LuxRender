@@ -41,18 +41,18 @@ namespace lux2
 void
 PathIntegrator::Start(const Scene &scene)
 {
-    m_scene = &scene;
+    scene_ = &scene;
     // Build light sampling tables once per group.
-    m_ls.clear();
+    ls_.clear();
     const int tableGroups = std::max(1, scene.LightGroupCount());
     for (int g = 0; g < tableGroups; ++g)
-        m_ls.push_back(CreateLightsSamplingStrategy(
-            m_lightStrategy, scene.GroupLights(g), g, scene));
+        ls_.push_back(CreateLightsSamplingStrategy(
+            lightStrategy_, scene.GroupLights(g), g, scene));
 
     // Scene derived context for the active group is read only while rendering.
     TileCtxOptions opts;
-    opts.prebuiltD = &m_ls;
-    BuildTileCtx(scene, opts, m_ctx);
+    opts.prebuiltD = &ls_;
+    BuildTileCtx(scene, opts, ctx_);
 }
 
 namespace
@@ -128,11 +128,11 @@ PathIntegrator::RenderPixels(const Scene &scene, PixelBlockSource &src,
     const Camera &camera = scene.GetCamera();
     OccupancyBegin();
 
-    const PathConfig cfg = MakePathConfig(
-        m_maxDepth, m_rrStrategy, m_rrContinueProb, m_includeEnvironment,
-        m_directLightSampling, m_lightMode);
+    const PathConfig cfg
+        = MakePathConfig(maxDepth_, rrStrategy_, rrContinueProb_,
+                         includeEnvironment_, directLightSampling_, lightMode_);
     PixelBlockJobs jobs(src, spp);
-    RunPathLanes(camera, m_ctx, cfg, sampler, jobs, dest, sampleBasis);
+    RunPathLanes(camera, ctx_, cfg, sampler, jobs, dest, sampleBasis);
     OccupancyRunEnd("path", unsigned(PACKET_WIDTH));
 }
 

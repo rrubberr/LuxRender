@@ -57,16 +57,16 @@ namespace lux2
 FlexImageFilm::FlexImageFilm(int xres, int yres, const Filter *filter,
                              const float crop[4], const std::string &filename,
                              bool premultiplyAlpha)
-    : m_xres(xres), m_yres(yres), m_filename(filename), m_filter(filter),
-      m_premultiplyAlpha(premultiplyAlpha)
+    : xres_(xres), yres_(yres), filename_(filename), filter_(filter),
+      premultiplyAlpha_(premultiplyAlpha)
 {
     // Crop window in pixels.
-    m_xStart = enoki::ceil2int<int>(float(xres) * crop[0]);
-    m_xCount
-        = std::max(1, enoki::ceil2int<int>(float(xres) * crop[1]) - m_xStart);
-    m_yStart = enoki::ceil2int<int>(float(yres) * crop[2]);
-    m_yCount
-        = std::max(1, enoki::ceil2int<int>(float(yres) * crop[3]) - m_yStart);
+    xStart_ = enoki::ceil2int<int>(float(xres) * crop[0]);
+    xCount_
+        = std::max(1, enoki::ceil2int<int>(float(xres) * crop[1]) - xStart_);
+    yStart_ = enoki::ceil2int<int>(float(yres) * crop[2]);
+    yCount_
+        = std::max(1, enoki::ceil2int<int>(float(yres) * crop[3]) - yStart_);
 
     AllocateSets(1);
 }
@@ -76,9 +76,9 @@ FlexImageFilm::~FlexImageFilm() = default;
 void
 FlexImageFilm::AllocateSets(int groupCount)
 {
-    const size_t n = size_t(m_xCount) * size_t(m_yCount);
-    m_groups.assign(std::max(1, groupCount), BufferSet{});
-    for (BufferSet &s : m_groups)
+    const size_t n = size_t(xCount_) * size_t(yCount_);
+    groups_.assign(std::max(1, groupCount), BufferSet{});
+    for (BufferSet &s : groups_)
         {
             s.bX.assign(n, 0.f);
             s.bY.assign(n, 0.f);
@@ -88,15 +88,15 @@ FlexImageFilm::AllocateSets(int groupCount)
             s.lXYZ.assign(n * BufferSet::kStride, 0.f);
             s.iRGB.assign(n * BufferSet::kIndStride, 0.f);
         }
-    m_gmod.assign(m_groups.size(), GroupModifier{});
-    m_activeGroup = 0;
+    gmod_.assign(groups_.size(), GroupModifier{});
+    activeGroup_ = 0;
 }
 
 void
 FlexImageFilm::SetLightGroupCount(int n)
 {
     // Grow only.
-    if (n <= int(m_groups.size()))
+    if (n <= int(groups_.size()))
         return;
     AllocateSets(n);
 }
@@ -104,25 +104,25 @@ FlexImageFilm::SetLightGroupCount(int n)
 void
 FlexImageFilm::AllocateZ()
 {
-    const size_t n = size_t(m_xCount) * size_t(m_yCount);
-    m_zV.assign(n, 0.f);
-    m_zW.assign(n, 0.f);
-    m_zFlat.clear();
+    const size_t n = size_t(xCount_) * size_t(yCount_);
+    zV_.assign(n, 0.f);
+    zW_.assign(n, 0.f);
+    zFlat_.clear();
 }
 
 void
 FlexImageFilm::EnableZBuffer()
 {
-    m_writeEXRZBuf = true;
+    writeEXRZBuf_ = true;
     AllocateZ();
 }
 
 void
 FlexImageFilm::Clear()
 {
-    std::fill(m_zV.begin(), m_zV.end(), 0.f);
-    std::fill(m_zW.begin(), m_zW.end(), 0.f);
-    for (BufferSet &s : m_groups)
+    std::fill(zV_.begin(), zV_.end(), 0.f);
+    std::fill(zW_.begin(), zW_.end(), 0.f);
+    for (BufferSet &s : groups_)
         {
             std::fill(s.bX.begin(), s.bX.end(), 0.f);
             std::fill(s.bY.begin(), s.bY.end(), 0.f);
@@ -133,7 +133,7 @@ FlexImageFilm::Clear()
             std::fill(s.iRGB.begin(), s.iRGB.end(), 0.f);
             s.iPasses = 0;
         }
-    m_totalCommitted.store(0.0, std::memory_order_relaxed);
+    totalCommitted_.store(0.0, std::memory_order_relaxed);
 }
 
 // Each sample writes its generating pixel once; reconstruction
@@ -154,7 +154,7 @@ FlexImageFilm::Splat(const FloatP &x, const FloatP &y, const SWCSpectrumP &L,
         return;
 
     // Folds alpha into the XYZ.
-    if (m_premultiplyAlpha)
+    if (premultiplyAlpha_)
         {
             xyzP[0] = xyzP[0] * alpha;
             xyzP[1] = xyzP[1] * alpha;
@@ -165,8 +165,8 @@ FlexImageFilm::Splat(const FloatP &x, const FloatP &y, const SWCSpectrumP &L,
     const Int32P px = enoki::floor2int<Int32P>(x);
     const Int32P py = enoki::floor2int<Int32P>(y);
 
-    const Int32P xStartP(m_xStart), yStartP(m_yStart), xCountP(m_xCount);
-    const Int32P maxXP(m_xStart + m_xCount - 1), maxYP(m_yStart + m_yCount - 1);
+    const Int32P xStartP(xStart_), yStartP(yStart_), xCountP(xCount_);
+    const Int32P maxXP(xStart_ + xCount_ - 1), maxYP(yStart_ + yCount_ - 1);
     MaskP ok = active && (px >= xStartP) && (px <= maxXP) && (py >= yStartP)
                && (py <= maxYP);
     if (!enoki::any(ok))
@@ -191,14 +191,14 @@ FlexImageFilm::Splat(const FloatP &x, const FloatP &y, const SWCSpectrumP &L,
     enoki::scatter_add(bufW, weight, idx, ok);
 
     // Unweighted average of first hit distances.
-    if (!m_zV.empty())
+    if (!zV_.empty())
         {
             const MaskP zok
                 = ok && (zDepth > FloatP(0.f)) && enoki::isfinite(zDepth);
             if (enoki::any(zok))
                 {
-                    float *pzV = m_zV.data();
-                    float *pzW = m_zW.data();
+                    float *pzV = zV_.data();
+                    float *pzW = zW_.data();
                     enoki::scatter_add(pzV, zDepth, idx, zok);
                     enoki::scatter_add(pzW, FloatP(1.f), idx, zok);
                 }
@@ -232,8 +232,8 @@ FlexImageFilm::SplatLight(const FloatP &x, const FloatP &y,
 
     const Int32P px = enoki::floor2int<Int32P>(x);
     const Int32P py = enoki::floor2int<Int32P>(y);
-    const Int32P xStartP(m_xStart), yStartP(m_yStart), xCountP(m_xCount);
-    const Int32P maxXP(m_xStart + m_xCount - 1), maxYP(m_yStart + m_yCount - 1);
+    const Int32P xStartP(xStart_), yStartP(yStart_), xCountP(xCount_);
+    const Int32P maxXP(xStart_ + xCount_ - 1), maxYP(yStart_ + yCount_ - 1);
     ok = ok && (px >= xStartP) && (px <= maxXP) && (py >= yStartP)
          && (py <= maxYP);
     if (!enoki::any(ok))
@@ -259,10 +259,10 @@ FlexImageFilm::Merge(Film *other)
         return;
 
     // One lock per merge.
-    std::lock_guard<std::mutex> lock(m_mergeMutex);
+    std::lock_guard<std::mutex> lock(mergeMutex_);
 
-    if (o->m_xCount != m_xCount || o->m_yCount != m_yCount
-        || o->m_xStart != m_xStart || o->m_yStart != m_yStart)
+    if (o->xCount_ != xCount_ || o->yCount_ != yCount_ || o->xStart_ != xStart_
+        || o->yStart_ != yStart_)
         {
             LOG(LUX_ERROR, LUX_ILLSTATE)
                 << "FlexImageFilm::Merge resolution/crop mismatch";
@@ -270,11 +270,11 @@ FlexImageFilm::Merge(Film *other)
         }
 
     // Pairwise over sets.
-    const size_t nsets = std::min(m_groups.size(), o->m_groups.size());
+    const size_t nsets = std::min(groups_.size(), o->groups_.size());
     for (size_t g = 0; g < nsets; ++g)
         {
-            BufferSet &d = m_groups[g];
-            const BufferSet &s = o->m_groups[g];
+            BufferSet &d = groups_[g];
+            const BufferSet &s = o->groups_[g];
             const size_t n = d.bX.size();
             for (size_t i = 0; i < n; ++i)
                 {
@@ -286,52 +286,52 @@ FlexImageFilm::Merge(Film *other)
                 }
         }
     // Depth is film level; sum the accumulators.
-    if (!m_zV.empty() && o->m_zV.size() == m_zV.size())
-        for (size_t i = 0; i < m_zV.size(); ++i)
+    if (!zV_.empty() && o->zV_.size() == zV_.size())
+        for (size_t i = 0; i < zV_.size(); ++i)
             {
-                m_zV[i] += o->m_zV[i];
-                m_zW[i] += o->m_zW[i];
+                zV_[i] += o->zV_[i];
+                zW_[i] += o->zW_[i];
             }
-    AtomicFetchAdd(m_totalCommitted,
-                   o->m_totalCommitted.load(std::memory_order_relaxed));
+    AtomicFetchAdd(totalCommitted_,
+                   o->totalCommitted_.load(std::memory_order_relaxed));
 }
 
 float *
 FlexImageFilm::GetZBuffer()
 {
-    if (m_zV.empty())
+    if (zV_.empty())
         return nullptr;
-    const size_t n = m_zV.size();
-    m_zFlat.resize(n);
+    const size_t n = zV_.size();
+    zFlat_.resize(n);
     for (size_t i = 0; i < n; ++i)
-        m_zFlat[i] = m_zW[i] > 0.f ? m_zV[i] / m_zW[i] : 0.f;
-    return m_zFlat.data();
+        zFlat_[i] = zW_[i] > 0.f ? zV_[i] / zW_[i] : 0.f;
+    return zFlat_.data();
 }
 
 void
 FlexImageFilm::BuildZPlane(std::vector<float> &z) const
 {
-    const size_t n = m_zV.size();
+    const size_t n = zV_.size();
     z.assign(n, 0.f);
-    if (m_zbufNormalization != 2) // only MinMax transforms, as legacy
+    if (zbufNormalization_ != 2) // only MinMax transforms, as legacy
         {
             for (size_t i = 0; i < n; ++i)
-                z[i] = m_zW[i] > 0.f ? m_zV[i] / m_zW[i] : 0.f;
+                z[i] = zW_[i] > 0.f ? zV_[i] / zW_[i] : 0.f;
             return;
         }
     float mn = FLT_MAX, mx = 0.f;
     for (size_t i = 0; i < n; ++i)
         {
-            if (m_zW[i] <= 0.f)
+            if (zW_[i] <= 0.f)
                 continue;
-            const float d = m_zV[i] / m_zW[i];
+            const float d = zV_[i] / zW_[i];
             mn = std::min(mn, d);
             mx = std::max(mx, d);
         }
     const float span = mx - mn;
     for (size_t i = 0; i < n; ++i)
-        z[i] = (m_zW[i] > 0.f && span > 0.f) ? (m_zV[i] / m_zW[i] - mn) / span
-                                             : 0.f;
+        z[i] = (zW_[i] > 0.f && span > 0.f) ? (zV_[i] / zW_[i] - mn) / span
+                                            : 0.f;
 }
 
 void
@@ -342,18 +342,18 @@ FlexImageFilm::GetPixelNormalized(int x, int y, float xyz[3],
     if (alpha)
         *alpha = 0.f;
 
-    const int ix = x - m_xStart;
-    const int iy = y - m_yStart;
-    if (ix < 0 || ix >= m_xCount || iy < 0 || iy >= m_yCount)
+    const int ix = x - xStart_;
+    const int iy = y - yStart_;
+    if (ix < 0 || ix >= xCount_ || iy < 0 || iy >= yCount_)
         return;
 
-    const size_t idx = size_t(iy) * m_xCount + size_t(ix);
+    const size_t idx = size_t(iy) * xCount_ + size_t(ix);
 
     const SnapshotColor sc = MakeSnapshotColor();
     float a = 0.f;
-    const double eyeSamples = m_totalCommitted.load(std::memory_order_relaxed);
+    const double eyeSamples = totalCommitted_.load(std::memory_order_relaxed);
     const float invP = eyeSamples > 0.0 ? float(1.0 / eyeSamples) : 0.f;
-    const XYZColor c = CompositePixel(m_groups, sc, idx, a, invP);
+    const XYZColor c = CompositePixel(groups_, sc, idx, a, invP);
     xyz[0] = c[0];
     xyz[1] = c[1];
     xyz[2] = c[2];
@@ -368,41 +368,41 @@ FlexImageFilm::GetPixelNormalized(int x, int y, float xyz[3],
 void
 FlexImageFilm::CreateFrameBuffer()
 {
-    const size_t n = size_t(m_xres) * size_t(m_yres);
-    if (m_frameBuffer.size() != n * 3)
-        m_frameBuffer.assign(n * 3, 0);
-    if (m_floatFrameBuffer.size() != n * 3)
-        m_floatFrameBuffer.assign(n * 3, 0.f);
-    if (m_alphaBuffer.size() != n)
-        m_alphaBuffer.assign(n, 0.f);
+    const size_t n = size_t(xres_) * size_t(yres_);
+    if (frameBuffer_.size() != n * 3)
+        frameBuffer_.assign(n * 3, 0);
+    if (floatFrameBuffer_.size() != n * 3)
+        floatFrameBuffer_.assign(n * 3, 0.f);
+    if (alphaBuffer_.size() != n)
+        alphaBuffer_.assign(n, 0.f);
 }
 
 unsigned char *
 FlexImageFilm::GetFrameBuffer()
 {
     CreateFrameBuffer();
-    return m_frameBuffer.data();
+    return frameBuffer_.data();
 }
 
 float *
 FlexImageFilm::GetFloatFrameBuffer()
 {
     CreateFrameBuffer();
-    return m_floatFrameBuffer.data();
+    return floatFrameBuffer_.data();
 }
 
 float *
 FlexImageFilm::GetAlphaBuffer()
 {
     CreateFrameBuffer();
-    return m_alphaBuffer.data();
+    return alphaBuffer_.data();
 }
 
 std::unique_ptr<ToneMap>
 FlexImageFilm::BuildToneMap() const
 {
     const char *name = nullptr;
-    switch (m_tonemapKernel)
+    switch (tonemapKernel_)
         {
         case TMK_REINHARD:
             name = "reinhard";
@@ -425,11 +425,11 @@ FlexImageFilm::BuildToneMap() const
 
     if (!name)
         {
-            if (!m_tonemapWarned)
+            if (!tonemapWarned_)
                 {
-                    m_tonemapWarned = true;
+                    tonemapWarned_ = true;
                     LOG(LUX_WARNING, LUX_BADTOKEN)
-                        << "Tonemap kernel id " << m_tonemapKernel
+                        << "Tonemap kernel id " << tonemapKernel_
                         << " is not implemented in lux2. Using \"autolinear\".";
                 }
             name = "autolinear";
@@ -437,14 +437,14 @@ FlexImageFilm::BuildToneMap() const
 
     // Each op reads only the parameters it needs.
     ParamSet ps;
-    ps.AddFloat("gamma", &m_linearGamma, 1);
-    ps.AddFloat("sensitivity", &m_linearSensitivity, 1);
-    ps.AddFloat("exposure", &m_linearExposure, 1);
-    ps.AddFloat("fstop", &m_linearFStop, 1);
-    ps.AddFloat("prescale", &m_reinhardPreScale, 1);
-    ps.AddFloat("postscale", &m_reinhardPostScale, 1);
-    ps.AddFloat("burn", &m_reinhardBurn, 1);
-    ps.AddFloat("ywa", &m_contrastYwa, 1);
+    ps.AddFloat("gamma", &linearGamma_, 1);
+    ps.AddFloat("sensitivity", &linearSensitivity_, 1);
+    ps.AddFloat("exposure", &linearExposure_, 1);
+    ps.AddFloat("fstop", &linearFStop_, 1);
+    ps.AddFloat("prescale", &reinhardPreScale_, 1);
+    ps.AddFloat("postscale", &reinhardPostScale_, 1);
+    ps.AddFloat("burn", &reinhardBurn_, 1);
+    ps.AddFloat("ywa", &contrastYwa_, 1);
     return MakeToneMap(name, ps);
 }
 
@@ -468,15 +468,14 @@ FlexImageFilm::SnapshotColor
 FlexImageFilm::MakeSnapshotColor() const
 {
     SnapshotColor sc;
-    sc.cs = ColorSystem(m_csRed[0], m_csRed[1], m_csGreen[0], m_csGreen[1],
-                        m_csBlue[0], m_csBlue[1], m_csWhite[0], m_csWhite[1],
-                        1.f);
+    sc.cs = ColorSystem(csRed_[0], csRed_[1], csGreen_[0], csGreen_[1],
+                        csBlue_[0], csBlue_[1], csWhite_[0], csWhite_[1], 1.f);
     sc.white = sc.cs.ToXYZ(RGBColor(1.f));
-    sc.converts.reserve(m_groups.size());
-    for (size_t g = 0; g < m_groups.size(); ++g)
+    sc.converts.reserve(groups_.size());
+    for (size_t g = 0; g < groups_.size(); ++g)
         {
             const GroupModifier &m
-                = (g < m_gmod.size()) ? m_gmod[g] : GroupModifier{};
+                = (g < gmod_.size()) ? gmod_[g] : GroupModifier{};
             sc.converts.push_back(ComputeConvert(sc.cs, sc.white, m));
         }
     return sc;
@@ -502,7 +501,7 @@ FlexImageFilm::CompositePixel(const std::vector<BufferSet> &sets,
             aSum += s.bAlpha[idx] * inv;
             ++started;
             // Color contributes only from enabled groups.
-            if (g >= m_gmod.size() || !m_gmod[g].enable)
+            if (g >= gmod_.size() || !gmod_[g].enable)
                 continue;
             const XYZColor c(s.bX[idx] * inv, s.bY[idx] * inv, s.bZ[idx] * inv);
             acc += GroupConvertIsIdentity(g) ? c : sc.converts[g].Adapt(c);
@@ -512,7 +511,7 @@ FlexImageFilm::CompositePixel(const std::vector<BufferSet> &sets,
         {
             for (size_t g = 0; g < sets.size(); ++g)
                 {
-                    if (g >= m_gmod.size() || !m_gmod[g].enable)
+                    if (g >= gmod_.size() || !gmod_[g].enable)
                         continue;
                     const BufferSet &s = sets[g];
                     if (s.lXYZ.empty())
@@ -530,7 +529,7 @@ FlexImageFilm::CompositePixel(const std::vector<BufferSet> &sets,
     for (size_t g = 0; g < sets.size(); ++g)
         {
             const BufferSet &s = sets[g];
-            if (s.iRGB.empty() || g >= m_gmod.size() || !m_gmod[g].enable)
+            if (s.iRGB.empty() || g >= gmod_.size() || !gmod_[g].enable)
                 continue;
             const float *p = &s.iRGB[idx * BufferSet::kIndStride];
             const XYZColor ic(p[0], p[1], p[2]);
@@ -544,7 +543,7 @@ void
 FlexImageFilm::SnapshotAccum(std::vector<BufferSet> &out) const
 {
     // Bulk copy.
-    out = m_groups;
+    out = groups_;
 }
 
 void
@@ -552,11 +551,11 @@ FlexImageFilm::RebuildCameraResponse()
 {
     // Only the finished pointer is swapped in.
     std::shared_ptr<CameraResponse> crf;
-    if (m_cameraResponseEnabled && !m_cameraResponseFile.empty())
-        crf = std::make_shared<CameraResponse>(m_cameraResponseFile);
+    if (cameraResponseEnabled_ && !cameraResponseFile_.empty())
+        crf = std::make_shared<CameraResponse>(cameraResponseFile_);
 
-    std::lock_guard<std::mutex> lock(m_crfMutex);
-    m_cameraResponse = std::move(crf);
+    std::lock_guard<std::mutex> lock(crfMutex_);
+    cameraResponse_ = std::move(crf);
 }
 
 namespace
@@ -590,10 +589,10 @@ Take(const std::byte *&p)
 size_t
 FlexImageFilm::SnapshotBytes() const
 {
-    // m_totalCommitted, then each group set, then the Z block.
+    // totalCommitted_, then each group set, then the Z block.
     size_t bytes
-        = sizeof(double) + sizeof(uint32_t) + 2 * m_zV.size() * sizeof(float);
-    for (const BufferSet &s : m_groups)
+        = sizeof(double) + sizeof(uint32_t) + 2 * zV_.size() * sizeof(float);
+    for (const BufferSet &s : groups_)
         {
             bytes += sizeof(uint64_t); // iPasses
             ForEachSummed(s,
@@ -611,35 +610,35 @@ FlexImageFilm::ExportSnapshot(std::byte *p) const
             std::memcpy(p, src, n);
             p += n;
         };
-    const double total = m_totalCommitted.load(std::memory_order_relaxed);
+    const double total = totalCommitted_.load(std::memory_order_relaxed);
     put(&total, sizeof total);
-    for (const BufferSet &s : m_groups)
+    for (const BufferSet &s : groups_)
         {
             put(&s.iPasses, sizeof s.iPasses);
             ForEachSummed(s, [&](auto &v)
                               { put(v.data(), v.size() * sizeof(float)); });
             put(s.iRGB.data(), s.iRGB.size() * sizeof(float));
         }
-    const uint32_t zn = uint32_t(m_zV.size());
+    const uint32_t zn = uint32_t(zV_.size());
     put(&zn, sizeof zn);
-    put(m_zV.data(), m_zV.size() * sizeof(float));
-    put(m_zW.data(), m_zW.size() * sizeof(float));
+    put(zV_.data(), zV_.size() * sizeof(float));
+    put(zW_.data(), zW_.size() * sizeof(float));
 }
 
 void
 FlexImageFilm::CombineSnapshots(const std::vector<const std::byte *> &nodes)
 {
-    std::lock_guard<std::mutex> lock(m_writeMutex);
+    std::lock_guard<std::mutex> lock(writeMutex_);
     std::vector<const std::byte *> cur(nodes.begin(), nodes.end());
 
     // Snapshots are cumulative, so rebuild the master from scratch.
     double total = 0;
     for (auto &p : cur)
         total += Take<double>(p);
-    m_totalCommitted.store(total, std::memory_order_relaxed);
+    totalCommitted_.store(total, std::memory_order_relaxed);
 
     std::vector<uint64_t> passes(cur.size());
-    for (BufferSet &d : m_groups)
+    for (BufferSet &d : groups_)
         {
             d.iPasses = 0;
             for (size_t k = 0; k < cur.size(); ++k)
@@ -671,18 +670,18 @@ FlexImageFilm::CombineSnapshots(const std::vector<const std::byte *> &nodes)
         }
 
     // Depth accumulators trail each node's groups.
-    std::fill(m_zV.begin(), m_zV.end(), 0.f);
-    std::fill(m_zW.begin(), m_zW.end(), 0.f);
+    std::fill(zV_.begin(), zV_.end(), 0.f);
+    std::fill(zW_.begin(), zW_.end(), 0.f);
     for (size_t k = 0; k < cur.size(); ++k)
         {
             auto &p = cur[k];
             const uint32_t zn = Take<uint32_t>(p);
-            if (m_zV.size() == zn)
+            if (zV_.size() == zn)
                 {
                     for (size_t i = 0; i < zn; ++i)
-                        m_zV[i] += Take<float>(p);
+                        zV_[i] += Take<float>(p);
                     for (size_t i = 0; i < zn; ++i)
-                        m_zW[i] += Take<float>(p);
+                        zW_[i] += Take<float>(p);
                 }
             else
                 p += size_t(zn) * 2 * sizeof(float);
@@ -696,7 +695,7 @@ FlexImageFilm::FilterGrid(const std::vector<float> &in,
                           const std::vector<float> &gy,
                           std::vector<float> &out) const
 {
-    const int w = m_xCount, h = m_yCount;
+    const int w = xCount_, h = yCount_;
     const size_t n = size_t(w) * size_t(h);
     const int rx = int(gx.size()) / 2;
     const int ry = int(gy.size()) / 2;
@@ -741,7 +740,7 @@ FlexImageFilm::BuildDisplayImage(std::vector<RGBColor> &rgb,
                                  std::vector<float> &alpha, bool applyTonemap,
                                  const std::vector<BufferSet> &sets) const
 {
-    const size_t nPix = size_t(m_xCount) * size_t(m_yCount);
+    const size_t nPix = size_t(xCount_) * size_t(yCount_);
     rgb.resize(nPix);
     alpha.assign(nPix, 0.f);
 
@@ -749,7 +748,7 @@ FlexImageFilm::BuildDisplayImage(std::vector<RGBColor> &rgb,
     const SnapshotColor sc = MakeSnapshotColor();
 
     // Scale light tracing splats by 1/(total eye samples).
-    const double eyeSamples = m_totalCommitted.load(std::memory_order_relaxed);
+    const double eyeSamples = totalCommitted_.load(std::memory_order_relaxed);
     const float invP = (eyeSamples > 0.0) ? float(1.0 / eyeSamples) : 0.f;
 
     std::vector<XYZColor> xyz(nPix, XYZColor(0.f));
@@ -757,7 +756,7 @@ FlexImageFilm::BuildDisplayImage(std::vector<RGBColor> &rgb,
         xyz[i] = CompositePixel(sets, sc, i, alpha[i], invP);
 
     // Recover straight color for the tonemapper.
-    if (m_premultiplyAlpha)
+    if (premultiplyAlpha_)
         {
             for (size_t i = 0; i < nPix; ++i)
                 {
@@ -766,21 +765,21 @@ FlexImageFilm::BuildDisplayImage(std::vector<RGBColor> &rgb,
                 }
         }
 
-    const FilmEffectContext fctx{ m_xres,   m_yres,   m_xStart,
-                                  m_yStart, m_xCount, m_yCount };
+    const FilmEffectContext fctx{ xres_,   yres_,   xStart_,
+                                  yStart_, xCount_, yCount_ };
     // Denoising needs the pixel means before filtering.
     if (applyTonemap)
         {
-            for (const auto &e : m_effects)
+            for (const auto &e : effects_)
                 if (e->Stage() == FilmEffectStage::kPreFilterXYZ)
                     e->ApplyXYZ(xyz, fctx);
         }
 
     // Convolve the pixel means with the filter g = h (x) box.
-    if (m_filter->GetXWidth() > 0.5f || m_filter->GetYWidth() > 0.5f)
+    if (filter_->GetXWidth() > 0.5f || filter_->GetYWidth() > 0.5f)
         {
-            const std::vector<float> gx = m_filter->PixelIntegratedWeightsX();
-            const std::vector<float> gy = m_filter->PixelIntegratedWeightsY();
+            const std::vector<float> gx = filter_->PixelIntegratedWeightsX();
+            const std::vector<float> gy = filter_->PixelIntegratedWeightsY();
             std::vector<float> ch(nPix), fo;
             for (int c = 0; c < 3; ++c)
                 {
@@ -797,7 +796,7 @@ FlexImageFilm::BuildDisplayImage(std::vector<RGBColor> &rgb,
     // Post processing effects run only on the imaging pass.
     if (applyTonemap)
         {
-            for (const auto &e : m_effects)
+            for (const auto &e : effects_)
                 if (e->Stage() == FilmEffectStage::kPreToneMapXYZ)
                     e->ApplyXYZ(xyz, fctx);
         }
@@ -806,15 +805,15 @@ FlexImageFilm::BuildDisplayImage(std::vector<RGBColor> &rgb,
         {
             std::unique_ptr<ToneMap> tm = BuildToneMap();
             if (tm)
-                tm->Map(xyz, m_xCount, m_yCount, 1.f);
+                tm->Map(xyz, xCount_, yCount_, 1.f);
         }
 
     // Snapshot the cached response.
     std::shared_ptr<const CameraResponse> crf;
-    if (applyTonemap && m_cameraResponseEnabled)
+    if (applyTonemap && cameraResponseEnabled_)
         {
-            std::lock_guard<std::mutex> lock(m_crfMutex);
-            crf = m_cameraResponse;
+            std::lock_guard<std::mutex> lock(crfMutex_);
+            crf = cameraResponse_;
         }
 
     for (size_t i = 0; i < nPix; ++i)
@@ -824,7 +823,7 @@ FlexImageFilm::BuildDisplayImage(std::vector<RGBColor> &rgb,
     // response because they happen at the lens, "in front" of the emulsion.
     if (applyTonemap)
         {
-            for (const auto &e : m_effects)
+            for (const auto &e : effects_)
                 if (e->Stage() == FilmEffectStage::kPostRGB)
                     e->ApplyRGB(rgb, fctx);
         }
@@ -843,14 +842,14 @@ FlexImageFilm::WriteEXRRGBA(const std::string &out, bool useHalfFloat,
                             const std::vector<RGBColor> &rgb,
                             const std::vector<float> &alpha) const
 {
-    if (m_zV.empty())
+    if (zV_.empty())
         return WriteOpenEXRImage(3, useHalfFloat, compressionType, out, rgb,
-                                 alpha, m_xCount, m_yCount, m_xres, m_yres,
-                                 m_xStart, m_yStart);
+                                 alpha, xCount_, yCount_, xres_, yres_, xStart_,
+                                 yStart_);
 
     std::vector<float> z;
     BuildZPlane(z);
-    const size_t nPix = size_t(m_xCount) * size_t(m_yCount);
+    const size_t nPix = size_t(xCount_) * size_t(yCount_);
     std::vector<float> r(nPix), g(nPix), b(nPix);
     for (size_t i = 0; i < nPix; ++i)
         {
@@ -864,24 +863,23 @@ FlexImageFilm::WriteEXRRGBA(const std::string &out, bool useHalfFloat,
                                       { "A", alpha.data() },
                                       { "Z", z.data() } };
     return WriteOpenEXRChannels(useHalfFloat, compressionType, out, chans,
-                                m_xCount, m_yCount, m_xres, m_yres, m_xStart,
-                                m_yStart);
+                                xCount_, yCount_, xres_, yres_, xStart_,
+                                yStart_);
 }
 
 bool
 FlexImageFilm::WriteGroupEXR(const std::vector<BufferSet> &sets) const
 {
-    const size_t nPix = size_t(m_xCount) * size_t(m_yCount);
-    const ColorSystem cs(m_csRed[0], m_csRed[1], m_csGreen[0], m_csGreen[1],
-                         m_csBlue[0], m_csBlue[1], m_csWhite[0], m_csWhite[1],
-                         1.f);
+    const size_t nPix = size_t(xCount_) * size_t(yCount_);
+    const ColorSystem cs(csRed_[0], csRed_[1], csGreen_[0], csGreen_[1],
+                         csBlue_[0], csBlue_[1], csWhite_[0], csWhite_[1], 1.f);
     const XYZColor white = cs.ToXYZ(RGBColor(1.f));
 
     // Beauty reflects GUI state (composite with per-group convert).
     std::vector<RGBColor> beautyRgb;
     std::vector<float> alpha;
     BuildDisplayImage(beautyRgb, alpha, false, sets);
-    if (!m_premultiplyAlpha)
+    if (!premultiplyAlpha_)
         for (size_t i = 0; i < nPix; ++i)
             beautyRgb[i] *= alpha[i];
 
@@ -889,7 +887,7 @@ FlexImageFilm::WriteGroupEXR(const std::vector<BufferSet> &sets) const
     std::vector<int> exportGroups;
     for (size_t g = 0; g < sets.size(); ++g)
         {
-            if (g < m_gmod.size() && !m_gmod[g].enable)
+            if (g < gmod_.size() && !gmod_[g].enable)
                 continue;
             bool any = false;
             for (size_t i = 0; i < nPix; ++i)
@@ -926,7 +924,7 @@ FlexImageFilm::WriteGroupEXR(const std::vector<BufferSet> &sets) const
         addPlane("beauty.B", std::move(b));
     }
     addPlane("A", std::vector<float>(alpha));
-    if (!m_zV.empty())
+    if (!zV_.empty())
         {
             std::vector<float> z;
             BuildZPlane(z);
@@ -935,12 +933,12 @@ FlexImageFilm::WriteGroupEXR(const std::vector<BufferSet> &sets) const
 
     // AOV planes get the same filter as beauty.
     const bool doFilter
-        = m_filter->GetXWidth() > 0.5f || m_filter->GetYWidth() > 0.5f;
+        = filter_->GetXWidth() > 0.5f || filter_->GetYWidth() > 0.5f;
     std::vector<float> gx, gy, fo;
     if (doFilter)
         {
-            gx = m_filter->PixelIntegratedWeightsX();
-            gy = m_filter->PixelIntegratedWeightsY();
+            gx = filter_->PixelIntegratedWeightsX();
+            gy = filter_->PixelIntegratedWeightsY();
         }
 
     for (int gi : exportGroups)
@@ -949,8 +947,8 @@ FlexImageFilm::WriteGroupEXR(const std::vector<BufferSet> &sets) const
             const BufferSet &s = sets[g];
             // Raw radiance by default.
             std::optional<ColorAdaptator> baked;
-            if (m_bakeGroupState)
-                baked = ComputeConvert(cs, white, m_gmod[g]);
+            if (bakeGroupState_)
+                baked = ComputeConvert(cs, white, gmod_[g]);
             std::vector<float> r(nPix), gg(nPix), bb(nPix);
             for (size_t i = 0; i < nPix; ++i)
                 {
@@ -962,8 +960,7 @@ FlexImageFilm::WriteGroupEXR(const std::vector<BufferSet> &sets) const
                     if (baked)
                         xyz = baked->Adapt(xyz);
                     RGBColor rgb = cs.ToRGB(xyz); // raw radiance
-                    const float a
-                        = m_premultiplyAlpha ? 1.f : s.bAlpha[i] * inv;
+                    const float a = premultiplyAlpha_ ? 1.f : s.bAlpha[i] * inv;
                     r[i] = rgb[0] * a;
                     gg[i] = rgb[1] * a;
                     bb[i] = rgb[2] * a;
@@ -978,17 +975,17 @@ FlexImageFilm::WriteGroupEXR(const std::vector<BufferSet> &sets) const
                     bb.swap(fo);
                 }
             const std::string base
-                = (gi < int(m_groupNames.size()) && !m_groupNames[gi].empty())
-                      ? m_groupNames[gi]
+                = (gi < int(groupNames_.size()) && !groupNames_[gi].empty())
+                      ? groupNames_[gi]
                       : ("group" + std::to_string(gi));
             addPlane(base + ".R", std::move(r));
             addPlane(base + ".G", std::move(gg));
             addPlane(base + ".B", std::move(bb));
         }
 
-    return WriteOpenEXRChannels(m_writeEXRHalf, 1, m_filename + ".exr", chans,
-                                m_xCount, m_yCount, m_xres, m_yres, m_xStart,
-                                m_yStart);
+    return WriteOpenEXRChannels(writeEXRHalf_, 1, filename_ + ".exr", chans,
+                                xCount_, yCount_, xres_, yres_, xStart_,
+                                yStart_);
 }
 
 void
@@ -1006,34 +1003,33 @@ FlexImageFilm::WriteImage(ImageType type)
         return true;
 
     // Film write. Done first, and outside the imaging lock below:
-    // WriteFilmToFile serializes under m_writeMutex itself, so calling it
+    // WriteFilmToFile serializes under writeMutex_ itself, so calling it
     // while that lock is held would deadlock (std::mutex is not
     // recursive).
-    if (flmOut && m_writeResumeFlm)
-        WriteFilmToFile(m_filename + ".flm");
+    if (flmOut && writeResumeFlm_)
+        WriteFilmToFile(filename_ + ".flm");
 
     if (!(type & (IMAGE_FILEOUTPUT | IMAGE_FRAMEBUFFER)))
         return true;
 
     // The viewport and the render thread can both request output.
-    std::lock_guard<std::mutex> writeLock(m_writeMutex);
+    std::lock_guard<std::mutex> writeLock(writeMutex_);
 
     // The last frame gets fresh effect layers before writing.
     if (type & IMAGE_FINAL)
-        for (const auto &e : m_effects)
+        for (const auto &e : effects_)
             e->ForceUpdate();
 
     const bool anyFile = (type & IMAGE_FILEOUTPUT) != 0;
     if (!anyFile && !(type & IMAGE_FRAMEBUFFER))
         return true;
 
-    const bool needLinearEXR = anyFile && m_writeEXR && !m_writeEXRApplyImaging;
+    const bool needLinearEXR = anyFile && writeEXR_ && !writeEXRApplyImaging_;
 
     // Tonemapped output with imaging applied.
     const bool needTonemapped
         = (type & IMAGE_FRAMEBUFFER)
-          || (anyFile
-              && ((m_writeEXR && m_writeEXRApplyImaging) || m_writePNG));
+          || (anyFile && ((writeEXR_ && writeEXRApplyImaging_) || writePNG_));
     if (!needLinearEXR && !needTonemapped)
         return true;
 
@@ -1053,12 +1049,12 @@ FlexImageFilm::WriteImage(ImageType type)
                     std::vector<RGBColor> rgb;
                     std::vector<float> alpha;
                     BuildDisplayImage(rgb, alpha, false, sets);
-                    if (!m_premultiplyAlpha)
+                    if (!premultiplyAlpha_)
                         {
                             for (size_t i = 0; i < rgb.size(); ++i)
                                 rgb[i] *= alpha[i];
                         }
-                    WriteEXRRGBA(m_filename + ".exr", m_writeEXRHalf, 1, rgb,
+                    WriteEXRRGBA(filename_ + ".exr", writeEXRHalf_, 1, rgb,
                                  alpha);
                 }
         }
@@ -1070,60 +1066,59 @@ FlexImageFilm::WriteImage(ImageType type)
     std::vector<float> alpha;
     BuildDisplayImage(rgb, alpha, true, sets);
 
-    if (anyFile && m_writeEXR && m_writeEXRApplyImaging)
+    if (anyFile && writeEXR_ && writeEXRApplyImaging_)
         {
             std::vector<RGBColor> exrRgb = rgb;
-            if (!m_premultiplyAlpha)
+            if (!premultiplyAlpha_)
                 {
                     for (size_t i = 0; i < exrRgb.size(); ++i)
                         exrRgb[i] *= alpha[i];
                 }
-            WriteEXRRGBA(m_filename + ".exr", m_writeEXRHalf, 1, exrRgb, alpha);
+            WriteEXRRGBA(filename_ + ".exr", writeEXRHalf_, 1, exrRgb, alpha);
         }
 
-    const ColorSystem cs(m_csRed[0], m_csRed[1], m_csGreen[0], m_csGreen[1],
-                         m_csBlue[0], m_csBlue[1], m_csWhite[0], m_csWhite[1],
-                         1.f);
-    const float invGamma = 1.f / m_gamma;
+    const ColorSystem cs(csRed_[0], csRed_[1], csGreen_[0], csGreen_[1],
+                         csBlue_[0], csBlue_[1], csWhite_[0], csWhite_[1], 1.f);
+    const float invGamma = 1.f / gamma_;
 
     // LDR output and the display buffer.
     std::vector<RGBColor> displayRgb(rgb.size());
     for (size_t i = 0; i < rgb.size(); ++i)
-        displayRgb[i] = cs.Limit(rgb[i], m_ldrClampMethod).Pow(invGamma);
+        displayRgb[i] = cs.Limit(rgb[i], ldrClampMethod_).Pow(invGamma);
 
-    if (anyFile && m_writePNG)
+    if (anyFile && writePNG_)
         {
-            WritePngImage(2, m_writePNG16, m_filename + ".png", displayRgb,
-                          alpha, m_xCount, m_yCount, m_xres, m_yres, m_xStart,
-                          m_yStart, cs, m_gamma);
+            WritePngImage(2, writePNG16_, filename_ + ".png", displayRgb, alpha,
+                          xCount_, yCount_, xres_, yres_, xStart_, yStart_, cs,
+                          gamma_);
         }
 
     if (type & IMAGE_FRAMEBUFFER)
         {
             CreateFrameBuffer();
             size_t i = 0;
-            for (int y = m_yStart; y < m_yStart + m_yCount; ++y)
+            for (int y = yStart_; y < yStart_ + yCount_; ++y)
                 {
-                    for (int x = m_xStart; x < m_xStart + m_xCount; ++x, ++i)
+                    for (int x = xStart_; x < xStart_ + xCount_; ++x, ++i)
                         {
-                            const size_t off = size_t(y) * m_xres + size_t(x);
+                            const size_t off = size_t(y) * xres_ + size_t(x);
                             const RGBColor limited
-                                = cs.Limit(rgb[i], m_ldrClampMethod);
-                            m_floatFrameBuffer[3 * off] = limited[0];
-                            m_floatFrameBuffer[3 * off + 1] = limited[1];
-                            m_floatFrameBuffer[3 * off + 2] = limited[2];
+                                = cs.Limit(rgb[i], ldrClampMethod_);
+                            floatFrameBuffer_[3 * off] = limited[0];
+                            floatFrameBuffer_[3 * off + 1] = limited[1];
+                            floatFrameBuffer_[3 * off + 2] = limited[2];
 
                             const RGBColor &g = displayRgb[i];
-                            m_frameBuffer[3 * off] = static_cast<unsigned char>(
+                            frameBuffer_[3 * off] = static_cast<unsigned char>(
                                 enoki::clamp(255.f * g[0], 0.f, 255.f));
-                            m_frameBuffer[3 * off + 1]
+                            frameBuffer_[3 * off + 1]
                                 = static_cast<unsigned char>(
                                     enoki::clamp(255.f * g[1], 0.f, 255.f));
-                            m_frameBuffer[3 * off + 2]
+                            frameBuffer_[3 * off + 2]
                                 = static_cast<unsigned char>(
                                     enoki::clamp(255.f * g[2], 0.f, 255.f));
 
-                            m_alphaBuffer[off] = alpha[i];
+                            alphaBuffer_[off] = alpha[i];
                         }
                 }
         }
@@ -1135,12 +1130,12 @@ FlexImageFilm::SaveEXR(const std::string &name, bool useHalfFloat,
                        bool includeZBuffer, int compressionType,
                        bool tonemapped)
 {
-    if (includeZBuffer && m_zV.empty())
+    if (includeZBuffer && zV_.empty())
         LOG(LUX_WARNING, LUX_UNIMPLEMENT)
             << "luxSaveEXR includeZBuffer: no Z-buffer enabled on this "
                "film (set \"write_exr_ZBuf\" \"true\")";
 
-    std::lock_guard<std::mutex> writeLock(m_writeMutex);
+    std::lock_guard<std::mutex> writeLock(writeMutex_);
     std::vector<BufferSet> sets;
     SnapshotAccum(sets);
 
@@ -1148,13 +1143,13 @@ FlexImageFilm::SaveEXR(const std::string &name, bool useHalfFloat,
     std::vector<float> alpha;
     if (!BuildDisplayImage(rgb, alpha, tonemapped, sets))
         return false;
-    if (!m_premultiplyAlpha)
+    if (!premultiplyAlpha_)
         {
             for (size_t i = 0; i < rgb.size(); ++i)
                 rgb[i] *= alpha[i];
         }
 
-    const std::string out = name.empty() ? (m_filename + ".exr") : name;
+    const std::string out = name.empty() ? (filename_ + ".exr") : name;
     return WriteEXRRGBA(out, useHalfFloat, compressionType, rgb, alpha);
 }
 
@@ -1212,9 +1207,9 @@ FlexImageFilm::WriteFilmDataToStream(std::ostream &os) const
 {
     using namespace flmio;
     Header h;
-    h.xRes = static_cast<std::uint32_t>(m_xCount);
-    h.yRes = static_cast<std::uint32_t>(m_yCount);
-    h.numGroups = static_cast<std::uint32_t>(m_groups.size());
+    h.xRes = static_cast<std::uint32_t>(xCount_);
+    h.yRes = static_cast<std::uint32_t>(yCount_);
+    h.numGroups = static_cast<std::uint32_t>(groups_.size());
     h.numConfigs = 1;
     h.bufferTypes = { kBufPerPixel };
 
@@ -1258,7 +1253,7 @@ FlexImageFilm::WriteFilmDataToStream(std::ostream &os) const
             addString(LUX_FILM_LG_NAME, g);
         }
 
-    const double total = m_totalCommitted.load(std::memory_order_relaxed);
+    const double total = totalCommitted_.load(std::memory_order_relaxed);
     const float invP = total > 0.0 ? float(1.0 / total) : 0.f;
 
     GzipWriter gw(os, 4);
@@ -1267,12 +1262,12 @@ FlexImageFilm::WriteFilmDataToStream(std::ostream &os) const
         return false;
 
     // Merge light tracing into the beauty Pixel.
-    const size_t nPix = size_t(m_xCount) * size_t(m_yCount);
+    const size_t nPix = size_t(xCount_) * size_t(yCount_);
     std::vector<float> row;
     row.resize(nPix * 5);
-    for (size_t g = 0; g < m_groups.size(); ++g)
+    for (size_t g = 0; g < groups_.size(); ++g)
         {
-            const BufferSet &s = m_groups[g];
+            const BufferSet &s = groups_[g];
             // Group 0 carries the total eye samples; extra groups write 0.
             gw.writeF64(g == 0 ? total : 0.0);
 
@@ -1311,7 +1306,7 @@ FlexImageFilm::WriteFilmToBuffer(unsigned int &size)
     size = 0;
     std::stringstream stream(std::stringstream::in | std::stringstream::out);
     {
-        std::lock_guard<std::mutex> writeLock(m_writeMutex);
+        std::lock_guard<std::mutex> writeLock(writeMutex_);
         if (!WriteFilmDataToStream(stream))
             return nullptr;
     }
@@ -1403,7 +1398,7 @@ FlexImageFilm::MergeFilmFromStream(std::istream &stream)
     flmio::Header h;
     if (!flmio::ReadHeader(gr, h))
         return 0.0;
-    if (h.xRes != std::uint32_t(m_xCount) || h.yRes != std::uint32_t(m_yCount))
+    if (h.xRes != std::uint32_t(xCount_) || h.yRes != std::uint32_t(yCount_))
         {
             LOG(LUX_ERROR, LUX_SYSTEM)
                 << "MergeFilmFromStream resolution mismatch";
@@ -1421,8 +1416,8 @@ FlexImageFilm::MergeFilmFromStream(std::istream &stream)
                                   p.index);
         }
 
-    const size_t nPix = size_t(m_xCount) * size_t(m_yCount);
-    const size_t nsets = std::min(m_groups.size(), size_t(h.numGroups));
+    const size_t nPix = size_t(xCount_) * size_t(yCount_);
+    const size_t nsets = std::min(groups_.size(), size_t(h.numGroups));
     double maxSamples = 0.0;
     double totalReceived = 0.0;
     // Legacy is INTERLEAVED per pixel.
@@ -1437,7 +1432,7 @@ FlexImageFilm::MergeFilmFromStream(std::istream &stream)
             maxSamples = std::max(maxSamples, samples);
             totalReceived += samples;
 
-            BufferSet &d = m_groups[g];
+            BufferSet &d = groups_[g];
             // Resolution was validated, so every beauty buffer is nPix long.
             if (!gr.readFloats(plane.data(), nPix * 5))
                 return 0.0;
@@ -1464,17 +1459,17 @@ FlexImageFilm::MergeFilmFromStream(std::istream &stream)
                 break;
         }
 
-    AtomicFetchAdd(m_totalCommitted, totalReceived);
+    AtomicFetchAdd(totalCommitted_, totalReceived);
     return maxSamples;
 }
 
 void
 FlexImageFilm::ResumeFromFlmIfNeeded()
 {
-    if (!m_writeResumeFlm)
+    if (!writeResumeFlm_)
         return;
-    const std::string fname = m_filename + ".flm";
-    if (m_restartResumeFlm)
+    const std::string fname = filename_ + ".flm";
+    if (restartResumeFlm_)
         {
             // Keep the previous resume film as .flm1.
             if (std::rename(fname.c_str(), (fname + "1").c_str()) != 0
@@ -1506,9 +1501,9 @@ FlexImageFilm::ApplyResumeFlmOverride(const std::string &path)
     const std::size_t sep = base.find_last_of("/\\");
     if (dot != std::string::npos && (sep == std::string::npos || dot > sep))
         base = base.substr(0, dot);
-    m_filename = base;
-    m_writeResumeFlm = true;
-    m_restartResumeFlm = false;
+    filename_ = base;
+    writeResumeFlm_ = true;
+    restartResumeFlm_ = false;
     ResumeFromFlmIfNeeded();
 }
 
@@ -1550,67 +1545,67 @@ FlexImageFilm::SetParameterValue(luxComponentParameters param, double value,
             SetGroupTemperature(g, float(value));
             break;
         case LUX_FILM_TM_TONEMAPKERNEL:
-            m_tonemapKernel = int(value);
+            tonemapKernel_ = int(value);
             break;
         case LUX_FILM_TM_REINHARD_PRESCALE:
-            m_reinhardPreScale = float(value);
+            reinhardPreScale_ = float(value);
             break;
         case LUX_FILM_TM_REINHARD_POSTSCALE:
-            m_reinhardPostScale = float(value);
+            reinhardPostScale_ = float(value);
             break;
         case LUX_FILM_TM_REINHARD_BURN:
-            m_reinhardBurn = float(value);
+            reinhardBurn_ = float(value);
             break;
         case LUX_FILM_TM_CONTRAST_YWA:
-            m_contrastYwa = float(value);
+            contrastYwa_ = float(value);
             break;
         case LUX_FILM_TM_LINEAR_SENSITIVITY:
-            m_linearSensitivity = float(value);
+            linearSensitivity_ = float(value);
             break;
         case LUX_FILM_TM_LINEAR_EXPOSURE:
-            m_linearExposure = float(value);
+            linearExposure_ = float(value);
             break;
         case LUX_FILM_TM_LINEAR_FSTOP:
-            m_linearFStop = float(value);
+            linearFStop_ = float(value);
             break;
         case LUX_FILM_TM_LINEAR_GAMMA:
-            m_linearGamma = float(value);
+            linearGamma_ = float(value);
             break;
         case LUX_FILM_TORGB_X_WHITE:
-            m_csWhite[0] = float(value);
+            csWhite_[0] = float(value);
             break;
         case LUX_FILM_TORGB_Y_WHITE:
-            m_csWhite[1] = float(value);
+            csWhite_[1] = float(value);
             break;
         case LUX_FILM_TORGB_X_RED:
-            m_csRed[0] = float(value);
+            csRed_[0] = float(value);
             break;
         case LUX_FILM_TORGB_Y_RED:
-            m_csRed[1] = float(value);
+            csRed_[1] = float(value);
             break;
         case LUX_FILM_TORGB_X_GREEN:
-            m_csGreen[0] = float(value);
+            csGreen_[0] = float(value);
             break;
         case LUX_FILM_TORGB_Y_GREEN:
-            m_csGreen[1] = float(value);
+            csGreen_[1] = float(value);
             break;
         case LUX_FILM_TORGB_X_BLUE:
-            m_csBlue[0] = float(value);
+            csBlue_[0] = float(value);
             break;
         case LUX_FILM_TORGB_Y_BLUE:
-            m_csBlue[1] = float(value);
+            csBlue_[1] = float(value);
             break;
         case LUX_FILM_TORGB_GAMMA:
             // Guard against a zero/negative gamma in a resumed file.
             if (value > 0.0)
-                m_gamma = float(value);
+                gamma_ = float(value);
             break;
         case LUX_FILM_LDR_CLAMP_METHOD:
             if (value >= 0.0 && value <= 3.0)
-                m_ldrClampMethod = int(value);
+                ldrClampMethod_ = int(value);
             break;
         case LUX_FILM_CAMERA_RESPONSE_ENABLED:
-            m_cameraResponseEnabled = value != 0.f;
+            cameraResponseEnabled_ = value != 0.f;
             RebuildCameraResponse();
             break;
         case LUX_FILM_BLOOMRADIUS:
@@ -1630,7 +1625,7 @@ FlexImageFilm::SetParameterValue(luxComponentParameters param, double value,
         case LUX_FILM_DELETEGLARELAYER:
         case LUX_FILM_BM3D_ENABLED:
         case LUX_FILM_BM3D_STRENGTH:
-            for (const auto &e : m_effects)
+            for (const auto &e : effects_)
                 e->SetParameterValue(param, value);
             break;
         default:
@@ -1661,45 +1656,45 @@ FlexImageFilm::GetParameterValue(luxComponentParameters param,
         case LUX_FILM_LG_TEMPERATURE:
             return GetGroupTemperature(g);
         case LUX_FILM_TM_TONEMAPKERNEL:
-            return m_tonemapKernel;
+            return tonemapKernel_;
         case LUX_FILM_TM_REINHARD_PRESCALE:
-            return m_reinhardPreScale;
+            return reinhardPreScale_;
         case LUX_FILM_TM_REINHARD_POSTSCALE:
-            return m_reinhardPostScale;
+            return reinhardPostScale_;
         case LUX_FILM_TM_REINHARD_BURN:
-            return m_reinhardBurn;
+            return reinhardBurn_;
         case LUX_FILM_TM_CONTRAST_YWA:
-            return m_contrastYwa;
+            return contrastYwa_;
         case LUX_FILM_TM_LINEAR_SENSITIVITY:
-            return m_linearSensitivity;
+            return linearSensitivity_;
         case LUX_FILM_TM_LINEAR_EXPOSURE:
-            return m_linearExposure;
+            return linearExposure_;
         case LUX_FILM_TM_LINEAR_FSTOP:
-            return m_linearFStop;
+            return linearFStop_;
         case LUX_FILM_TM_LINEAR_GAMMA:
-            return m_linearGamma;
+            return linearGamma_;
         case LUX_FILM_TORGB_X_WHITE:
-            return m_csWhite[0];
+            return csWhite_[0];
         case LUX_FILM_TORGB_Y_WHITE:
-            return m_csWhite[1];
+            return csWhite_[1];
         case LUX_FILM_TORGB_X_RED:
-            return m_csRed[0];
+            return csRed_[0];
         case LUX_FILM_TORGB_Y_RED:
-            return m_csRed[1];
+            return csRed_[1];
         case LUX_FILM_TORGB_X_GREEN:
-            return m_csGreen[0];
+            return csGreen_[0];
         case LUX_FILM_TORGB_Y_GREEN:
-            return m_csGreen[1];
+            return csGreen_[1];
         case LUX_FILM_TORGB_X_BLUE:
-            return m_csBlue[0];
+            return csBlue_[0];
         case LUX_FILM_TORGB_Y_BLUE:
-            return m_csBlue[1];
+            return csBlue_[1];
         case LUX_FILM_TORGB_GAMMA:
-            return m_gamma;
+            return gamma_;
         case LUX_FILM_LDR_CLAMP_METHOD:
-            return double(m_ldrClampMethod);
+            return double(ldrClampMethod_);
         case LUX_FILM_CAMERA_RESPONSE_ENABLED:
-            return m_cameraResponseEnabled ? 1.0 : 0.0;
+            return cameraResponseEnabled_ ? 1.0 : 0.0;
         case LUX_FILM_BLOOMRADIUS:
         case LUX_FILM_BLOOMWEIGHT:
         case LUX_FILM_VIGNETTING_ENABLED:
@@ -1714,7 +1709,7 @@ FlexImageFilm::GetParameterValue(luxComponentParameters param,
         case LUX_FILM_BM3D_ENABLED:
         case LUX_FILM_BM3D_STRENGTH:
             {
-                for (const auto &e : m_effects)
+                for (const auto &e : effects_)
                     {
                         double out = 0.0;
                         if (e->TryGetParameterValue(param, out))
@@ -1743,69 +1738,69 @@ FlexImageFilm::GetDefaultParameterValue(luxComponentParameters param,
         case LUX_FILM_LG_TEMPERATURE:
             return 0.0;
         case LUX_FILM_TM_TONEMAPKERNEL:
-            return m_dTonemapKernel;
+            return dTonemapKernel_;
         case LUX_FILM_TM_REINHARD_PRESCALE:
-            return m_dReinhardPreScale;
+            return dReinhardPreScale_;
         case LUX_FILM_TM_REINHARD_POSTSCALE:
-            return m_dReinhardPostScale;
+            return dReinhardPostScale_;
         case LUX_FILM_TM_REINHARD_BURN:
-            return m_dReinhardBurn;
+            return dReinhardBurn_;
         case LUX_FILM_TM_CONTRAST_YWA:
-            return m_dContrastYwa;
+            return dContrastYwa_;
         case LUX_FILM_TM_LINEAR_SENSITIVITY:
-            return m_dLinearSensitivity;
+            return dLinearSensitivity_;
         case LUX_FILM_TM_LINEAR_EXPOSURE:
-            return m_dLinearExposure;
+            return dLinearExposure_;
         case LUX_FILM_TM_LINEAR_FSTOP:
-            return m_dLinearFStop;
+            return dLinearFStop_;
         case LUX_FILM_TM_LINEAR_GAMMA:
-            return m_dLinearGamma;
+            return dLinearGamma_;
         case LUX_FILM_TORGB_X_WHITE:
-            return m_dCsWhite[0];
+            return dCsWhite_[0];
         case LUX_FILM_TORGB_Y_WHITE:
-            return m_dCsWhite[1];
+            return dCsWhite_[1];
         case LUX_FILM_TORGB_X_RED:
-            return m_dCsRed[0];
+            return dCsRed_[0];
         case LUX_FILM_TORGB_Y_RED:
-            return m_dCsRed[1];
+            return dCsRed_[1];
         case LUX_FILM_TORGB_X_GREEN:
-            return m_dCsGreen[0];
+            return dCsGreen_[0];
         case LUX_FILM_TORGB_Y_GREEN:
-            return m_dCsGreen[1];
+            return dCsGreen_[1];
         case LUX_FILM_TORGB_X_BLUE:
-            return m_dCsBlue[0];
+            return dCsBlue_[0];
         case LUX_FILM_TORGB_Y_BLUE:
-            return m_dCsBlue[1];
+            return dCsBlue_[1];
         case LUX_FILM_TORGB_GAMMA:
-            return m_dGamma;
+            return dGamma_;
         case LUX_FILM_LDR_CLAMP_METHOD:
-            return double(m_dLdrClampMethod);
+            return double(dLdrClampMethod_);
         case LUX_FILM_CAMERA_RESPONSE_ENABLED:
             return d_cameraResponseEnabled ? 1.0 : 0.0;
         case LUX_FILM_BLOOMRADIUS:
-            return m_dBloomRadius;
+            return dBloomRadius_;
         case LUX_FILM_BLOOMWEIGHT:
-            return m_dBloomWeight;
+            return dBloomWeight_;
         case LUX_FILM_VIGNETTING_ENABLED:
-            return m_dVignettingEnabled ? 1.0 : 0.0;
+            return dVignettingEnabled_ ? 1.0 : 0.0;
         case LUX_FILM_VIGNETTING_SCALE:
-            return m_dVignettingScale;
+            return dVignettingScale_;
         case LUX_FILM_ABERRATION_ENABLED:
-            return m_dAberrationEnabled ? 1.0 : 0.0;
+            return dAberrationEnabled_ ? 1.0 : 0.0;
         case LUX_FILM_ABERRATION_AMOUNT:
-            return m_dAberrationAmount;
+            return dAberrationAmount_;
         case LUX_FILM_GLARE_AMOUNT:
-            return m_dGlareAmount;
+            return dGlareAmount_;
         case LUX_FILM_GLARE_RADIUS:
-            return m_dGlareRadius;
+            return dGlareRadius_;
         case LUX_FILM_GLARE_BLADES:
-            return m_dGlareBlades;
+            return dGlareBlades_;
         case LUX_FILM_GLARE_THRESHOLD:
-            return m_dGlareThreshold;
+            return dGlareThreshold_;
         case LUX_FILM_BM3D_ENABLED:
-            return m_dBM3DEnabled ? 1.0 : 0.0;
+            return dBM3DEnabled_ ? 1.0 : 0.0;
         case LUX_FILM_BM3D_STRENGTH:
-            return m_dBM3DStrength;
+            return dBM3DStrength_;
         default:
             return 0.0;
         }
@@ -1822,12 +1817,12 @@ FlexImageFilm::SetStringParameterValue(luxComponentParameters param,
             SetGroupName(int(index), value);
             break;
         case LUX_FILM_CAMERA_RESPONSE_FILE:
-            m_cameraResponseFile = value;
+            cameraResponseFile_ = value;
             RebuildCameraResponse();
             break;
         case LUX_FILM_GLARE_PUPIL:
         case LUX_FILM_GLARE_LASHES:
-            for (const auto &e : m_effects)
+            for (const auto &e : effects_)
                 e->SetStringParameterValue(param, value);
             break;
         default:
@@ -1844,11 +1839,11 @@ FlexImageFilm::GetStringParameterValue(luxComponentParameters param,
         case LUX_FILM_LG_NAME:
             return GetGroupName(int(index));
         case LUX_FILM_CAMERA_RESPONSE_FILE:
-            return m_cameraResponseFile;
+            return cameraResponseFile_;
         case LUX_FILM_GLARE_PUPIL:
         case LUX_FILM_GLARE_LASHES:
             {
-                for (const auto &e : m_effects)
+                for (const auto &e : effects_)
                     {
                         const std::string s = e->GetStringParameterValue(param);
                         if (!s.empty())
@@ -1925,66 +1920,66 @@ FlexImageFilm::CreateFilm(const PluginContext &ctx)
                                                 filename, premult);
 
     // Output configuration.
-    film->m_writeEXR = params.FindOneBool("write_exr", false);
-    film->m_writeEXRHalf = params.FindOneBool("write_exr_halftype", true);
-    film->m_writeEXRApplyImaging
+    film->writeEXR_ = params.FindOneBool("write_exr", false);
+    film->writeEXRHalf_ = params.FindOneBool("write_exr_halftype", true);
+    film->writeEXRApplyImaging_
         = params.FindOneBool("write_exr_applyimaging", true);
-    film->m_writePNG = params.FindOneBool("write_png", true);
-    film->m_writePNG16 = params.FindOneBool("write_png_16bit", false);
-    film->m_writeEXRZBuf = params.FindOneBool("write_exr_ZBuf", false);
+    film->writePNG_ = params.FindOneBool("write_png", true);
+    film->writePNG16_ = params.FindOneBool("write_png_16bit", false);
+    film->writeEXRZBuf_ = params.FindOneBool("write_exr_ZBuf", false);
     // Legacy value set: "None" | "Min/Max" | "Camera Start/End clip".
     const std::string znorm
         = params.FindOneString("write_exr_zbuf_normalizationtype", "None");
-    film->m_zbufNormalization
+    film->zbufNormalization_
         = znorm == "Camera Start/End clip" ? 1 : (znorm == "Min/Max" ? 2 : 0);
-    if (film->m_writeEXRZBuf)
+    if (film->writeEXRZBuf_)
         film->AllocateZ();
-    film->m_writeInterval = params.FindOneInt("writeinterval", 60);
-    film->m_flmWriteInterval
-        = params.FindOneInt("flmwriteinterval", film->m_writeInterval);
-    film->m_writeResumeFlm = params.FindOneBool("write_resume_flm", false);
-    film->m_restartResumeFlm = params.FindOneBool("restart_resume_flm", false);
-    film->m_displayInterval = params.FindOneInt("displayinterval", 12);
-    film->m_haltspp = params.FindOneInt("haltspp", -1);
-    film->m_halttime = params.FindOneInt("halttime", -1);
+    film->writeInterval_ = params.FindOneInt("writeinterval", 60);
+    film->flmWriteInterval_
+        = params.FindOneInt("flmwriteinterval", film->writeInterval_);
+    film->writeResumeFlm_ = params.FindOneBool("write_resume_flm", false);
+    film->restartResumeFlm_ = params.FindOneBool("restart_resume_flm", false);
+    film->displayInterval_ = params.FindOneInt("displayinterval", 12);
+    film->haltspp_ = params.FindOneInt("haltspp", -1);
+    film->halttime_ = params.FindOneInt("halttime", -1);
 
     // Tonemap kernel.
     const std::string tmk = params.FindOneString("tonemapkernel", "autolinear");
     if (tmk == "reinhard")
-        film->m_tonemapKernel = film->m_dTonemapKernel = TMK_REINHARD;
+        film->tonemapKernel_ = film->dTonemapKernel_ = TMK_REINHARD;
     else if (tmk == "linear")
-        film->m_tonemapKernel = film->m_dTonemapKernel = TMK_LINEAR;
+        film->tonemapKernel_ = film->dTonemapKernel_ = TMK_LINEAR;
     else if (tmk == "contrast")
-        film->m_tonemapKernel = film->m_dTonemapKernel = TMK_CONTRAST;
+        film->tonemapKernel_ = film->dTonemapKernel_ = TMK_CONTRAST;
     else if (tmk == "maxwhite")
-        film->m_tonemapKernel = film->m_dTonemapKernel = TMK_MAXWHITE;
+        film->tonemapKernel_ = film->dTonemapKernel_ = TMK_MAXWHITE;
     else if (tmk == "autolinear")
-        film->m_tonemapKernel = film->m_dTonemapKernel = TMK_AUTOLINEAR;
+        film->tonemapKernel_ = film->dTonemapKernel_ = TMK_AUTOLINEAR;
     else
         {
             LOG(LUX_WARNING, LUX_BADTOKEN)
                 << "Tonemap kernel '" << tmk
                 << "' not supported by lux2. Using \"autolinear\".";
-            film->m_tonemapKernel = film->m_dTonemapKernel = TMK_AUTOLINEAR;
+            film->tonemapKernel_ = film->dTonemapKernel_ = TMK_AUTOLINEAR;
         }
 
-    film->m_reinhardPreScale = film->m_dReinhardPreScale
+    film->reinhardPreScale_ = film->dReinhardPreScale_
         = params.FindOneFloat("reinhard_prescale", 1.f);
-    film->m_reinhardPostScale = film->m_dReinhardPostScale
+    film->reinhardPostScale_ = film->dReinhardPostScale_
         = params.FindOneFloat("reinhard_postscale", 1.f);
-    film->m_reinhardBurn = film->m_dReinhardBurn
+    film->reinhardBurn_ = film->dReinhardBurn_
         = params.FindOneFloat("reinhard_burn", 6.f);
-    film->m_contrastYwa = film->m_dContrastYwa
+    film->contrastYwa_ = film->dContrastYwa_
         = params.FindOneFloat("contrast_ywa", 1.f);
-    film->m_linearSensitivity = film->m_dLinearSensitivity
+    film->linearSensitivity_ = film->dLinearSensitivity_
         = params.FindOneFloat("linear_sensitivity", 50.f);
-    film->m_linearExposure = film->m_dLinearExposure
+    film->linearExposure_ = film->dLinearExposure_
         = params.FindOneFloat("linear_exposure", 1.f);
-    film->m_linearFStop = film->m_dLinearFStop
+    film->linearFStop_ = film->dLinearFStop_
         = params.FindOneFloat("linear_fstop", 2.8f);
-    film->m_linearGamma = film->m_dLinearGamma
+    film->linearGamma_ = film->dLinearGamma_
         = params.FindOneFloat("linear_gamma", 1.f);
-    film->m_gamma = film->m_dGamma = params.FindOneFloat("gamma", 2.2f);
+    film->gamma_ = film->dGamma_ = params.FindOneFloat("gamma", 2.2f);
 
     const std::string clampMethod
         = params.FindOneString("ldr_clamp_method", "cut");
@@ -2000,58 +1995,55 @@ FlexImageFilm::CreateFilm(const PluginContext &ctx)
     else
         LOG(LUX_WARNING, LUX_BADTOKEN) << "LDR clamping method '" << clampMethod
                                        << "' unknown. Using \"cut\".";
-    film->m_ldrClampMethod = film->m_dLdrClampMethod = cm;
+    film->ldrClampMethod_ = film->dLdrClampMethod_ = cm;
 
-    GetColorspaceParam(params, "colorspace_red", film->m_csRed);
-    GetColorspaceParam(params, "colorspace_green", film->m_csGreen);
-    GetColorspaceParam(params, "colorspace_blue", film->m_csBlue);
-    GetColorspaceParam(params, "colorspace_white", film->m_csWhite);
-    std::copy(std::begin(film->m_csRed), std::end(film->m_csRed),
-              std::begin(film->m_dCsRed));
-    std::copy(std::begin(film->m_csGreen), std::end(film->m_csGreen),
-              std::begin(film->m_dCsGreen));
-    std::copy(std::begin(film->m_csBlue), std::end(film->m_csBlue),
-              std::begin(film->m_dCsBlue));
-    std::copy(std::begin(film->m_csWhite), std::end(film->m_csWhite),
-              std::begin(film->m_dCsWhite));
+    GetColorspaceParam(params, "colorspace_red", film->csRed_);
+    GetColorspaceParam(params, "colorspace_green", film->csGreen_);
+    GetColorspaceParam(params, "colorspace_blue", film->csBlue_);
+    GetColorspaceParam(params, "colorspace_white", film->csWhite_);
+    std::copy(std::begin(film->csRed_), std::end(film->csRed_),
+              std::begin(film->dCsRed_));
+    std::copy(std::begin(film->csGreen_), std::end(film->csGreen_),
+              std::begin(film->dCsGreen_));
+    std::copy(std::begin(film->csBlue_), std::end(film->csBlue_),
+              std::begin(film->dCsBlue_));
+    std::copy(std::begin(film->csWhite_), std::end(film->csWhite_),
+              std::begin(film->dCsWhite_));
 
     // Camera response function.
-    film->m_cameraResponseFile = film->d_cameraResponseFile
+    film->cameraResponseFile_ = film->d_cameraResponseFile
         = params.FindOneString("cameraresponse", "");
-    film->m_cameraResponseEnabled = film->d_cameraResponseEnabled
-        = !film->m_cameraResponseFile.empty();
+    film->cameraResponseEnabled_ = film->d_cameraResponseEnabled
+        = !film->cameraResponseFile_.empty();
     film->RebuildCameraResponse();
 
     // Post processing effects.
-    film->m_dBloomEnabled = params.FindOneBool("bloom_enabled", false);
-    film->m_dBloomRadius = params.FindOneFloat("bloom_radius", 0.07f);
-    film->m_dBloomWeight = params.FindOneFloat("bloom_weight", 0.25f);
-    film->m_dVignettingEnabled
-        = params.FindOneBool("vignetting_enabled", false);
-    film->m_dVignettingScale = params.FindOneFloat("vignetting_scale", 0.4f);
-    film->m_dAberrationEnabled
-        = params.FindOneBool("abberation_enabled", false);
-    film->m_dAberrationAmount
-        = params.FindOneFloat("abberation_amount", 0.005f);
-    film->m_dGlareEnabled = params.FindOneBool("glare_enabled", false);
-    film->m_dGlareAmount = params.FindOneFloat("glare_amount", 0.03f);
-    film->m_dGlareRadius = params.FindOneFloat("glare_radius", 0.03f);
-    film->m_dGlareBlades = params.FindOneInt("glare_blades", 3);
-    film->m_dGlareThreshold = params.FindOneFloat("glare_threshold", 0.5f);
+    film->dBloomEnabled_ = params.FindOneBool("bloom_enabled", false);
+    film->dBloomRadius_ = params.FindOneFloat("bloom_radius", 0.07f);
+    film->dBloomWeight_ = params.FindOneFloat("bloom_weight", 0.25f);
+    film->dVignettingEnabled_ = params.FindOneBool("vignetting_enabled", false);
+    film->dVignettingScale_ = params.FindOneFloat("vignetting_scale", 0.4f);
+    film->dAberrationEnabled_ = params.FindOneBool("abberation_enabled", false);
+    film->dAberrationAmount_ = params.FindOneFloat("abberation_amount", 0.005f);
+    film->dGlareEnabled_ = params.FindOneBool("glare_enabled", false);
+    film->dGlareAmount_ = params.FindOneFloat("glare_amount", 0.03f);
+    film->dGlareRadius_ = params.FindOneFloat("glare_radius", 0.03f);
+    film->dGlareBlades_ = params.FindOneInt("glare_blades", 3);
+    film->dGlareThreshold_ = params.FindOneFloat("glare_threshold", 0.5f);
     film->d_glarePupilFile = params.FindOneString("glarepupilfilename", "");
     film->d_glareLashesFile = params.FindOneString("glarelashesfilename", "");
-    film->m_dBM3DEnabled = params.FindOneBool("bm3d_enabled", false);
-    film->m_dBM3DStrength = params.FindOneFloat("bm3d_strength", 1.f);
+    film->dBM3DEnabled_ = params.FindOneBool("bm3d_enabled", false);
+    film->dBM3DStrength_ = params.FindOneFloat("bm3d_strength", 1.f);
     for (const char *fx :
          { "bm3d", "bloom", "aberration", "vignetting", "glare" })
         {
             if (auto e = MakeFilmEffect(fx, params))
-                film->m_effects.push_back(std::move(e));
+                film->effects_.push_back(std::move(e));
         }
     // Apply the parsed map filenames to the glare effect.
     if (!film->d_glarePupilFile.empty() || !film->d_glareLashesFile.empty())
         {
-            for (const auto &e : film->m_effects)
+            for (const auto &e : film->effects_)
                 {
                     if (!film->d_glarePupilFile.empty())
                         e->SetStringParameterValue(LUX_FILM_GLARE_PUPIL,

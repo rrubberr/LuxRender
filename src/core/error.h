@@ -74,32 +74,32 @@ LuxLogHook()
 class LogStream
 {
   public:
-    LogStream(int severity, int code) : m_severity(severity), m_code(code) {}
+    LogStream(int severity, int code) : severity_(severity), code_(code) {}
     ~LogStream()
     {
-        if (m_code != 0)
-            LuxLastError() = m_code;
-        if (m_severity <= LuxLogFilter())
+        if (code_ != 0)
+            LuxLastError() = code_;
+        if (severity_ <= LuxLogFilter())
             {
-                const char *tag = (m_severity <= LUX_SEVERE)    ? "SEVERE"
-                                  : (m_severity == LUX_ERROR)   ? "ERROR"
-                                  : (m_severity == LUX_WARNING) ? "WARNING"
-                                                                : "INFO";
-                std::cerr << "[lux2 " << tag << "] " << m_os.str() << std::endl;
+                const char *tag = (severity_ <= LUX_SEVERE)    ? "SEVERE"
+                                  : (severity_ == LUX_ERROR)   ? "ERROR"
+                                  : (severity_ == LUX_WARNING) ? "WARNING"
+                                                               : "INFO";
+                std::cerr << "[lux2 " << tag << "] " << os_.str() << std::endl;
             }
-        if (LuxLogHook() && m_severity <= LuxLogFilter())
-            LuxLogHook()(m_code, m_severity, m_os.str().c_str());
+        if (LuxLogHook() && severity_ <= LuxLogFilter())
+            LuxLogHook()(code_, severity_, os_.str().c_str());
     }
     std::ostringstream &
     stream()
     {
-        return m_os;
+        return os_;
     }
 
   private:
-    int m_severity;
-    int m_code;
-    std::ostringstream m_os;
+    int severity_;
+    int code_;
+    std::ostringstream os_;
 };
 
 } // namespace lux2

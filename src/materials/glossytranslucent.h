@@ -52,14 +52,14 @@ class GlossyTranslucentMaterial : public Material, public BSDF
         std::shared_ptr<FloatTexture> nvBf, bool multibounce,
         bool multibounceBf, std::shared_ptr<FloatTexture> bumpMap = nullptr,
         float energyCap = 0.f)
-        : m_Kd(std::move(Kd)), m_Kt(std::move(Kt)), m_Ks(std::move(Ks)),
-          m_KsBf(std::move(KsBf)), m_Ka(std::move(Ka)), m_KaBf(std::move(KaBf)),
-          m_index(std::move(index)), m_indexBf(std::move(indexBf)),
-          m_depth(std::move(depth)), m_depthBf(std::move(depthBf)),
-          m_nu(std::move(nu)), m_nuBf(std::move(nuBf)), m_nv(std::move(nv)),
-          m_nvBf(std::move(nvBf)), m_multibounce(multibounce),
-          m_multibounceBf(multibounceBf), m_bumpMap(std::move(bumpMap)),
-          m_energyCap(energyCap)
+        : Kd_(std::move(Kd)), Kt_(std::move(Kt)), Ks_(std::move(Ks)),
+          KsBf_(std::move(KsBf)), Ka_(std::move(Ka)), KaBf_(std::move(KaBf)),
+          index_(std::move(index)), indexBf_(std::move(indexBf)),
+          depth_(std::move(depth)), depthBf_(std::move(depthBf)),
+          nu_(std::move(nu)), nuBf_(std::move(nuBf)), nv_(std::move(nv)),
+          nvBf_(std::move(nvBf)), multibounce_(multibounce),
+          multibounceBf_(multibounceBf), bumpMap_(std::move(bumpMap)),
+          energyCap_(energyCap)
     {
     }
 
@@ -95,20 +95,20 @@ class GlossyTranslucentMaterial : public Material, public BSDF
     void
     ApplyBump(DifferentialGeometryP *dg, MaskP active) const override
     {
-        applyBump(m_bumpMap.get(), dg, active);
+        applyBump(bumpMap_.get(), dg, active);
     }
 
 
     static std::shared_ptr<Material> CreateMaterial(const PluginContext &ctx);
 
   private:
-    std::shared_ptr<ColorTexture> m_Kd, m_Kt, m_Ks, m_KsBf, m_Ka, m_KaBf;
-    std::shared_ptr<FloatTexture> m_index, m_indexBf, m_depth, m_depthBf;
-    std::shared_ptr<FloatTexture> m_nu, m_nuBf, m_nv, m_nvBf;
-    bool m_multibounce, m_multibounceBf;
-    std::shared_ptr<FloatTexture> m_bumpMap;
+    std::shared_ptr<ColorTexture> Kd_, Kt_, Ks_, KsBf_, Ka_, KaBf_;
+    std::shared_ptr<FloatTexture> index_, indexBf_, depth_, depthBf_;
+    std::shared_ptr<FloatTexture> nu_, nuBf_, nv_, nvBf_;
+    bool multibounce_, multibounceBf_;
+    std::shared_ptr<FloatTexture> bumpMap_;
     // Biased cap on throughput f (0 = off).
-    float m_energyCap;
+    float energyCap_;
 };
 
 } // namespace lux2

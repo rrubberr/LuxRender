@@ -35,7 +35,7 @@ namespace lux2
 enum SppmGridStep
 {
     SPPM_GRID_REDUCE = 0, // bbox / maxR parallel_reduce
-    SPPM_GRID_PAYLOAD,    // m_payload.assign (serial copy)
+    SPPM_GRID_PAYLOAD,    // payload_.assign (serial copy)
     SPPM_GRID_EMIT,       // splat emit + compaction memcpy
     SPPM_GRID_SORT,       // RadixSortBySlot
     SPPM_GRID_CELLSTART,  // cellStart fill (lower_bound per slot)
@@ -88,19 +88,19 @@ class SppmPhotonTimer
 {
   public:
     explicit SppmPhotonTimer(uint64_t PhotonStats::*field)
-        : m_field(field), m_t0(SppmRdtsc())
+        : field_(field), t0_(SppmRdtsc())
     {
     }
     ~SppmPhotonTimer()
     {
-        SppmPhotonStats().*m_field += uint64_t(SppmRdtsc() - m_t0);
+        SppmPhotonStats().*field_ += uint64_t(SppmRdtsc() - t0_);
     }
     SppmPhotonTimer(const SppmPhotonTimer &) = delete;
     SppmPhotonTimer &operator=(const SppmPhotonTimer &) = delete;
 
   private:
-    uint64_t PhotonStats::*m_field;
-    unsigned long long m_t0;
+    uint64_t PhotonStats::*field_;
+    unsigned long long t0_;
 };
 
 // Sum this thread's PhotonStats into totals.
@@ -144,8 +144,8 @@ class SppmGridTimer
     SppmGridTimer &operator=(const SppmGridTimer &) = delete;
 
   private:
-    int m_step;
-    double m_t0;
+    int step_;
+    double t0_;
 };
 } // namespace lux2
 

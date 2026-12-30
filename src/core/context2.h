@@ -73,7 +73,7 @@ class Context2
     GetCurrentScene()
     {
         Context2 *c = s_active;
-        return c ? c->m_scene.get() : nullptr;
+        return c ? c->scene_.get() : nullptr;
     }
 
     void Init();
@@ -82,17 +82,17 @@ class Context2
     int
     State() const
     {
-        return m_state;
+        return state_;
     }
     SceneDescription &
     Description()
     {
-        return m_desc;
+        return desc_;
     }
     const SceneDescription &
     Description() const
     {
-        return m_desc;
+        return desc_;
     }
 
     // Queryable attribute registry for the C-API. Objects register
@@ -100,31 +100,31 @@ class Context2
     QueryableRegistry &
     Registry()
     {
-        return m_registry;
+        return registry_;
     }
     const QueryableRegistry &
     Registry() const
     {
-        return m_registry;
+        return registry_;
     }
 
     // Render statistics, created when a scene commits. Null until then.
     RenderStatistics *
     Stats()
     {
-        return m_stats.get();
+        return stats_.get();
     }
 
     // The committed scene.
     Scene *
     GetScene()
     {
-        return m_scene.get();
+        return scene_.get();
     }
     bool
     IsCommitted() const
     {
-        return m_scene && m_scene->IsCommitted();
+        return scene_ && scene_->IsCommitted();
     }
 
     // The film the C-API's framebuffer and lightgroup calls operate on is
@@ -132,29 +132,28 @@ class Context2
     Film *
     GetActiveFilm()
     {
-        if (m_session)
-            return m_session->GetFilm();
-        return (m_scene && m_scene->IsCommitted()) ? &m_scene->GetFilm()
-                                                   : nullptr;
+        if (session_)
+            return session_->GetFilm();
+        return (scene_ && scene_->IsCommitted()) ? &scene_->GetFilm() : nullptr;
     }
 
     // True when this context drives a multinode coordinator.
     bool
     HasSession() const
     {
-        return m_session != nullptr;
+        return session_ != nullptr;
     }
 
     // Multinode rendering.
     void
     SetNodeCount(unsigned int n)
     {
-        m_nodeCount = n;
+        nodeCount_ = n;
     }
     unsigned int
     GetNodeCount() const
     {
-        return m_nodeCount;
+        return nodeCount_;
     }
 
     // Fix the base seed used at WorldEnd for both single and multinode
@@ -162,54 +161,54 @@ class Context2
     void
     SetBaseSeed(uint64_t s)
     {
-        m_baseSeed = s;
-        m_hasBaseSeed = true;
+        baseSeed_ = s;
+        hasBaseSeed_ = true;
     }
 
     // The scene file being parsed; workers load the same file.
     void
     SetSceneFile(const std::string &f)
     {
-        m_sceneFile = f;
+        sceneFile_ = f;
     }
     const std::string &
     SceneFilePath() const
     {
-        return m_sceneFile;
+        return sceneFile_;
     }
 
     // Resume film override.
     void
     SetResumeFlmOverride(const std::string &f)
     {
-        m_resumeFlmOverride = f;
+        resumeFlmOverride_ = f;
     }
     const std::string &
     ResumeFlmOverride() const
     {
-        return m_resumeFlmOverride;
+        return resumeFlmOverride_;
     }
 
     // Reproducibility flags.
     void
     EnableDebugMode()
     {
-        m_debugMode = true;
+        debugMode_ = true;
     }
     void
     DisableRandomMode()
     {
-        m_randomMode = false;
+        randomMode_ = false;
     }
     bool
     DebugMode() const
     {
-        return m_debugMode;
+        return debugMode_;
     }
     bool
     RandomMode() const
     {
-        return m_randomMode;
+        return randomMode_;
     }
 
     // Render control.
@@ -223,7 +222,7 @@ class Context2
     void
     StartWorkerRender()
     {
-        m_workerMode = true;
+        workerMode_ = true;
         StartRendering();
     }
     // Block until render thread finishes.
@@ -232,7 +231,7 @@ class Context2
     bool
     IsAborted() const
     {
-        return m_aborted.load();
+        return aborted_.load();
     }
 
     // Framebuffer access.
@@ -294,17 +293,17 @@ class Context2
     void
     MarkParseFail()
     {
-        m_state = LUX2_STATE_PARSE_FAIL;
+        state_ = LUX2_STATE_PARSE_FAIL;
     }
     void
     StartRenderingAfterParse(bool start)
     {
-        m_startRenderingAfterParse = start;
+        startRenderingAfterParse_ = start;
     }
     bool
     ShouldStartRenderingAfterParse() const
     {
-        return m_startRenderingAfterParse;
+        return startRenderingAfterParse_;
     }
 
     // Unsupported.
@@ -327,7 +326,7 @@ class Context2
     bool RequireInitialized(const char *what);
 
     // Resolve the active light group to an index into
-    // m_desc.lightGroups.
+    // desc_.lightGroups.
     std::uint32_t ResolveLightGroup();
 
     // Spawn the render thread.
@@ -339,50 +338,50 @@ class Context2
 
     static Context2 *s_active;
 
-    int m_state = LUX2_STATE_UNINITIALIZED;
-    SceneDescription m_desc;
-    TransformStack m_xform;
+    int state_ = LUX2_STATE_UNINITIALIZED;
+    SceneDescription desc_;
+    TransformStack xform_;
 
     // Graphics state stack.
-    std::vector<GraphicsState> m_gs;
+    std::vector<GraphicsState> gs_;
     GraphicsState &
     gs()
     {
-        return m_gs.back();
+        return gs_.back();
     }
 
-    unsigned int m_shapeNo = 0; // anonymous shape counter
-    bool m_startRenderingAfterParse = true;
+    unsigned int shapeNo_ = 0; // anonymous shape counter
+    bool startRenderingAfterParse_ = true;
 
     // Reproducibility (legacy parity): debugMode or !randomMode pins the
     // base seed. randomMode also selects decorrelated group passes.
-    bool m_debugMode = false;
-    bool m_randomMode = true;
+    bool debugMode_ = false;
+    bool randomMode_ = true;
     // Progressive round counter, advanced once per render invocation.
-    int m_renderRound = 0;
+    int renderRound_ = 0;
 
-    QueryableRegistry m_registry;
+    QueryableRegistry registry_;
     // Created when a scene commits.
-    std::unique_ptr<RenderStatistics> m_stats;
+    std::unique_ptr<RenderStatistics> stats_;
 
     // Scene committed at WorldEnd.
-    std::unique_ptr<Scene> m_scene;
+    std::unique_ptr<Scene> scene_;
     // Multinode coordinator.
-    unsigned int m_nodeCount = 1;
-    std::string m_sceneFile;
+    unsigned int nodeCount_ = 1;
+    std::string sceneFile_;
     // Non empty forces the committed film to resume from this .flm path.
-    std::string m_resumeFlmOverride;
-    uint64_t m_baseSeed = 0;
-    bool m_hasBaseSeed = false;
-    std::unique_ptr<NodeSession> m_session;
+    std::string resumeFlmOverride_;
+    uint64_t baseSeed_ = 0;
+    bool hasBaseSeed_ = false;
+    std::unique_ptr<NodeSession> session_;
     // Suppresses file output and display timer in a render worker.
-    bool m_workerMode = false;
+    bool workerMode_ = false;
     // Runs the renderer when auto start is enabled.
-    std::thread m_renderThread;
+    std::thread renderThread_;
     // Guards join().
-    std::mutex m_threadMutex;
-    std::atomic<bool> m_aborted{ false };
-    std::atomic<bool> m_terminated{ false };
+    std::mutex threadMutex_;
+    std::atomic<bool> aborted_{ false };
+    std::atomic<bool> terminated_{ false };
 };
 
 } // namespace lux2

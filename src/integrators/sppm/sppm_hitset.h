@@ -92,67 +92,67 @@ class HitSet
     uint32_t
     Words() const
     {
-        return m_words;
+        return words_;
     }
     const uint32_t *
     Fat() const
     {
-        return m_fat.data();
+        return fat_.data();
     }
     const float *
     X() const
     {
-        return m_sx.data();
+        return sx_.data();
     }
     const float *
     Y() const
     {
-        return m_sy.data();
+        return sy_.data();
     }
     const float *
     Z() const
     {
-        return m_sz.data();
+        return sz_.data();
     }
     const float *
     R2() const
     {
-        return m_sr2.data();
+        return sr2_.data();
     }
     const float *
     Nx() const
     {
-        return m_snx.data();
+        return snx_.data();
     }
     const float *
     Ny() const
     {
-        return m_sny.data();
+        return sny_.data();
     }
     const float *
     Nz() const
     {
-        return m_snz.data();
+        return snz_.data();
     }
     const uint32_t *
     Pix() const
     {
-        return m_pix.data();
+        return pix_.data();
     }
     DepRec *
     Acc()
     {
-        return m_acc.data();
+        return acc_.data();
     }
     const DepRec *
     Acc() const
     {
-        return m_acc.data();
+        return acc_.data();
     }
     float
     MaxR2() const
     {
-        return m_maxR2;
+        return maxR2_;
     }
     uint32_t
     Blocks() const
@@ -167,12 +167,12 @@ class HitSet
     {
         using namespace hitset_detail;
         count_ = uint32_t(a.count);
-        m_words = a.pool ? a.pool->Words() : 0;
-        m_maxR2 = 0.f;
+        words_ = a.pool ? a.pool->Words() : 0;
+        maxR2_ = 0.f;
         if (count_ == 0)
             return;
         const RecordPool &pool = *a.pool;
-        const uint32_t words = m_words;
+        const uint32_t words = words_;
         const uint32_t nSegs = pool.SegCount();
         const uint32_t *fatSrc = pool.Base();
         const uint32_t *pixSrc = pool.SideBase();
@@ -184,19 +184,19 @@ class HitSet
         const float scale = ext > 0.f ? 1023.f / ext : 0.f;
         const float lo0 = a.box.lo[0], lo1 = a.box.lo[1], lo2 = a.box.lo[2];
 
-        m_segOff.Reserve(std::size_t(nSegs) + 1u);
+        segOff_.Reserve(std::size_t(nSegs) + 1u);
         {
             uint32_t run = 0;
             for (uint32_t s = 0; s < nSegs; ++s)
                 {
-                    m_segOff[s] = run;
+                    segOff_[s] = run;
                     run += pool.SegFill(s);
                 }
-            m_segOff[nSegs] = run;
+            segOff_[nSegs] = run;
         }
-        m_pairsA.Reserve(count_);
-        m_pairsB.Reserve(count_);
-        uint64_t *pairsA = m_pairsA.data();
+        pairsA_.Reserve(count_);
+        pairsB_.Reserve(count_);
+        uint64_t *pairsA = pairsA_.data();
 
         // 1. Morton keys.
         ParallelDynamic(
@@ -207,7 +207,7 @@ class HitSet
                         {
                             const uint32_t fill = pool.SegFill(uint32_t(s));
                             const uint32_t id0 = uint32_t(s) << kSegLog2;
-                            uint64_t *out = pairsA + m_segOff[s];
+                            uint64_t *out = pairsA + segOff_[s];
                             for (uint32_t i = 0; i < fill; ++i)
                                 {
                                     const uint32_t *r
@@ -230,29 +230,29 @@ class HitSet
 
         // 2. Sort.
         const uint64_t *sorted
-            = RadixSortByKey(pairsA, m_pairsB.data(), count_, 30);
+            = RadixSortByKey(pairsA, pairsB_.data(), count_, 30);
 
         // 3. Permute into slot order.
         const uint32_t pad = uint32_t(SimdLanes);
-        m_fat.Reserve(std::size_t(count_) * words);
-        m_sx.Reserve(count_ + pad);
-        m_sy.Reserve(count_ + pad);
-        m_sz.Reserve(count_ + pad);
-        m_sr2.Reserve(count_ + pad);
-        m_pix.Reserve(count_ + pad);
-        m_acc.Reserve(count_ + pad);
+        fat_.Reserve(std::size_t(count_) * words);
+        sx_.Reserve(count_ + pad);
+        sy_.Reserve(count_ + pad);
+        sz_.Reserve(count_ + pad);
+        sr2_.Reserve(count_ + pad);
+        pix_.Reserve(count_ + pad);
+        acc_.Reserve(count_ + pad);
         const bool normals = a.wantNormals && a.ngWord >= 0;
         if (normals)
             {
-                m_snx.Reserve(count_ + pad);
-                m_sny.Reserve(count_ + pad);
-                m_snz.Reserve(count_ + pad);
+                snx_.Reserve(count_ + pad);
+                sny_.Reserve(count_ + pad);
+                snz_.Reserve(count_ + pad);
             }
         std::unique_ptr<Padded<float>[]> wmax(new Padded<float>[WorkerCount()]);
         for (uint32_t w = 0; w < WorkerCount(); ++w)
             wmax[w].v = 0.f;
 
-        uint32_t *fat = m_fat.data();
+        uint32_t *fat = fat_.data();
         const int ngw = a.ngWord;
         ParallelChunks(
             count_, 1u << 12,
@@ -282,51 +282,51 @@ class HitSet
                             std::memcpy(fat + std::size_t(s) * words, r,
                                         words * sizeof(uint32_t));
                             const uint32_t px = pixSrc[id];
-                            m_pix[s] = px;
-                            m_sx[s] = AsFloat(r[0]);
-                            m_sy[s] = AsFloat(r[1]);
-                            m_sz[s] = AsFloat(r[2]);
+                            pix_[s] = px;
+                            sx_[s] = AsFloat(r[0]);
+                            sy_[s] = AsFloat(r[1]);
+                            sz_[s] = AsFloat(r[2]);
                             // Same rounding as the sphere test the radius
                             // was always used R = sqrt(R2), test R*R.
                             const float R = std::sqrt(getR2(px));
                             const float r2 = R * R;
-                            m_sr2[s] = r2;
+                            sr2_[s] = r2;
                             mx = std::max(mx, r2);
                             if (normals)
                                 {
-                                    m_snx[s] = AsFloat(r[ngw + 0]);
-                                    m_sny[s] = AsFloat(r[ngw + 1]);
-                                    m_snz[s] = AsFloat(r[ngw + 2]);
+                                    snx_[s] = AsFloat(r[ngw + 0]);
+                                    sny_[s] = AsFloat(r[ngw + 1]);
+                                    snz_[s] = AsFloat(r[ngw + 2]);
                                 }
                             slotOfPix[px] = uint32_t(s);
                         }
                     wmax[w].v = mx;
                 });
         for (uint32_t w = 0; w < WorkerCount(); ++w)
-            m_maxR2 = std::max(m_maxR2, wmax[w].v);
+            maxR2_ = std::max(maxR2_, wmax[w].v);
 
         // Tail lanes of the last block never match anything.
         for (uint32_t i = 0; i < pad; ++i)
             {
                 const uint32_t s = count_ + i;
-                m_sx[s] = m_sy[s] = m_sz[s] = 0.f;
-                m_sr2[s] = -1.f;
-                m_pix[s] = INVALID_HP;
+                sx_[s] = sy_[s] = sz_[s] = 0.f;
+                sr2_[s] = -1.f;
+                pix_[s] = INVALID_HP;
                 if (normals)
-                    m_snx[s] = m_sny[s] = m_snz[s] = 0.f;
-                m_acc[s] = DepRec{ 0.f, 0.f, 0.f, 0u };
+                    snx_[s] = sny_[s] = snz_[s] = 0.f;
+                acc_[s] = DepRec{ 0.f, 0.f, 0.f, 0u };
             }
     }
 
   private:
     uint32_t count_ = 0;
-    uint32_t m_words = 0;
-    float m_maxR2 = 0.f;
-    ParBuffer<uint64_t> m_pairsA, m_pairsB;
-    ParBuffer<uint32_t> m_segOff;
-    ParBuffer<uint32_t> m_fat, m_pix;
-    ParBuffer<float> m_sx, m_sy, m_sz, m_sr2, m_snx, m_sny, m_snz;
-    ParBuffer<DepRec> m_acc;
+    uint32_t words_ = 0;
+    float maxR2_ = 0.f;
+    ParBuffer<uint64_t> pairsA_, pairsB_;
+    ParBuffer<uint32_t> segOff_;
+    ParBuffer<uint32_t> fat_, pix_;
+    ParBuffer<float> sx_, sy_, sz_, sr2_, snx_, sny_, snz_;
+    ParBuffer<DepRec> acc_;
 };
 
 } // namespace sppm

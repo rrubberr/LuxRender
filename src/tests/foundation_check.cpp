@@ -185,7 +185,7 @@ CheckStateMachine()
     // true). This test only exercises statement rejection, so opt out:
     // without this the destructor joins a real render thread (default film
     // haltSpp=-1, unbounded) and ~ctx's Terminate races Render()'s initial
-    // m_state.store(Run), losing the cancellation and hanging forever.
+    // state_.store(Run), losing the cancellation and hanging forever.
     ctx.StartRenderingAfterParse(false);
 
     // Shape before WorldBegin must be rejected (state stays options).

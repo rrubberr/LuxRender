@@ -129,8 +129,8 @@ Glossy2Material::SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
     if (none(active))
         return;
 
-    const Coeffs c = evaluateCoeffs(dg, sw, active, m_Kd, m_Ks, m_Ka, m_index,
-                                    m_depth, m_nu, m_nv, m_sigma);
+    const Coeffs c = evaluateCoeffs(dg, sw, active, Kd_, Ks_, Ka_, index_,
+                                    depth_, nu_, nv_, sigma_);
     const SchlickDistribution md(c.roughness, c.anisotropy);
     const Frame fr = makeFrame(dg);
     const Vector3fP woL = fr.toLocal(wo);
@@ -184,7 +184,7 @@ Glossy2Material::SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
     const FloatP denom = mode == TransportMode::Radiance ? cosO : cosI;
     const FloatP other = mode == TransportMode::Radiance ? cosI : cosO;
     const FloatP mb
-        = m_multibounce
+        = multibounce_
               ? other
                     * clamp((FloatP(1.f) - Gc)
                                 / max(FloatP(4.f) * denom * other, EPS_DENOM),
@@ -207,7 +207,7 @@ Glossy2Material::SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
     const Vector3fP eB = rad ? woL : wiL;
 
     SWCSpectrumP coatingF
-        = select(pickBase, coatingFEval(md, c.s, m_multibounce, eA, eB),
+        = select(pickBase, coatingFEval(md, c.s, multibounce_, eA, eB),
                  coatSampled * coatPdf);
     SWCSpectrumP baseF
         = select(pickBase, baseSampled * basePdf, baseFEval(c.on, c.d, eA, eB));
@@ -265,7 +265,7 @@ Glossy2Material::SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
     const MaskP ok = active && selOk && branchOk && neq(st, FloatP(0.f))
                      && (pdf > FloatP(0.f));
     f = select(ok, f, SWCSpectrumP(0.f));
-    f = applyEnergyCap(f, m_energyCap);
+    f = applyEnergyCap(f, energyCap_);
 
     enoki::masked(sample->wi, active) = wi;
     enoki::masked(sample->f, active) = f;
@@ -283,8 +283,8 @@ Glossy2Material::Pdf(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
                      uint32_t, TransportMode, MaskP active) const
 {
     // Mixture density wBase * diffuse + wCoating * Schlick (SchlickBSDF::Pdf).
-    const Coeffs c = evaluateCoeffs(dg, sw, active, m_Kd, m_Ks, m_Ka, m_index,
-                                    m_depth, m_nu, m_nv, m_sigma);
+    const Coeffs c = evaluateCoeffs(dg, sw, active, Kd_, Ks_, Ka_, index_,
+                                    depth_, nu_, nv_, sigma_);
     const SchlickDistribution md(c.roughness, c.anisotropy);
     const Frame fr = makeFrame(dg);
     const Vector3fP woL = fr.toLocal(wo), wiL = fr.toLocal(wi);
@@ -310,8 +310,8 @@ Glossy2Material::Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
 
     // Legacy NEE calls SchlickBSDF::F(sw, woW=light, wiW=eye, reverse=true).
     // Mapping: legacy wo <-> lux2 wi (light), legacy wi <-> lux2 wo (eye).
-    const Coeffs c = evaluateCoeffs(dg, sw, active, m_Kd, m_Ks, m_Ka, m_index,
-                                    m_depth, m_nu, m_nv, m_sigma);
+    const Coeffs c = evaluateCoeffs(dg, sw, active, Kd_, Ks_, Ka_, index_,
+                                    depth_, nu_, nv_, sigma_);
     const SchlickDistribution md(c.roughness, c.anisotropy);
     const Frame fr = makeFrame(dg);
     const Vector3fP lightL = fr.toLocal(wi), eyeL = fr.toLocal(wo);
@@ -325,7 +325,7 @@ Glossy2Material::Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
     const MaskP frontLight = dot(wi, dg.ng) > FloatP(0.f);
 
     // Reflection coating + filtered base (front-lit), base only otherwise.
-    SWCSpectrumP coatingF = coatingFEval(md, c.s, m_multibounce, lightL, eyeL);
+    SWCSpectrumP coatingF = coatingFEval(md, c.s, multibounce_, lightL, eyeL);
     if (mode == TransportMode::Importance)
         coatingF = coatingF * abs(st);
     if (!coatIn)
@@ -352,7 +352,7 @@ Glossy2Material::Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
         = select(st > FloatP(0.f), fRefl,
                  select(st < FloatP(0.f), fTrans, SWCSpectrumP(0.f)));
     // Relative mode is SampleF-only; Eval keeps absolute-only.
-    f = applyEnergyCap(f, m_energyCap, MaskP(true), false);
+    f = applyEnergyCap(f, energyCap_, MaskP(true), false);
     enoki::masked(out->f, active) = f;
 
     // Mixture solid angle densities for MIS (forward pdf(wi|wo), reverse

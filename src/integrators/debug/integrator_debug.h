@@ -202,8 +202,8 @@ class WfTimer
     WfTimer &operator=(const WfTimer &) = delete;
 
   private:
-    int m_phase;
-    double m_t0;
+    int phase_;
+    double t0_;
 };
 // Print all tallies.
 void WfStatDump();
@@ -381,7 +381,7 @@ enum SppmPhase
 };
 // Record one phase's wall and process-CPU time (ns).
 void SppmTimeNs(int phase, double ns, double cpuNs = 0.0);
-// Hitpoints stored this pass (m_nValid).
+// Hitpoints stored this pass (nValid_).
 void SppmCountHitpoints(uint32_t n);
 // Photons emitted / deposited this pass.
 void SppmCountPhotons(uint64_t emitted, uint64_t deposited);
@@ -400,9 +400,9 @@ class SppmTimer
     SppmTimer &operator=(const SppmTimer &) = delete;
 
   private:
-    int m_phase;
-    double m_t0;
-    double m_cpu0;
+    int phase_;
+    double t0_;
+    double cpu0_;
 };
 
 // -----------------------------------------------------------------------

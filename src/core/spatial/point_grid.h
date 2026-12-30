@@ -106,71 +106,71 @@ class PointGrid
     bool
     Empty() const
     {
-        return m_count == 0;
+        return count_ == 0;
     }
     // Forget the contents.
     void
     Clear()
     {
-        m_count = 0;
-        m_slots = m_slotMask = 0;
+        count_ = 0;
+        slots_ = slotMask_ = 0;
     }
     uint32_t
     Count() const
     {
-        return m_count;
+        return count_;
     }
     uint32_t
     SlotMask() const
     {
-        return m_slotMask;
+        return slotMask_;
     }
     float
     InvCell() const
     {
-        return m_invCell;
+        return invCell_;
     }
     const float *
     Min() const
     {
-        return m_min;
+        return min_;
     }
     const float *
     Max() const
     {
-        return m_max;
+        return max_;
     }
     const uint32_t *
     Payload() const
     {
-        return m_payload.data();
+        return payload_.data();
     }
     const uint32_t *
     CellStart() const
     {
-        return m_cellStart.data();
+        return cellStart_.data();
     }
 
     // Cell coordinate of one position along axis k.
     int
     CellOf(float v, int k) const
     {
-        return int(std::floor((v - m_min[k]) * m_invCell));
+        return int(std::floor((v - min_[k]) * invCell_));
     }
     uint32_t
     SlotOfCell(int ix, int iy, int iz) const
     {
-        return pointgrid_detail::SlotHash(ix, iy, iz) & m_slotMask;
+        return pointgrid_detail::SlotHash(ix, iy, iz) & slotMask_;
     }
 
     void
     Build(const BuildInput &in)
     {
         using namespace pointgrid_detail;
-        m_count = uint32_t(in.count);
-        if (m_count == 0)
+        count_ = uint32_t(in.count);
+        if (count_ == 0)
             {
-                m_slots = m_slotMask = 0;
+                slots_ = slotMask_ = 0;
                 return;
             }
         assert(in.pool && in.pool->Words() == kWords);
@@ -178,41 +178,41 @@ class PointGrid
 
         for (int k = 0; k < 3; ++k)
             {
-                m_min[k] = in.lo[k] - in.pad;
-                m_max[k] = in.hi[k] + in.pad;
+                min_[k] = in.lo[k] - in.pad;
+                max_[k] = in.hi[k] + in.pad;
             }
-        m_invCell = 1.f / (2.f * in.cellRadius);
-        m_slots = NextPow2(m_count + m_count / 2u);
-        m_slotMask = m_slots - 1u;
+        invCell_ = 1.f / (2.f * in.cellRadius);
+        slots_ = NextPow2(count_ + count_ / 2u);
+        slotMask_ = slots_ - 1u;
 
         const RecordPool &pool = *in.pool;
         const uint32_t nSegs = pool.SegCount();
 
         // Pair offset of each segment (serial, one add per segment, the
         // whole scan is ~count/4096 entries).
-        m_segOff.Reserve(std::size_t(nSegs) + 1u);
+        segOff_.Reserve(std::size_t(nSegs) + 1u);
         {
             uint32_t run = 0;
             for (uint32_t s = 0; s < nSegs; ++s)
                 {
-                    m_segOff[s] = run;
+                    segOff_[s] = run;
                     run += pool.SegFill(s);
                 }
-            m_segOff[nSegs] = run;
-            assert(run == m_count);
+            segOff_[nSegs] = run;
+            assert(run == count_);
         }
 
-        m_pairsA.Reserve(m_count);
-        m_pairsB.Reserve(m_count);
-        uint64_t *pairsA = m_pairsA.data();
+        pairsA_.Reserve(count_);
+        pairsB_.Reserve(count_);
+        uint64_t *pairsA = pairsA_.data();
 
         // 1. Keys. Records inside a segment are consecutive, so the
         //    transposed load below reads memory strictly sequentially.
         {
             const uint32_t *base = pool.Base();
-            const FloatP minX(m_min[0]), minY(m_min[1]), minZ(m_min[2]);
-            const float inv = m_invCell;
-            const uint32_t mask = m_slotMask;
+            const FloatP minX(min_[0]), minY(min_[1]), minZ(min_[2]);
+            const float inv = invCell_;
+            const uint32_t mask = slotMask_;
             ParallelDynamic(
                 nSegs, 2,
                 [&](uint32_t, uint64_t s0, uint64_t s1)
@@ -221,7 +221,7 @@ class PointGrid
                             {
                                 const uint32_t fill = pool.SegFill(uint32_t(s));
                                 const uint32_t id0 = uint32_t(s) << kSegLog2;
-                                uint64_t *out = pairsA + m_segOff[s];
+                                uint64_t *out = pairsA + segOff_[s];
                                 for (uint32_t i = 0; i < fill;
                                      i += uint32_t(SimdLanes))
                                     {
@@ -264,13 +264,13 @@ class PointGrid
 
         // 2. Sort by slot.
         const uint64_t *sorted
-            = RadixSortByKey(pairsA, m_pairsB.data(), m_count, SlotBits());
+            = RadixSortByKey(pairsA, pairsB_.data(), count_, SlotBits());
 
         // 3. Cell starts. Each range owns the slots between the previous
         //    pair's slot and its own last pair's slot.
-        m_cellStart.Reserve(std::size_t(m_slots) + 1u);
-        uint32_t *cs = m_cellStart.data();
-        const uint32_t total = m_count;
+        cellStart_.Reserve(std::size_t(slots_) + 1u);
+        uint32_t *cs = cellStart_.data();
+        const uint32_t total = count_;
         ParallelChunks(
             total, 1u << 15,
             [&](uint32_t, uint64_t b, uint64_t e)
@@ -286,7 +286,7 @@ class PointGrid
                 });
         {
             const uint32_t first = uint32_t(sorted[total - 1] >> 32) + 1u;
-            const uint64_t tail = uint64_t(m_slots) + 1u - first;
+            const uint64_t tail = uint64_t(slots_) + 1u - first;
             ParallelChunks(tail, 1u << 16,
                            [&](uint32_t, uint64_t b, uint64_t e)
                                {
@@ -297,8 +297,8 @@ class PointGrid
 
         // 4. Payload in sorted order. Sequential writes; random reads
         //    are prefetched a few records ahead.
-        m_payload.Reserve(std::size_t(total) * kWords);
-        uint32_t *payload = m_payload.data();
+        payload_.Reserve(std::size_t(total) * kWords);
+        uint32_t *payload = payload_.data();
         const uint32_t *base = pool.Base();
         ParallelChunks(
             total, 1u << 13,
@@ -327,22 +327,22 @@ class PointGrid
     SlotBits() const
     {
         uint32_t b = 1u;
-        while ((1u << b) < m_slots)
+        while ((1u << b) < slots_)
             ++b;
         return b;
     }
 
-    uint32_t m_count = 0;
-    uint32_t m_slots = 0;
-    uint32_t m_slotMask = 0;
-    float m_invCell = 0.f;
-    float m_min[3] = { 0, 0, 0 };
-    float m_max[3] = { 0, 0, 0 };
+    uint32_t count_ = 0;
+    uint32_t slots_ = 0;
+    uint32_t slotMask_ = 0;
+    float invCell_ = 0.f;
+    float min_[3] = { 0, 0, 0 };
+    float max_[3] = { 0, 0, 0 };
 
-    ParBuffer<uint64_t> m_pairsA, m_pairsB;
-    ParBuffer<uint32_t> m_segOff;
-    ParBuffer<uint32_t> m_payload;   // count * kWords, sorted by slot
-    ParBuffer<uint32_t> m_cellStart; // slots + 1
+    ParBuffer<uint64_t> pairsA_, pairsB_;
+    ParBuffer<uint32_t> segOff_;
+    ParBuffer<uint32_t> payload_;   // count * kWords, sorted by slot
+    ParBuffer<uint32_t> cellStart_; // slots + 1
 };
 
 } // namespace lux2

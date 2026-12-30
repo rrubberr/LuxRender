@@ -50,13 +50,13 @@ BilerpFloatTexture::Evaluate(const DifferentialGeometryP &dg,
                              const SpectrumWavelengthsP &, MaskP) const
 {
     FloatP s, t;
-    m_map.Map(dg, &s, &t);
+    map_.Map(dg, &s, &t);
     s = Fract(s);
     t = Fract(t);
     // (1-s)(1-t)v00 + (1-s)t v01 + s(1-t)v10 + st v11.
     const FloatP one(1.f);
-    return (one - s) * (one - t) * FloatP(m_v00) + (one - s) * t * FloatP(m_v01)
-           + s * (one - t) * FloatP(m_v10) + s * t * FloatP(m_v11);
+    return (one - s) * (one - t) * FloatP(v00_) + (one - s) * t * FloatP(v01_)
+           + s * (one - t) * FloatP(v10_) + s * t * FloatP(v11_);
 }
 
 void
@@ -64,20 +64,20 @@ BilerpFloatTexture::GetDuv(const DifferentialGeometryP &dg, FloatP *du,
                            FloatP *dv) const
 {
     FloatP s, t, dsdu, dtdu, dsdv, dtdv;
-    m_map.MapDuv(dg, &s, &t, &dsdu, &dtdu, &dsdv, &dtdv);
+    map_.MapDuv(dg, &s, &t, &dsdu, &dtdu, &dsdv, &dtdv);
     s = Fract(s);
     t = Fract(t);
-    const FloatP d(m_v00 + m_v11 - m_v01 - m_v10);
-    *du = dsdu * (FloatP(m_v10 - m_v00) + t * d)
-          + dtdu * (FloatP(m_v01 - m_v00) + s * d);
-    *dv = dsdv * (FloatP(m_v10 - m_v00) + t * d)
-          + dtdv * (FloatP(m_v01 - m_v00) + s * d);
+    const FloatP d(v00_ + v11_ - v01_ - v10_);
+    *du = dsdu * (FloatP(v10_ - v00_) + t * d)
+          + dtdu * (FloatP(v01_ - v00_) + s * d);
+    *dv = dsdv * (FloatP(v10_ - v00_) + t * d)
+          + dtdv * (FloatP(v01_ - v00_) + s * d);
 }
 
 std::optional<ValueRange>
 BilerpFloatTexture::Range() const
 {
-    const float c[4] = { m_v00, m_v01, m_v10, m_v11 };
+    const float c[4] = { v00_, v01_, v10_, v11_ };
     return ValueRange{ *std::min_element(c, c + 4),
                        *std::max_element(c, c + 4) };
 }
@@ -101,13 +101,13 @@ BilerpColorTexture::Evaluate(const DifferentialGeometryP &dg,
                              const SpectrumWavelengthsP &sw, MaskP) const
 {
     FloatP s, t;
-    m_map.Map(dg, &s, &t);
+    map_.Map(dg, &s, &t);
     s = Fract(s);
     t = Fract(t);
     const FloatP one(1.f);
-    const RGBColorP rgb = (one - s) * (one - t) * m_v00 + (one - s) * t * m_v01
-                          + s * (one - t) * m_v10 + s * t * m_v11;
-    return RGBToSmitsSPD(rgb, sw, m_isIlluminant);
+    const RGBColorP rgb = (one - s) * (one - t) * v00_ + (one - s) * t * v01_
+                          + s * (one - t) * v10_ + s * t * v11_;
+    return RGBToSmitsSPD(rgb, sw, isIlluminant_);
 }
 
 void
@@ -115,13 +115,13 @@ BilerpColorTexture::GetDuv(const DifferentialGeometryP &dg, FloatP *du,
                            FloatP *dv) const
 {
     FloatP s, t, dsdu, dtdu, dsdv, dtdv;
-    m_map.MapDuv(dg, &s, &t, &dsdu, &dtdu, &dsdv, &dtdv);
+    map_.MapDuv(dg, &s, &t, &dsdu, &dtdu, &dsdv, &dtdv);
     s = Fract(s);
     t = Fract(t);
     // Legacy reduces each RGB difference with Filter() for channel mean.
-    const FloatP d = (m_v00 + m_v11 - m_v01 - m_v10).Filter();
-    const FloatP d1 = (m_v10 - m_v00).Filter();
-    const FloatP d2 = (m_v01 - m_v00).Filter();
+    const FloatP d = (v00_ + v11_ - v01_ - v10_).Filter();
+    const FloatP d1 = (v10_ - v00_).Filter();
+    const FloatP d2 = (v01_ - v00_).Filter();
     *du = dsdu * (d1 + t * d) + dtdu * (d2 + s * d);
     *dv = dsdv * (d1 + t * d) + dtdv * (d2 + s * d);
 }

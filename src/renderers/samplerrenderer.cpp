@@ -60,7 +60,7 @@ struct WorkerState
 void
 SamplerRenderer::Render(const Scene &scene, SurfaceIntegrator &integrator)
 {
-    m_state.store(RenderState::Run);
+    state_.store(RenderState::Run);
 
     Film &film = scene.GetFilm();
     const Sampler &protoSampler = scene.GetSampler();
@@ -84,7 +84,7 @@ SamplerRenderer::Render(const Scene &scene, SurfaceIntegrator &integrator)
     const uint32_t totalPixels = pixelSampler.TotalPixels(fullTile);
     if (totalPixels == 0)
         {
-            m_state.store(RenderState::Done);
+            state_.store(RenderState::Done);
             return;
         }
 
@@ -119,7 +119,7 @@ SamplerRenderer::Render(const Scene &scene, SurfaceIntegrator &integrator)
                 [&]
                     {
                         uint32_t wpass = 0;
-                        while (m_state.load() != RenderState::Terminate)
+                        while (state_.load() != RenderState::Terminate)
                             {
                                 if (haltTime > 0
                                     && std::chrono::duration<double>(
@@ -147,22 +147,22 @@ SamplerRenderer::Render(const Scene &scene, SurfaceIntegrator &integrator)
                                 ++wpass;
                                 // RenderPass has returned, so the film is no
                                 // longer being written.
-                                if (m_state.load() == RenderState::Pause)
+                                if (state_.load() == RenderState::Pause)
                                     {
-                                        m_parked.store(
+                                        parked_.store(
                                             true, std::memory_order_release);
-                                        while (m_state.load()
+                                        while (state_.load()
                                                == RenderState::Pause)
                                             std::this_thread::sleep_for(
                                                 std::chrono::milliseconds(1));
-                                        m_parked.store(
+                                        parked_.store(
                                             false, std::memory_order_release);
                                     }
                             }
                     });
             integrator.End(scene);
-            if (m_state.load() != RenderState::Terminate)
-                m_state.store(RenderState::Done);
+            if (state_.load() != RenderState::Terminate)
+                state_.store(RenderState::Done);
             return;
         }
 
@@ -182,7 +182,7 @@ SamplerRenderer::Render(const Scene &scene, SurfaceIntegrator &integrator)
         };
     while (true)
         {
-            if (m_state.load() == RenderState::Terminate)
+            if (state_.load() == RenderState::Terminate)
                 break;
             // Claim a global ticket only when starting a new pass.
             if (!resuming)
@@ -204,7 +204,7 @@ SamplerRenderer::Render(const Scene &scene, SurfaceIntegrator &integrator)
 
             auto stop = [&]
                 {
-                    return m_state.load(std::memory_order_relaxed)
+                    return state_.load(std::memory_order_relaxed)
                                != RenderState::Run
                            || haltExpired();
                 };
@@ -235,7 +235,7 @@ SamplerRenderer::Render(const Scene &scene, SurfaceIntegrator &integrator)
                     });
 
             // All worker loops returned for this pass.
-            if (m_state.load() == RenderState::Terminate)
+            if (state_.load() == RenderState::Terminate)
                 break;
             resuming = !exhausted.load(std::memory_order_relaxed);
             if (exhausted.load(std::memory_order_relaxed))
@@ -247,20 +247,20 @@ SamplerRenderer::Render(const Scene &scene, SurfaceIntegrator &integrator)
 
             // Pause blocks until Resume, then continues the same pass with
             // the cursor where it stopped.
-            if (m_state.load() == RenderState::Pause)
+            if (state_.load() == RenderState::Pause)
                 {
-                    m_parked.store(true, std::memory_order_release);
-                    while (m_state.load() == RenderState::Pause)
+                    parked_.store(true, std::memory_order_release);
+                    while (state_.load() == RenderState::Pause)
                         std::this_thread::sleep_for(
                             std::chrono::milliseconds(1));
-                    m_parked.store(false, std::memory_order_release);
+                    parked_.store(false, std::memory_order_release);
                 }
         } // pass / pause loop
 
     integrator.End(scene);
     // Halt reached (or terminated): no longer rendering.
-    if (m_state.load() != RenderState::Terminate)
-        m_state.store(RenderState::Done);
+    if (state_.load() != RenderState::Terminate)
+        state_.store(RenderState::Done);
 }
 
 std::shared_ptr<Renderer>

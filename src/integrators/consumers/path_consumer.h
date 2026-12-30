@@ -116,7 +116,7 @@ class PathConsumer
   public:
     using Lanes = PathLanes;
 
-    PathConsumer(const TileCtx &c, const PathConfig &cfg) : ctx_(c), m_cfg(cfg)
+    PathConsumer(const TileCtx &c, const PathConfig &cfg) : ctx_(c), cfg_(cfg)
     {
     }
 
@@ -169,7 +169,7 @@ class PathConsumer
     void
     OnEvent(LaneCore &core, const Event &ev)
     {
-        m_mediumEvent = ev.scatter;
+        mediumEvent_ = ev.scatter;
         SWCSpectrumP &L = mL.L;
         SWCSpectrumP &throughput = core.beta;
         FloatP &alpha = mL.alpha;
@@ -190,15 +190,15 @@ class PathConsumer
         const MaskP miss = alive && ev.escape;
         if (any(miss))
             {
-                const MaskP envOn = MaskP(m_cfg.includeEnv);
+                const MaskP envOn = MaskP(cfg_.includeEnv);
                 const MaskP deepper = depth > Int32P(0);
                 MaskP envCount;
-                if (m_cfg.FULL_MIS)
+                if (cfg_.FULL_MIS)
                     envCount = miss && (envOn || deepper);
                 else
                     envCount
                         = miss
-                          && (MaskP(!m_cfg.NEE)
+                          && (MaskP(!cfg_.NEE)
                               || ((envOn || deepper) && mL.specularBounce));
                 if (ctx_.nLights > 0 && any(envCount))
                     {
@@ -212,7 +212,7 @@ class PathConsumer
                                 if (none(la))
                                     continue;
                                 FloatP envW(1.f);
-                                if (m_cfg.FULL_MIS && m_cfg.NEE)
+                                if (cfg_.FULL_MIS && cfg_.NEE)
                                     {
                                         // Direction-aware density: Pdf_L cannot
                                         // see the escape direction (no light
@@ -249,7 +249,7 @@ class PathConsumer
                 mL.zDepth = select(first, hit.t, mL.zDepth);
                 MaskP emCount
                     = hitMask && neq(hit.lightID, UInt32P(LUX_NO_LIGHT));
-                if (!m_cfg.FULL_MIS && m_cfg.NEE)
+                if (!cfg_.FULL_MIS && cfg_.NEE)
                     emCount = emCount && mL.specularBounce;
                 emCount = InActiveAreaGroup(ctx_, hit.lightID, emCount);
                 if (any(emCount))
@@ -258,7 +258,7 @@ class PathConsumer
                         const LightPtr al = enoki::gather<LightPtr>(
                             ctx_.areaPtrs.data(), hit.lightID, la);
                         FloatP emW(1.f);
-                        if (m_cfg.FULL_MIS && m_cfg.NEE)
+                        if (cfg_.FULL_MIS && cfg_.NEE)
                             {
                                 const FloatP pSel = enoki::gather<FloatP>(
                                     ctx_.lsD->areaPSel.data(), hit.lightID, la);
@@ -291,7 +291,7 @@ class PathConsumer
         const Int32P &bounce = mL.bounce;
         const SpectrumWavelengthsP &sw = core.sw;
 
-        const MaskP mediumEvent = m_mediumEvent;
+        const MaskP mediumEvent = mediumEvent_;
         const MaskP hitMask = ev.surface;
         const HitP &hit = ev.hit;
         const Vector3fP wo = -core.d;
@@ -303,11 +303,11 @@ class PathConsumer
         const VertexP vtx = MakeVertex(ev, valid, wo);
 
         // Depth limit.
-        alive &= !(valid && depth >= Int32P(m_cfg.maxDepth));
+        alive &= !(valid && depth >= Int32P(cfg_.maxDepth));
         const MaskP vtxAlive = valid && alive;
 
         // NEE.
-        if (m_cfg.NEE && ctx_.nLights > 0 && any(vtxAlive))
+        if (cfg_.NEE && ctx_.nLights > 0 && any(vtxAlive))
             {
                 const uint32_t nT = ctx_.lsD->TaskCount();
                 const DimsT dims = Dims();
@@ -340,7 +340,7 @@ class PathConsumer
                             const MaskP delta
                                 = IsDeltaLight(ctx_, lightIdx, la);
                             FloatP neeW(1.f);
-                            if (m_cfg.FULL_MIS)
+                            if (cfg_.FULL_MIS)
                                 neeW = select(delta, FloatP(1.f),
                                               misWeight(li.pdfL, de.ev.pdf));
                             L = L
@@ -363,11 +363,11 @@ class PathConsumer
                               select(mediumEvent, u2m.y(), u2s.y()));
             }
         const FloatP ucomp = src.Get1D(dims.base + UInt32P(1u));
-        m_urr = src.Get1D(dims.base + UInt32P(2u));
+        urr_ = src.Get1D(dims.base + UInt32P(2u));
 
-        SampleVertex(vtx, sw, u2.x(), u2.y(), ucomp, &m_sample, vtxAlive);
+        SampleVertex(vtx, sw, u2.x(), u2.y(), ucomp, &sample_, vtxAlive);
         // Zero pdf continuation kills the path.
-        alive &= !(vtxAlive && (m_sample.pdf <= FloatP(0.f)));
+        alive &= !(vtxAlive && (sample_.pdf <= FloatP(0.f)));
     }
 
     // Russian roulette per vertex.
@@ -377,13 +377,13 @@ class PathConsumer
         const MaskP rrActive = core.alive && (mL.depth > Int32P(RR_START));
         if (!any(rrActive))
             return;
-        const SWCSpectrumP tputF = select(m_mediumEvent, core.beta, m_sample.f);
+        const SWCSpectrumP tputF = select(mediumEvent_, core.beta, sample_.f);
         FloatP q;
-        if (m_cfg.rrEfficiency)
+        if (cfg_.rrEfficiency)
             q = min(FloatP(1.f), max(tputF, FloatP(0.f)));
         else
-            q = m_cfg.rrProb;
-        RussianRoulette(core.beta, core.alive, rrActive, q, m_urr);
+            q = cfg_.rrProb;
+        RussianRoulette(core.beta, core.alive, rrActive, q, urr_);
     }
 
     // Throughput, spawn ray, medium swap, counters and MIS state.
@@ -395,30 +395,29 @@ class PathConsumer
         Int32P &depth = mL.depth;
         Int32P &bounce = mL.bounce;
 
-        const MaskP mediumEvent = m_mediumEvent;
+        const MaskP mediumEvent = mediumEvent_;
         const MaskP hitMask = ev.surface;
         const MaskP valid = hitMask | mediumEvent;
 
         // throughput *= f on surviving lanes.
-        throughput = select(alive, throughput * m_sample.f, throughput);
+        throughput = select(alive, throughput * sample_.f, throughput);
 
         // A medium vertex is not specular when NEE is on; a surface vertex
         // takes the sampled lobe's flag.
-        const MaskP neeOn = MaskP(m_cfg.NEE);
+        const MaskP neeOn = MaskP(cfg_.NEE);
         mL.specularBounce
             = select(valid,
                      select(mediumEvent, mL.specularBounce && !neeOn,
-                            has_flag(m_sample.sampledType, BSDFType::Specular)),
+                            has_flag(sample_.sampledType, BSDFType::Specular)),
                      mL.specularBounce);
 
         // Branch the cone on the sampled lobe.
         const MaskP coneSpecular
-            = !mediumEvent
-              && has_flag(m_sample.sampledType, BSDFType::Specular);
+            = !mediumEvent && has_flag(sample_.sampledType, BSDFType::Specular);
         core.cone = Select(valid, NextCone(core.cone, coneSpecular), core.cone);
 
         // Spawn the continuation ray.
-        SpawnContinuation(core, ev, m_sample.wi, /*swapMedium=*/true);
+        SpawnContinuation(core, ev, sample_.wi, /*swapMedium=*/true);
 
         // Counters.
         bounce = select(valid, bounce + Int32P(1), bounce);
@@ -426,7 +425,7 @@ class PathConsumer
 
         mL.prevP = select(valid, ev.hit.p, mL.prevP);
         mL.prevN = select(valid, ev.dg.n, mL.prevN);
-        mL.prevPdf = select(valid, m_sample.pdf, mL.prevPdf);
+        mL.prevPdf = select(valid, sample_.pdf, mL.prevPdf);
         mL.prevRecvHasN
             = select(valid, RecvHasNormal(hitMask, ev.bsdf), mL.prevRecvHasN);
     }
@@ -462,12 +461,12 @@ class PathConsumer
   protected:
     // Derived consumers (SPPM eye pass) reuse the transport state.
     const TileCtx &ctx_;
-    const PathConfig &m_cfg;
+    const PathConfig &cfg_;
     PathLanes mL;
     // Transport state.
-    MaskP m_mediumEvent = MaskP(false);
-    BSDFSampleP m_sample;
-    FloatP m_urr = FloatP(0.f);
+    MaskP mediumEvent_ = MaskP(false);
+    BSDFSampleP sample_;
+    FloatP urr_ = FloatP(0.f);
 };
 
 } // namespace lux2

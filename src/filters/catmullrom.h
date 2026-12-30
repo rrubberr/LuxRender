@@ -36,17 +36,17 @@ struct PluginContext;
 class CatmullRomFilter : public Filter
 {
   public:
-    CatmullRomFilter(float xw, float yw) : m_xWidth(xw), m_yWidth(yw) {}
+    CatmullRomFilter(float xw, float yw) : xWidth_(xw), yWidth_(yw) {}
 
     float
     GetXWidth() const override
     {
-        return m_xWidth;
+        return xWidth_;
     }
     float
     GetYWidth() const override
     {
-        return m_yWidth;
+        return yWidth_;
     }
 
     // Separable 1D kernels.
@@ -98,7 +98,7 @@ class CatmullRomFilter : public Filter
                              enoki::select(x < 1.f, inner, outer));
     }
 
-    float m_xWidth, m_yWidth;
+    float xWidth_, yWidth_;
 };
 
 } // namespace lux2

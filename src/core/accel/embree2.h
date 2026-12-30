@@ -96,22 +96,22 @@ class EmbreeScene
     BBox
     WorldBound() const
     {
-        return m_bound;
+        return bound_;
     }
     size_t
     TriangleCount() const
     {
-        return m_triCount;
+        return triCount_;
     }
 
   private:
     static RTCDevice AcquireDevice();
 
-    RTCDevice m_device = nullptr; // borrowed
-    RTCScene m_scene = nullptr;   // owned
+    RTCDevice device_ = nullptr; // borrowed
+    RTCScene scene_ = nullptr;   // owned
 
-    size_t m_triCount = 0;
-    BBox m_bound;
+    size_t triCount_ = 0;
+    BBox bound_;
 
     // Global triangle index -> triRecords[g * TRI_WORDS + word].
     HugeVector<std::uint32_t> triRecords;

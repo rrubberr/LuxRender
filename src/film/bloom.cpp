@@ -67,20 +67,20 @@ BloomEffect::ApplyXYZ(std::vector<XYZColor> &xyz, const FilmEffectContext &ctx)
 
     const int w = ctx.xCount, h = ctx.yCount;
     // A deleted layer stays gone until an explicit update.
-    if (!m_haveLayer && !m_dirty)
+    if (!haveLayer_ && !dirty_)
         return;
-    if (m_dirty || m_layerW != w || m_layerH != h)
+    if (dirty_ || layerW_ != w || layerH_ != h)
         {
             RebuildLayer(xyz, ctx);
-            m_dirty = false;
-            m_haveLayer = true;
+            dirty_ = false;
+            haveLayer_ = true;
         }
 
     // Mix the cached layer in.
-    const float bw = m_weight;
+    const float bw = weight_;
     XYZColor *dst = xyz.data();
-    const XYZColor *src = m_layer.data();
-    const size_t n = m_layer.size();
+    const XYZColor *src = layer_.data();
+    const size_t n = layer_.size();
     tbb::parallel_for(tbb::blocked_range<size_t>(0, n),
                       [&](const tbb::blocked_range<size_t> &r)
                           {
@@ -96,23 +96,22 @@ BloomEffect::RebuildLayer(const std::vector<XYZColor> &src,
     const int w = ctx.xCount, h = ctx.yCount;
 
     // Image space extent of the effect, scaled by the full frame.
-    const int bloomSupport
-        = int(m_radius * float(std::max(ctx.xRes, ctx.yRes)));
+    const int bloomSupport = int(radius_ * float(std::max(ctx.xRes, ctx.yRes)));
     const int bloomWidth = bloomSupport / 2;
     if (bloomWidth < 1)
         {
             // Radius too small to blur so the layer equals the image.
-            m_layer = src;
-            m_layerW = w;
-            m_layerH = h;
+            layer_ = src;
+            layerW_ = w;
+            layerH_ = h;
             return;
         }
 
     const std::vector<float> table = BuildBloomTable(bloomWidth);
 
-    m_layer.assign(size_t(w) * size_t(h), XYZColor(0.f));
-    m_layerW = w;
-    m_layerH = h;
+    layer_.assign(size_t(w) * size_t(h), XYZColor(0.f));
+    layerW_ = w;
+    layerH_ = h;
 
     // Horizontal pass src -> layer.
     tbb::parallel_for(
@@ -122,7 +121,7 @@ BloomEffect::RebuildLayer(const std::vector<XYZColor> &src,
                 for (int y = rows.begin(); y < rows.end(); ++y)
                     {
                         const XYZColor *srow = src.data() + size_t(y) * w;
-                        XYZColor *lrow = m_layer.data() + size_t(y) * w;
+                        XYZColor *lrow = layer_.data() + size_t(y) * w;
                         for (int x = 0; x < w; ++x)
                             {
                                 const int x0
@@ -166,12 +165,12 @@ BloomEffect::RebuildLayer(const std::vector<XYZColor> &src,
                                         if (wt == 0.f)
                                             continue;
                                         sumWt += wt;
-                                        acc += m_layer[size_t(by) * w + x] * wt;
+                                        acc += layer_[size_t(by) * w + x] * wt;
                                     }
                                 col[y] = acc / sumWt;
                             }
                         for (int y = 0; y < h; ++y)
-                            m_layer[size_t(y) * w + x] = col[y];
+                            layer_[size_t(y) * w + x] = col[y];
                     }
             });
 }
@@ -182,28 +181,28 @@ BloomEffect::SetParameterValue(luxComponentParameters param, double value)
     switch (param)
         {
         case LUX_FILM_BLOOMRADIUS:
-            if (m_radius != float(value))
+            if (radius_ != float(value))
                 {
-                    m_radius = float(value);
-                    m_dirty = true;
+                    radius_ = float(value);
+                    dirty_ = true;
                 }
             break;
         case LUX_FILM_BLOOMWEIGHT:
             // Weight only affects the mix, not the layer itself.
-            m_weight = float(value);
+            weight_ = float(value);
             break;
         case LUX_FILM_UPDATEBLOOMLAYER:
             if (value != 0.f)
-                m_dirty = true;
+                dirty_ = true;
             break;
         case LUX_FILM_DELETEBLOOMLAYER:
             if (value != 0.f)
                 {
                     // Drop the layer and do not set dirty
-                    m_layer.clear();
-                    m_layerW = m_layerH = 0;
-                    m_haveLayer = false;
-                    m_dirty = false;
+                    layer_.clear();
+                    layerW_ = layerH_ = 0;
+                    haveLayer_ = false;
+                    dirty_ = false;
                 }
             break;
         default:
@@ -218,10 +217,10 @@ BloomEffect::TryGetParameterValue(luxComponentParameters param,
     switch (param)
         {
         case LUX_FILM_BLOOMRADIUS:
-            out = m_radius;
+            out = radius_;
             return true;
         case LUX_FILM_BLOOMWEIGHT:
-            out = m_weight;
+            out = weight_;
             return true;
         default:
             return false;

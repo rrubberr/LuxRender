@@ -153,8 +153,8 @@ GlossyMaterial::SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
             return;
         }
 
-    const Coeffs c = evaluateCoeffs(dg, sw, active, m_Kd, m_Ks, m_Ka, m_index,
-                                    m_depth, m_nu, m_nv);
+    const Coeffs c = evaluateCoeffs(dg, sw, active, Kd_, Ks_, Ka_, index_,
+                                    depth_, nu_, nv_);
     const SchlickDistribution md(c.roughness, c.anisotropy);
     const Frame fr = makeFrame(dg);
     const Vector3fP woL = fr.toLocal(wo);
@@ -201,7 +201,7 @@ GlossyMaterial::SampleF(const SpectrumWavelengthsP &sw, const Vector3fP &wo,
     f = f * modeJacobian(mode, st);
     const MaskP ok = active && (pdf > FloatP(0.f)) && (st > FloatP(0.f));
     f = select(ok, f, SWCSpectrumP(0.f));
-    f = applyEnergyCap(f, m_energyCap);
+    f = applyEnergyCap(f, energyCap_);
 
     enoki::masked(sample->wi, active) = wi;
     enoki::masked(sample->f, active) = f;
@@ -219,8 +219,8 @@ GlossyMaterial::Pdf(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
 {
     if (!(typeMask & uint32_t(BSDFType::GlossyReflection)))
         return FloatP(0.f);
-    const Coeffs c = evaluateCoeffs(dg, sw, active, m_Kd, m_Ks, m_Ka, m_index,
-                                    m_depth, m_nu, m_nv);
+    const Coeffs c = evaluateCoeffs(dg, sw, active, Kd_, Ks_, Ka_, index_,
+                                    depth_, nu_, nv_);
     const SchlickDistribution md(c.roughness, c.anisotropy);
     const Frame fr = makeFrame(dg);
     return blendPdf(md, fr.toLocal(wo), fr.toLocal(wi));
@@ -240,8 +240,8 @@ GlossyMaterial::Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
     if (!(typeMask & uint32_t(BSDFType::GlossyReflection)))
         return;
 
-    const Coeffs c = evaluateCoeffs(dg, sw, active, m_Kd, m_Ks, m_Ka, m_index,
-                                    m_depth, m_nu, m_nv);
+    const Coeffs c = evaluateCoeffs(dg, sw, active, Kd_, Ks_, Ka_, index_,
+                                    depth_, nu_, nv_);
     const SchlickDistribution md(c.roughness, c.anisotropy);
     const Frame fr = makeFrame(dg);
     // Legacy (sw, woW=light, wiW=eye, reverse=true).
@@ -254,7 +254,7 @@ GlossyMaterial::Eval(const SpectrumWavelengthsP &sw, const Vector3fP &wi,
     f = f * modeJacobian(mode, st);
     // BRDF wrong-side (st <= 0) evaluates to zero.
     f = select(st > FloatP(0.f), f, SWCSpectrumP(0.f));
-    f = applyEnergyCap(f, m_energyCap, MaskP(true), false);
+    f = applyEnergyCap(f, energyCap_, MaskP(true), false);
 
     enoki::masked(out->f, active) = f;
     // Mixture solid angle densities for MIS (forward pdf(wi|wo), reverse
