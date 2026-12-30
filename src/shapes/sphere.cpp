@@ -25,6 +25,7 @@
 #include "core/math/math.h"
 #include "core/paramset.h"
 #include "core/register.h"
+#include "shapes/paramgrid.h"
 
 #include <enoki/array.h>
 
@@ -50,85 +51,31 @@ SphereShape::SphereShape(const Transform &toWorld, float radius, float zMin,
 BBox
 SphereShape::WorldBound() const
 {
-    // Object space bound of the sphere.
-    const BBox ob(Point3f(-radius_, -radius_, zMin_),
-                  Point3f(radius_, radius_, zMax_));
-    // Transform the 8 corners and union.
-    BBox wb;
-    for (int i = 0; i < 8; ++i)
-        {
-            const Point3f c((i & 1) ? ob.pMax.x() : ob.pMin.x(),
-                            (i & 2) ? ob.pMax.y() : ob.pMin.y(),
-                            (i & 4) ? ob.pMax.z() : ob.pMin.z());
-            wb = Union(wb, toWorld_ * c);
-        }
-    return wb;
+    return TransformBound(toWorld_, Point3f(-radius_, -radius_, zMin_),
+                          Point3f(radius_, radius_, zMax_));
 }
 
 void
 SphereShape::Tessellate(const Transform & /*worldToCamera*/,
                         std::vector<TriangleDesc> &out) const
 {
-    const int NU = nu_, NV = nv_;
-    // Build the vertex/normal/uv grid and emit world space triangles.
-    std::vector<Point3f> P(static_cast<size_t>(NU) * NV);
-    std::vector<Normal3f> N(static_cast<size_t>(NU) * NV);
-    std::vector<UV> uv(static_cast<size_t>(NU) * NV);
-
-    for (int v = 0; v < NV; ++v)
+    auto eval = [this](float s, float t)
         {
-            for (int u = 0; u < NU; ++u)
-                {
-                    const float uu
-                        = static_cast<float>(u) / static_cast<float>(NU - 1);
-                    const float vv
-                        = static_cast<float>(v) / static_cast<float>(NV - 1);
-                    const float phi = uu * phiMax_;
-                    const float theta
-                        = thetaMin_ + vv * (thetaMax_ - thetaMin_);
-                    const float sinT = std::sin(theta), cosT = std::cos(theta);
-                    const float cosP = std::cos(phi), sinP = std::sin(phi);
-                    const size_t idx = static_cast<size_t>(v) * NU + u;
-                    P[idx] = Point3f(radius_ * sinT * cosP,
-                                     radius_ * sinT * sinP, radius_ * cosT);
-                    N[idx] = enoki::normalize(
-                        Normal3f(P[idx].x(), P[idx].y(), P[idx].z()));
-                    uv[idx] = UV(uu, vv);
-                }
-        }
-
-    auto VERT = [NU](int u, int v) { return static_cast<size_t>(v) * NU + u; };
-    for (int v = 0; v < NV - 1; ++v)
-        {
-            for (int u = 0; u < NU - 1; ++u)
-                {
-                    const size_t a = VERT(u, v), b = VERT(u + 1, v),
-                                 c = VERT(u + 1, v + 1), d = VERT(u, v + 1);
-                    TriangleDesc t1;
-                    t1.v0 = toWorld_ * P[a];
-                    t1.v1 = toWorld_ * P[b];
-                    t1.v2 = toWorld_ * P[c];
-                    t1.n0 = toWorld_ * N[a];
-                    t1.n1 = toWorld_ * N[b];
-                    t1.n2 = toWorld_ * N[c];
-                    t1.uv0 = uv[a];
-                    t1.uv1 = uv[b];
-                    t1.uv2 = uv[c];
-                    out.push_back(t1);
-
-                    TriangleDesc t2;
-                    t2.v0 = toWorld_ * P[a];
-                    t2.v1 = toWorld_ * P[c];
-                    t2.v2 = toWorld_ * P[d];
-                    t2.n0 = toWorld_ * N[a];
-                    t2.n1 = toWorld_ * N[c];
-                    t2.n2 = toWorld_ * N[d];
-                    t2.uv0 = uv[a];
-                    t2.uv1 = uv[c];
-                    t2.uv2 = uv[d];
-                    out.push_back(t2);
-                }
-        }
+            const float phi = s * phiMax_;
+            const float theta = GridLerp(thetaMin_, thetaMax_, t);
+            float sinT = std::sin(theta);
+            if (std::abs(sinT) < 1e-6f)
+                sinT = 0.f; // close the pole exactly
+            const float cosT = std::cos(theta);
+            const float c = std::cos(phi), sn = std::sin(phi);
+            GridVertex g;
+            g.p = Point3f(radius_ * sinT * c, radius_ * sinT * sn,
+                          radius_ * cosT);
+            g.n = enoki::normalize(Normal3f(g.p.x(), g.p.y(), g.p.z()));
+            g.uv = UV(s, t);
+            return g;
+        };
+    TessellateGrid(toWorld_, nu_, nv_, IsFullTurn(phiMax_), false, eval, out);
 }
 
 std::shared_ptr<Shape>
