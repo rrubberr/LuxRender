@@ -560,6 +560,10 @@ class FlexImageFilm : public Film
         // Indirect radiance estimate.
         HugeVector<float> iRGB;
         static constexpr size_t kIndStride = 3;
+        // Preserved indirect estimate from a resumed .flm.
+        HugeVector<float> iPrior;
+        // Weight of iPrior.
+        double iPriorWeight = 0.0;
         // Passes contributing to this set's iRGB estimate (snapshot
         // combine weight). Not a per-pixel buffer.
         uint64_t iPasses = 0;
@@ -570,7 +574,8 @@ class FlexImageFilm : public Film
         BufferSet() = default;
         BufferSet(const BufferSet &o)
             : bX(o.bX), bY(o.bY), bZ(o.bZ), bAlpha(o.bAlpha), bW(o.bW),
-              lXYZ(o.lXYZ), iRGB(o.iRGB), iPasses(o.iPasses),
+              lXYZ(o.lXYZ), iRGB(o.iRGB), iPrior(o.iPrior),
+              iPriorWeight(o.iPriorWeight), iPasses(o.iPasses),
               samples(o.samples.load(std::memory_order_relaxed))
         {
         }
@@ -586,6 +591,8 @@ class FlexImageFilm : public Film
                     bW = o.bW;
                     lXYZ = o.lXYZ;
                     iRGB = o.iRGB;
+                    iPrior = o.iPrior;
+                    iPriorWeight = o.iPriorWeight;
                     iPasses = o.iPasses;
                     samples.store(o.samples.load(std::memory_order_relaxed),
                                   std::memory_order_relaxed);

@@ -126,6 +126,8 @@ FlexImageFilm::Clear()
             std::fill(s.bW.begin(), s.bW.end(), 0.f);
             std::fill(s.lXYZ.begin(), s.lXYZ.end(), 0.f);
             std::fill(s.iRGB.begin(), s.iRGB.end(), 0.f);
+            std::fill(s.iPrior.begin(), s.iPrior.end(), 0.f);
+            s.iPriorWeight = 0.0;
             s.iPasses = 0;
             s.samples.store(0.0, std::memory_order_relaxed);
         }
@@ -227,6 +229,20 @@ FlexImageFilm::SetIndirectXYZ(const float *xyz3PerPixel)
     BufferSet &bs = Active();
     if (bs.iRGB.empty() || !xyz3PerPixel)
         return;
+    if (bs.iPriorWeight > 0.0 && !bs.iPrior.empty())
+        {
+            // The resumed prior (weight = its pass count at load) and
+            // this session's estimate (weight = passes completed so far).
+            const double wNew
+                = std::max<uint64_t>(bs.iPasses, 1u);
+            const float a
+                = float(bs.iPriorWeight / (bs.iPriorWeight + wNew));
+            const size_t n = bs.iRGB.size();
+            for (size_t i = 0; i < n; ++i)
+                bs.iRGB[i]
+                    = a * bs.iPrior[i] + (1.f - a) * xyz3PerPixel[i];
+            return;
+        }
     // Replace.
     std::memcpy(bs.iRGB.data(), xyz3PerPixel, bs.iRGB.size() * sizeof(float));
 }
@@ -299,6 +315,27 @@ FlexImageFilm::Merge(Film *other)
                     d.bZ[i] += s.bZ[i];
                     d.bAlpha[i] += s.bAlpha[i];
                     d.bW[i] += s.bW[i];
+                }
+            // lXYZ is a raw accumulator so sum it, and sum the sample
+            // counts that normalize CompositePixel.
+            if (!d.lXYZ.empty() && s.lXYZ.size() == d.lXYZ.size())
+                for (size_t i = 0; i < d.lXYZ.size(); ++i)
+                    d.lXYZ[i] += s.lXYZ[i];
+            AtomicFetchAdd(
+                d.samples, s.samples.load(std::memory_order_relaxed));
+            // iRGB is a normalized estimate: pass-weighted average.
+            if (!d.iRGB.empty() && s.iRGB.size() == d.iRGB.size())
+                {
+                    const double wNew = double(s.iPasses);
+                    if (wNew > 0.0)
+                        {
+                            const double wOld = double(d.iPasses);
+                            const float a = float(wOld / (wOld + wNew));
+                            for (size_t i = 0; i < d.iRGB.size(); ++i)
+                                d.iRGB[i]
+                                    = a * d.iRGB[i] + (1.f - a) * s.iRGB[i];
+                        }
+                    d.iPasses += s.iPasses;
                 }
         }
     // Depth is film level; sum the accumulators.
@@ -691,12 +728,25 @@ FlexImageFilm::CombineSnapshots(const std::vector<const std::byte *> &nodes)
                     d.bW = base.bW;
                     d.lXYZ = base.lXYZ;
                     gSamples += base.samples.load(std::memory_order_relaxed);
+                    // The resumed indirect estimate carries its own weight.
+                    const uint64_t baseIPasses = base.iPasses;
+                    d.iPasses += baseIPasses;
+                    const float ab = d.iPasses
+                                         ? float(double(baseIPasses) /
+                                                 double(d.iPasses))
+                                         : 0.f;
+                    if (!base.iRGB.empty() && base.iRGB.size() == d.iRGB.size())
+                        for (size_t i = 0; i < d.iRGB.size(); ++i)
+                            d.iRGB[i] = ab * base.iRGB[i];
+                    else
+                        std::fill(d.iRGB.begin(), d.iRGB.end(), 0.f);
                 }
             else
-                ForEachSummed(d, [](auto &v)
-                              { std::fill(v.begin(), v.end(), 0.f); });
-            // iRGB is a per-pass estimate; the base contributes none.
-            std::fill(d.iRGB.begin(), d.iRGB.end(), 0.f);
+                {
+                    ForEachSummed(d, [](auto &v)
+                                  { std::fill(v.begin(), v.end(), 0.f); });
+                    std::fill(d.iRGB.begin(), d.iRGB.end(), 0.f);
+                }
             d.samples.store(gSamples, std::memory_order_relaxed);
 
             for (size_t k = 0; k < cur.size(); ++k)
@@ -1395,6 +1445,9 @@ FlexImageFilm::WriteFilmDataToStream(std::ostream &os) const
                 gw.writeU32(hasInd);
                 if (hasInd)
                     gw.writeFloats(s.iRGB.data(), s.iRGB.size());
+                // The estimate's weight, so combining files averages by
+                // pass count instead of summing.
+                gw.writeU64(s.iPasses);
             }
         const std::uint32_t hasZ = zV_.empty() ? 0u : 1u;
         gw.writeU32(hasZ);
@@ -1645,30 +1698,47 @@ FlexImageFilm::MergeFilmFromStream(std::istream &stream)
                             itmp.assign(nPix * BufferSet::kIndStride, 0.f);
                             if (!gr.readFloats(itmp.data(), itmp.size()))
                                 return;
-                            if (g < nsets && !groups_[g].iRGB.empty())
+                        }
+                    // The estimate's pass count always trails the payload.
+                    std::uint64_t fileIPasses = 0;
+                    if (!gr.ReadU64(fileIPasses))
+                        return;
+                    if (hasInd && g < nsets && !groups_[g].iRGB.empty())
+                        {
+                            BufferSet &d = groups_[g];
+                            HugeVector<float> &ir = d.iRGB;
+                            const size_t n = std::min(
+                                nPix * BufferSet::kIndStride, ir.size());
+                            // iRGB is a normalized estimate so combine as a
+                            // pass count weighted average.
+                            const double wOld = double(d.iPasses);
+                            const double wNew = double(fileIPasses);
+                            if (wOld + wNew > 0.0)
                                 {
-                                    HugeVector<float> &ir = groups_[g].iRGB;
-                                    const size_t n = std::min(
-                                        nPix * BufferSet::kIndStride,
-                                        ir.size());
+                                    const float a
+                                        = float(wOld / (wOld + wNew));
                                     for (size_t i = 0; i < n; ++i)
-                                        ir[i] += itmp[i];
-                                    // Undo the legacy-block fold: beauty was
-                                    // written with indirect baked in
-                                    // (bX += iRGB*w).
-                                    BufferSet &d = groups_[g];
-                                    const float *wf = wSnap[g].data();
-                                    const size_t np
-                                        = std::min(nPix, d.bX.size());
-                                    for (size_t i = 0; i < np; ++i)
-                                        {
-                                            const float *ip = &itmp[i
-                                                    * BufferSet::kIndStride];
-                                            const float ww = wf[i];
-                                            d.bX[i] -= ip[0] * ww;
-                                            d.bY[i] -= ip[1] * ww;
-                                            d.bZ[i] -= ip[2] * ww;
-                                        }
+                                        ir[i] = a * ir[i] + (1.f - a) * itmp[i];
+                                }
+                            else
+                                for (size_t i = 0; i < n; ++i)
+                                    ir[i] = itmp[i];
+                            d.iPasses += fileIPasses;
+                            // Preserve the merged estimate.
+                            d.iPrior = d.iRGB;
+                            d.iPriorWeight = double(d.iPasses);
+                            // Undo the legacy fold where beauty was written
+                            // with indirect baked in (bX += iRGB*w).
+                            const float *wf = wSnap[g].data();
+                            const size_t np = std::min(nPix, d.bX.size());
+                            for (size_t i = 0; i < np; ++i)
+                                {
+                                    const float *ip
+                                        = &itmp[i * BufferSet::kIndStride];
+                                    const float ww = wf[i];
+                                    d.bX[i] -= ip[0] * ww;
+                                    d.bY[i] -= ip[1] * ww;
+                                    d.bZ[i] -= ip[2] * ww;
                                 }
                         }
                 }

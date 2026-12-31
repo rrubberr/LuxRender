@@ -68,6 +68,11 @@ WriteU32(std::ostream &os, std::uint32_t v)
     PutRaw(os, &v, sizeof v);
 }
 void
+WriteU64(std::ostream &os, std::uint64_t v)
+{
+    PutRaw(os, &v, sizeof v);
+}
+void
 WriteF32(std::ostream &os, float v)
 {
     PutRaw(os, &v, sizeof v);
@@ -85,6 +90,11 @@ ReadI32(std::istream &is, std::int32_t &v)
 }
 bool
 ReadU32(std::istream &is, std::uint32_t &v)
+{
+    return GetRaw(is, &v, sizeof v);
+}
+bool
+ReadU64(std::istream &is, std::uint64_t &v)
 {
     return GetRaw(is, &v, sizeof v);
 }
@@ -179,6 +189,11 @@ GzipWriter::writeU32(std::uint32_t v)
     write(&v, sizeof v);
 }
 void
+GzipWriter::writeU64(std::uint64_t v)
+{
+    write(&v, sizeof v);
+}
+void
 GzipWriter::writeFloats(const float *src, std::size_t count)
 {
     if (!ok_ || !src || count == 0)
@@ -268,6 +283,11 @@ GzipReader::ReadI32(std::int32_t &v)
 }
 bool
 GzipReader::ReadU32(std::uint32_t &v)
+{
+    return read(&v, sizeof v);
+}
+bool
+GzipReader::ReadU64(std::uint64_t &v)
 {
     return read(&v, sizeof v);
 }

@@ -65,11 +65,13 @@ enum BufferType : std::int32_t
 // Scalar IO.
 void WriteI32(std::ostream &os, std::int32_t v);
 void WriteU32(std::ostream &os, std::uint32_t v);
+void WriteU64(std::ostream &os, std::uint64_t v);
 void WriteF32(std::ostream &os, float v);
 void WriteF64(std::ostream &os, double v);
 
 bool ReadI32(std::istream &is, std::int32_t &v);
 bool ReadU32(std::istream &is, std::uint32_t &v);
+bool ReadU64(std::istream &is, std::uint64_t &v);
 bool ReadF32(std::istream &is, float &v);
 bool ReadF64(std::istream &is, double &v);
 
@@ -88,6 +90,7 @@ class GzipWriter
     void writeF32(float v);
     void writeF64(double v);
     void writeU32(std::uint32_t v);
+    void writeU64(std::uint64_t v);
     void writeFloats(const float *src, std::size_t count);
     bool
     ok() const
@@ -123,6 +126,7 @@ class GzipReader
     // Scalar reads.
     bool ReadI32(std::int32_t &v);
     bool ReadU32(std::uint32_t &v);
+    bool ReadU64(std::uint64_t &v);
     bool ReadF32(float &v);
     bool ReadF64(double &v);
     // Bulk float read.
