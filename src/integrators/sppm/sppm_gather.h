@@ -270,7 +270,7 @@ template <class Policy> class GatherKernel
     {
         alignas(64) uint32_t all[SimdLanes];
         for (unsigned i = 0; i < unsigned(SimdLanes); ++i)
-            all[i] = i;
+            all[i] = base + i;
         const unsigned bits
             = LaneBits((UInt32P(base) + enoki::arange<UInt32P>())
                        < UInt32P(cfg_.hits->Size()));
