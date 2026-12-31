@@ -150,6 +150,8 @@ class NodeSession
     std::shared_ptr<FlexImageFilm> master_;
     // Built to report WholeFrame()/PhotonsPerPass() for statistics.
     std::shared_ptr<SurfaceIntegrator> integrator_;
+    // Read the per-pass batch (SampleCount) for pass counter seeding on resume.
+    std::shared_ptr<Sampler> samplerProto_;
     bool prepared_ = false;
     RenderStatistics *stats_ = nullptr; // owned by Context2, may be null
 

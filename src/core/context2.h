@@ -31,7 +31,6 @@
 #include "core/math/transform_stack.h"
 
 #include <atomic>
-#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -187,6 +186,18 @@ class Context2
     ResumeFlmOverride() const
     {
         return resumeFlmOverride_;
+    }
+
+    // Set by a NUMA worker before parse to skip the resume merge.
+    void
+    SetSuppressFilmResume(bool s)
+    {
+        suppressFilmResume_ = s;
+    }
+    bool
+    SuppressFilmResume() const
+    {
+        return suppressFilmResume_;
     }
 
     // Reproducibility flags.
@@ -371,6 +382,8 @@ class Context2
     std::string sceneFile_;
     // Non empty forces the committed film to resume from this .flm path.
     std::string resumeFlmOverride_;
+    // When true the committed film must not merge a resume .flm.
+    bool suppressFilmResume_ = false;
     uint64_t baseSeed_ = 0;
     bool hasBaseSeed_ = false;
     std::unique_ptr<NodeSession> session_;

@@ -1,9 +1,9 @@
 # Main Scene File
 
-Renderer "sampler"
+Renderer "sppm"
 
 Sampler "lowdiscrepancy"
-	"integer pixelsamples" [16]
+	"integer pixelsamples" [64]
 	"string pixelsampler" ["lowdiscrepancy"]
 	"bool noiseaware" ["false"]
 
@@ -11,15 +11,25 @@ Accelerator "embree"
 	"bool highquality" ["true"]
 	"bool robust" ["true"]
 
-SurfaceIntegrator "bidirectional"
-	"integer eyedepth" [8]
-	"integer lightdepth" [8]
-	"integer lightraycount" [1]
-	"float eyerrthreshold" [0.000000000000000]
-	"float lightrrthreshold" [0.000000000000000]
-	"string lightpathstrategy" ["auto"]
-	"integer shadowraycount" [1]
-	"string lightstrategy" ["auto"]
+SurfaceIntegrator "sppm"
+	"integer maxeyedepth" [4]
+	"integer maxphotondepth" [1]
+	"integer photonperpass" [100000]
+	"integer hitpointperpass" [0]
+	"float startradius" [2.000000000000000]
+	"float alpha" [0.899999976158142]
+	"bool includeenvironment" ["false"]
+	"bool directlightsampling" ["false"]
+	"bool storeglossy" ["false"]
+	"bool useproba" ["true"]
+	"integer wavelengthstratificationpasses" [8]
+	"string lookupaccel" ["parallelhashgrid"]
+	"float parallelhashgridspare" [1.000000000000000]
+	"integer schedulerblocksize" [1000]
+	"float photonpowerclamp" [0.000000000000000]
+	"float photonemissionclamp" [0.000000000000000]
+	"string pixelsampler" ["hilbert"]
+	"string photonsampler" ["halton"]
 
 VolumeIntegrator "multi"
 
@@ -56,7 +66,7 @@ Film "fleximage"
 	"string write_exr_zbuf_normalizationtype" ["None"]
 	"bool write_exr" ["true"]
 	"string write_exr_channels" ["RGB"]
-	"bool write_png" ["true"]
+	"bool write_png" ["false"]
 	"string write_png_channels" ["RGB"]
 	"bool write_png_16bit" ["false"]
 	"bool write_tga" ["false"]
@@ -65,7 +75,9 @@ Film "fleximage"
 	"integer displayinterval" [10]
 	"integer writeinterval" [180]
 	"integer flmwriteinterval" [900]
-	"integer haltspp" [64]
+	"integer haltspp" [8192]
+	"bool bm3d_enabled" ["true"]
+	"float bm3d_strength" [1.000000000000000]
 	"integer variancerejection_k" [10]
 	"integer variancerejectionwarmup" [0]
 	"integer tilecount" [0]
@@ -85,7 +97,7 @@ AttributeBegin #  "Blue"
 
 Transform [1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 0.000000000000000 0.500000000000000 -0.500000000000000 2.100000143051147 1.000000000000000]
 
-LightGroup "Blue"
+LightGroup "default"
 
 NamedMaterial "Blue"
 
@@ -108,7 +120,7 @@ AttributeBegin #  "Green"
 
 Transform [1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 0.000000000000000 -0.500000000000000 -0.500000000000000 2.100000143051147 1.000000000000000]
 
-LightGroup "Green"
+LightGroup "default"
 
 NamedMaterial "Green"
 
@@ -131,7 +143,7 @@ AttributeBegin #  "White"
 
 Transform [1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 0.000000000000000 0.500000000000000 0.500000000000000 2.100000143051147 1.000000000000000]
 
-LightGroup "White"
+LightGroup "default"
 
 NamedMaterial "White"
 
@@ -154,7 +166,7 @@ AttributeBegin #  "Red"
 
 Transform [1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 0.000000000000000 -0.500000000000000 0.500000000000000 2.100000143051147 1.000000000000000]
 
-LightGroup "Red"
+LightGroup "default"
 
 NamedMaterial "Red"
 

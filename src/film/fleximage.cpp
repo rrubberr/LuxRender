@@ -21,17 +21,13 @@
 
 #include "film/fleximage.h"
 
-#include "film/aberration.h"
-#include "film/bloom.h"
 #include "film/cameraresponse.h"
 #include "film/flmio.h"
-#include "film/vignetting.h"
 #include "core/color/color.h"
 #include "core/color/colorsystem.h"
 #include "core/dynload.h"
 #include "core/film_effect.h"
 #include "core/imageio/exrio.h"
-#include "core/math/math.h"
 #include "core/paramset.h"
 #include "core/imageio/pngio.h"
 #include "core/register.h"
@@ -41,7 +37,6 @@
 #include <cassert>
 #include <cerrno>
 #include <cfloat>
-#include <cmath>
 #include <cstdio>
 #include <cstddef>
 #include <cstring>
@@ -132,8 +127,29 @@ FlexImageFilm::Clear()
             std::fill(s.lXYZ.begin(), s.lXYZ.end(), 0.f);
             std::fill(s.iRGB.begin(), s.iRGB.end(), 0.f);
             s.iPasses = 0;
+            s.samples.store(0.0, std::memory_order_relaxed);
         }
     totalCommitted_.store(0.0, std::memory_order_relaxed);
+}
+
+// Derive the per-group halt target T and the effective total from the
+// haltspp, group count, and sampler grain.
+void
+FlexImageFilm::ConfigureHalt(int authoredHaltspp, int groupCount, int grain)
+{
+    sppGrain_ = grain;
+    const int N = std::max(1, groupCount);
+    if (authoredHaltspp > 0 && grain > 0)
+        {
+            const int perRaw = (authoredHaltspp + N * grain - 1) / (N * grain);
+            perGroupHaltSpp_ = perRaw * grain;
+            haltspp_ = N * perGroupHaltSpp_;
+        }
+    else
+        {
+            perGroupHaltSpp_ = authoredHaltspp;
+            haltspp_ = authoredHaltspp;
+        }
 }
 
 // Each sample writes its generating pixel once; reconstruction
@@ -351,9 +367,7 @@ FlexImageFilm::GetPixelNormalized(int x, int y, float xyz[3],
 
     const SnapshotColor sc = MakeSnapshotColor();
     float a = 0.f;
-    const double eyeSamples = totalCommitted_.load(std::memory_order_relaxed);
-    const float invP = eyeSamples > 0.0 ? float(1.0 / eyeSamples) : 0.f;
-    const XYZColor c = CompositePixel(groups_, sc, idx, a, invP);
+    const XYZColor c = CompositePixel(groups_, sc, idx, a);
     xyz[0] = c[0];
     xyz[1] = c[1];
     xyz[2] = c[2];
@@ -483,8 +497,8 @@ FlexImageFilm::MakeSnapshotColor() const
 
 XYZColor
 FlexImageFilm::CompositePixel(const std::vector<BufferSet> &sets,
-                              const SnapshotColor &sc, size_t idx, float &alpha,
-                              float invP) const
+                              const SnapshotColor &sc, size_t idx,
+                              float &alpha) const
 {
     // For G == 1 with an identity convert this reduces to bX/W.
     XYZColor acc(0.f);
@@ -507,7 +521,7 @@ FlexImageFilm::CompositePixel(const std::vector<BufferSet> &sets,
             acc += GroupConvertIsIdentity(g) ? c : sc.converts[g].Adapt(c);
         }
     // Light tracing contribution.
-    if (invP > 0.f && !sets.empty() && !sets[0].lXYZ.empty())
+    if (!sets.empty() && !sets[0].lXYZ.empty())
         {
             for (size_t g = 0; g < sets.size(); ++g)
                 {
@@ -516,11 +530,15 @@ FlexImageFilm::CompositePixel(const std::vector<BufferSet> &sets,
                     const BufferSet &s = sets[g];
                     if (s.lXYZ.empty())
                         continue;
+                    const double ns = s.samples.load(std::memory_order_relaxed);
+                    if (ns <= 0.0)
+                        continue;
+                    const float inv = float(1.0 / ns);
                     const float *p = &s.lXYZ[idx * BufferSet::kStride];
                     const float lx = p[BufferSet::LX];
                     const float ly = p[BufferSet::LY];
                     const float lz = p[BufferSet::LZ];
-                    XYZColor lc(lx * invP, ly * invP, lz * invP);
+                    XYZColor lc(lx * inv, ly * inv, lz * inv);
                     acc += GroupConvertIsIdentity(g) ? lc
                                                      : sc.converts[g].Adapt(lc);
                 }
@@ -595,6 +613,7 @@ FlexImageFilm::SnapshotBytes() const
     for (const BufferSet &s : groups_)
         {
             bytes += sizeof(uint64_t); // iPasses
+            bytes += sizeof(double);   // samples
             ForEachSummed(s,
                           [&](auto &v) { bytes += v.size() * sizeof(float); });
             bytes += s.iRGB.size() * sizeof(float);
@@ -615,6 +634,8 @@ FlexImageFilm::ExportSnapshot(std::byte *p) const
     for (const BufferSet &s : groups_)
         {
             put(&s.iPasses, sizeof s.iPasses);
+            const double samples = s.samples.load(std::memory_order_relaxed);
+            put(&samples, sizeof samples);
             ForEachSummed(s, [&](auto &v)
                               { put(v.data(), v.size() * sizeof(float)); });
             put(s.iRGB.data(), s.iRGB.size() * sizeof(float));
@@ -626,27 +647,57 @@ FlexImageFilm::ExportSnapshot(std::byte *p) const
 }
 
 void
+FlexImageFilm::CaptureResumeBase()
+{
+    // Only meaningful once, right after the master resumes. Workers render
+    // clean and export pure increments; CombineSnapshots adds them to this
+    // base so the resumed beauty is weighted exactly once.
+    resumeBaseTotal_ = totalCommitted_.load(std::memory_order_relaxed);
+    resumeBase_ = groups_;
+}
+
+void
 FlexImageFilm::CombineSnapshots(const std::vector<const std::byte *> &nodes)
 {
     std::lock_guard<std::mutex> lock(writeMutex_);
     std::vector<const std::byte *> cur(nodes.begin(), nodes.end());
 
-    // Snapshots are cumulative, so rebuild the master from scratch.
-    double total = 0;
+    // The master holds the resumed base; worker snapshots are increments.
+    double total = resumeBaseTotal_;
     for (auto &p : cur)
         total += Take<double>(p);
     totalCommitted_.store(total, std::memory_order_relaxed);
 
     std::vector<uint64_t> passes(cur.size());
-    for (BufferSet &d : groups_)
+    for (size_t gi = 0; gi < groups_.size(); ++gi)
         {
+            BufferSet &d = groups_[gi];
             d.iPasses = 0;
+            double gSamples = 0.0;
             for (size_t k = 0; k < cur.size(); ++k)
-                d.iPasses += passes[k] = Take<uint64_t>(cur[k]);
+                {
+                    d.iPasses += passes[k] = Take<uint64_t>(cur[k]);
+                    gSamples += Take<double>(cur[k]);
+                }
 
-            ForEachSummed(d,
-                          [](auto &v) { std::fill(v.begin(), v.end(), 0.f); });
+            // Seed from the resumed base (beauty/light sums), else zero.
+            if (gi < resumeBase_.size())
+                {
+                    const BufferSet &base = resumeBase_[gi];
+                    d.bX = base.bX;
+                    d.bY = base.bY;
+                    d.bZ = base.bZ;
+                    d.bAlpha = base.bAlpha;
+                    d.bW = base.bW;
+                    d.lXYZ = base.lXYZ;
+                    gSamples += base.samples.load(std::memory_order_relaxed);
+                }
+            else
+                ForEachSummed(d, [](auto &v)
+                              { std::fill(v.begin(), v.end(), 0.f); });
+            // iRGB is a per-pass estimate; the base contributes none.
             std::fill(d.iRGB.begin(), d.iRGB.end(), 0.f);
+            d.samples.store(gSamples, std::memory_order_relaxed);
 
             for (size_t k = 0; k < cur.size(); ++k)
                 {
@@ -747,13 +798,9 @@ FlexImageFilm::BuildDisplayImage(std::vector<RGBColor> &rgb,
     // One color setup for the whole snapshot.
     const SnapshotColor sc = MakeSnapshotColor();
 
-    // Scale light tracing splats by 1/(total eye samples).
-    const double eyeSamples = totalCommitted_.load(std::memory_order_relaxed);
-    const float invP = (eyeSamples > 0.0) ? float(1.0 / eyeSamples) : 0.f;
-
     std::vector<XYZColor> xyz(nPix, XYZColor(0.f));
     for (size_t i = 0; i < nPix; ++i)
-        xyz[i] = CompositePixel(sets, sc, i, alpha[i], invP);
+        xyz[i] = CompositePixel(sets, sc, i, alpha[i]);
 
     // Recover straight color for the tonemapper.
     if (premultiplyAlpha_)
@@ -950,17 +997,43 @@ FlexImageFilm::WriteGroupEXR(const std::vector<BufferSet> &sets) const
             if (bakeGroupState_)
                 baked = ComputeConvert(cs, white, gmod_[g]);
             std::vector<float> r(nPix), gg(nPix), bb(nPix);
+            // Match CompositePixel.
+            const double ns = s.samples.load(std::memory_order_relaxed);
+            const float lInv = ns > 0.0 ? float(1.0 / ns) : 0.f;
             for (size_t i = 0; i < nPix; ++i)
                 {
                     const float w = s.bW[i];
-                    if (w == 0.f)
+                    XYZColor xyz(0.f);
+                    if (w != 0.f)
+                        {
+                            const float inv = 1.f / w;
+                            xyz = XYZColor(s.bX[i] * inv, s.bY[i] * inv,
+                                           s.bZ[i] * inv);
+                        }
+                    if (!s.lXYZ.empty() && lInv > 0.f)
+                        {
+                            const float *lp
+                                = &s.lXYZ[i * BufferSet::kStride];
+                            xyz += XYZColor(lp[BufferSet::LX] * lInv,
+                                            lp[BufferSet::LY] * lInv,
+                                            lp[BufferSet::LZ] * lInv);
+                        }
+                    if (!s.iRGB.empty())
+                        {
+                            // Holds XYZ despite the name.
+                            const float *ip
+                                = &s.iRGB[i * BufferSet::kIndStride];
+                            xyz += XYZColor(ip[0], ip[1], ip[2]);
+                        }
+                    if (w == 0.f && xyz[0] == 0.f && xyz[1] == 0.f
+                        && xyz[2] == 0.f)
                         continue;
-                    const float inv = 1.f / w;
-                    XYZColor xyz(s.bX[i] * inv, s.bY[i] * inv, s.bZ[i] * inv);
                     if (baked)
                         xyz = baked->Adapt(xyz);
                     RGBColor rgb = cs.ToRGB(xyz); // raw radiance
-                    const float a = premultiplyAlpha_ ? 1.f : s.bAlpha[i] * inv;
+                    const float a = w != 0.f && !premultiplyAlpha_
+                                        ? s.bAlpha[i] / w
+                                        : 1.f;
                     r[i] = rgb[0] * a;
                     gg[i] = rgb[1] * a;
                     bb[i] = rgb[2] * a;
@@ -1253,9 +1326,6 @@ FlexImageFilm::WriteFilmDataToStream(std::ostream &os) const
             addString(LUX_FILM_LG_NAME, g);
         }
 
-    const double total = totalCommitted_.load(std::memory_order_relaxed);
-    const float invP = total > 0.0 ? float(1.0 / total) : 0.f;
-
     GzipWriter gw(os, 4);
     WriteHeader(gw, h);
     if (!gw.ok())
@@ -1268,8 +1338,11 @@ FlexImageFilm::WriteFilmDataToStream(std::ostream &os) const
     for (size_t g = 0; g < groups_.size(); ++g)
         {
             const BufferSet &s = groups_[g];
-            // Group 0 carries the total eye samples; extra groups write 0.
-            gw.writeF64(g == 0 ? total : 0.0);
+            // Each group carries its committed sample count.
+            const double gSamples = s.samples.load(std::memory_order_relaxed);
+            gw.writeF64(gSamples);
+            // Light splats accumulate only during this group's passes!
+            const float invP = gSamples > 0.0 ? float(1.0 / gSamples) : 0.f;
 
             const bool hasLight = !s.lXYZ.empty();
             const size_t n = std::min(nPix, s.bX.size());
@@ -1297,6 +1370,32 @@ FlexImageFilm::WriteFilmDataToStream(std::ostream &os) const
                 row[i] = 0.f;
             gw.writeFloats(row.data(), nPix * 5);
         }
+
+    // Lux2 extension: discrete light groups and depth.
+    {
+        gw.writeU32(flmio::kExtMagic);
+        gw.writeU32(flmio::kExtVersion);
+        gw.writeU32(static_cast<std::uint32_t>(groups_.size()));
+        for (const BufferSet &s : groups_)
+            {
+                const std::uint32_t hasLight = s.lXYZ.empty() ? 0u : 1u;
+                gw.writeU32(hasLight);
+                if (hasLight)
+                    gw.writeFloats(s.lXYZ.data(), s.lXYZ.size());
+                const std::uint32_t hasInd = s.iRGB.empty() ? 0u : 1u;
+                gw.writeU32(hasInd);
+                if (hasInd)
+                    gw.writeFloats(s.iRGB.data(), s.iRGB.size());
+            }
+        const std::uint32_t hasZ = zV_.empty() ? 0u : 1u;
+        gw.writeU32(hasZ);
+        if (hasZ)
+            {
+                gw.writeU32(static_cast<std::uint32_t>(zV_.size()));
+                gw.writeFloats(zV_.data(), zV_.size());
+                gw.writeFloats(zW_.data(), zW_.size());
+            }
+    }
     return gw.ok();
 }
 
@@ -1419,10 +1518,18 @@ FlexImageFilm::MergeFilmFromStream(std::istream &stream)
     const size_t nPix = size_t(xCount_) * size_t(yCount_);
     const size_t nsets = std::min(groups_.size(), size_t(h.numGroups));
     double maxSamples = 0.0;
+    // Sum of counts for groups present in BOTH file and film.
     double totalReceived = 0.0;
+    // The file's whole-film sample count.
+    double fileTotal = 0.0;
+    // The file's per-group sample counts.
+    std::vector<double> fileSamples(size_t(h.numGroups), 0.0);
     // Legacy is INTERLEAVED per pixel.
     std::vector<float> plane;
     plane.resize(nPix * 5);
+    // Per-group payload weight, so the extension can unfold the
+    // baked light (bX -= lXYZ*invP_file*w).
+    std::vector<std::vector<float>> wSnap;
 
     for (size_t g = 0; g < nsets; ++g)
         {
@@ -1431,8 +1538,12 @@ FlexImageFilm::MergeFilmFromStream(std::istream &stream)
                 return 0.0;
             maxSamples = std::max(maxSamples, samples);
             totalReceived += samples;
+            fileTotal += samples;
+            fileSamples[g] = samples;
 
             BufferSet &d = groups_[g];
+            // Restore this group's count.
+            AtomicFetchAdd(d.samples, samples);
             // Resolution was validated, so every beauty buffer is nPix long.
             if (!gr.readFloats(plane.data(), nPix * 5))
                 return 0.0;
@@ -1446,6 +1557,14 @@ FlexImageFilm::MergeFilmFromStream(std::istream &stream)
                     d.bAlpha[i] += px[3];
                     d.bW[i] += px[4];
                 }
+            if (!d.lXYZ.empty())
+                {
+                    wSnap.resize(g + 1);
+                    std::vector<float> &ws = wSnap[g];
+                    ws.assign(nPix, 0.f);
+                    for (size_t i = 0; i < n; ++i)
+                        ws[i] = plane[i * 5 + 4];
+                }
         }
     // Skip any groups present in the file but not in this film.
     for (size_t g = nsets; g < h.numGroups; ++g)
@@ -1453,11 +1572,101 @@ FlexImageFilm::MergeFilmFromStream(std::istream &stream)
             double samples = 0.0;
             if (!gr.ReadF64(samples))
                 break;
+            fileTotal += samples;
+            fileSamples[g] = samples;
             const size_t floats = nPix * 5;
             plane.resize(floats);
             if (!gr.readFloats(plane.data(), floats))
                 break;
         }
+
+    // Lux2 extension: discrete light groups and depth.
+    auto readExtension = [&]
+        {
+            std::uint32_t extMagic = 0;
+            if (!gr.ReadU32(extMagic) || extMagic != flmio::kExtMagic)
+                return;
+            std::uint32_t extVer = 0, extGroups = 0;
+            if (!gr.ReadU32(extVer) || !gr.ReadU32(extGroups))
+                return;
+            const float invPf = fileTotal > 0.0 ? float(1.0 / fileTotal) : 0.f;
+            std::vector<float> ltmp, itmp;
+            for (std::uint32_t g = 0; g < extGroups; ++g)
+                {                    std::uint32_t hasLight = 0;
+                    if (!gr.ReadU32(hasLight))
+                        return;
+                    if (hasLight)
+                        {
+                            ltmp.assign(nPix * BufferSet::kStride, 0.f);
+                            if (!gr.readFloats(ltmp.data(), ltmp.size()))
+                                return;
+                            // Unfold only when this film tracks light.
+                            if (g < nsets && !groups_[g].lXYZ.empty())
+                                {
+                                    BufferSet &d = groups_[g];
+                                    const float *wf = wSnap[g].data();
+                                    const size_t n
+                                        = std::min(nPix, d.bX.size());
+                                    for (size_t i = 0; i < n; ++i)
+                                        {
+                                            const float *l
+                                                = &ltmp[i
+                                                        * BufferSet::kStride];
+                                            const float ww = wf[i];
+                                            d.bX[i]
+                                                -= l[BufferSet::LX] * invPf * ww;
+                                            d.bY[i]
+                                                -= l[BufferSet::LY] * invPf * ww;
+                                            d.bZ[i]
+                                                -= l[BufferSet::LZ] * invPf * ww;
+                                            float *dl = &d.lXYZ[i
+                                                                * BufferSet::
+                                                                    kStride];
+                                            dl[BufferSet::LX] += l[0];
+                                            dl[BufferSet::LY] += l[1];
+                                            dl[BufferSet::LZ] += l[2];
+                                        }
+                                }
+                        }
+                    std::uint32_t hasInd = 0;
+                    if (!gr.ReadU32(hasInd))
+                        return;
+                    if (hasInd)
+                        {
+                            itmp.assign(nPix * BufferSet::kIndStride, 0.f);
+                            if (!gr.readFloats(itmp.data(), itmp.size()))
+                                return;
+                            // iRGB is not folded into beauty, so a plain accumulate.
+                            if (g < nsets && !groups_[g].iRGB.empty())
+                                {
+                                    HugeVector<float> &ir = groups_[g].iRGB;
+                                    const size_t n = std::min(
+                                        nPix * BufferSet::kIndStride,
+                                        ir.size());
+                                    for (size_t i = 0; i < n; ++i)
+                                        ir[i] += itmp[i];
+                                }
+                        }
+                }
+            std::uint32_t hasZ = 0;
+            if (!gr.ReadU32(hasZ) || !hasZ)
+                return;
+            std::uint32_t zn = 0;
+            if (!gr.ReadU32(zn))
+                return;
+            if (zn == std::uint32_t(zV_.size()))
+                {
+                    gr.readFloats(zV_.data(), zV_.size());
+                    gr.readFloats(zW_.data(), zW_.size());
+                }
+            else
+                {
+                    // Size mismatch: skip zn*2 floats.
+                    std::vector<float> skip(size_t(zn) * 2, 0.f);
+                    gr.readFloats(skip.data(), skip.size());
+                }
+        };
+    readExtension();
 
     AtomicFetchAdd(totalCommitted_, totalReceived);
     return maxSamples;

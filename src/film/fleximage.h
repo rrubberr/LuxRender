@@ -27,7 +27,6 @@
 #include "core/color/colorsystem.h"
 #include "core/memory/huge_alloc.h"
 
-#include <algorithm>
 #include <atomic>
 #include <cstddef>
 #include <memory>
@@ -138,6 +137,20 @@ class FlexImageFilm : public Film
     AddSampleCount(double n) override
     {
         AtomicFetchAdd(totalCommitted_, n);
+        AtomicFetchAdd(Active().samples, n);
+    }
+
+    // Committed spp for one light group.
+    double
+    GroupSampleCount(int g) const override
+    {
+        if (g < 0 || g >= int(groups_.size()))
+            return 0.0;
+        const size_t nPix = size_t(xCount_) * size_t(yCount_);
+        return nPix
+                   ? groups_[g].samples.load(std::memory_order_relaxed)
+                         / double(nPix)
+                   : 0.0;
     }
 
     bool WriteImage(ImageType type) override;
@@ -396,10 +409,29 @@ class FlexImageFilm : public Film
     {
         return halttime_;
     }
+    // Runtime override (luxSetHaltSamplesPerPixel).
     void
     SetHaltSpp(int spp) override
     {
-        haltspp_ = spp;
+        ConfigureHalt(spp, int(groups_.size()), sppGrain_);
+    }
+    int
+    PerGroupHaltSpp() const override
+    {
+        // Fall back to the total when ConfigureHalt has not run (tests).
+        return perGroupHaltSpp_ >= 0 ? perGroupHaltSpp_ : haltspp_;
+    }
+    void ConfigureHalt(int authoredHaltspp, int groupCount,
+                       int grain) override;
+    void
+    SetRenderDeadline(double epochSeconds) override
+    {
+        renderDeadline_ = epochSeconds;
+    }
+    double
+    RenderDeadline() const override
+    {
+        return renderDeadline_;
     }
 
     // Tonemap/colorspace state.
@@ -487,6 +519,9 @@ class FlexImageFilm : public Film
     void ExportSnapshot(std::byte *dst) const;
     void CombineSnapshots(const std::vector<const std::byte *> &nodes);
 
+    // Snapshot the current (resumed) buffers.
+    void CaptureResumeBase();
+
     static std::shared_ptr<Film> CreateFilm(const PluginContext &ctx);
 
   private:
@@ -528,6 +563,35 @@ class FlexImageFilm : public Film
         // Passes contributing to this set's iRGB estimate (snapshot
         // combine weight). Not a per-pixel buffer.
         uint64_t iPasses = 0;
+        // Total samples committed to THIS group.
+        std::atomic<double> samples{ 0.0 };
+
+        // std::atomic is neither copyable nor movable!
+        BufferSet() = default;
+        BufferSet(const BufferSet &o)
+            : bX(o.bX), bY(o.bY), bZ(o.bZ), bAlpha(o.bAlpha), bW(o.bW),
+              lXYZ(o.lXYZ), iRGB(o.iRGB), iPasses(o.iPasses),
+              samples(o.samples.load(std::memory_order_relaxed))
+        {
+        }
+        BufferSet &
+        operator=(const BufferSet &o)
+        {
+            if (this != &o)
+                {
+                    bX = o.bX;
+                    bY = o.bY;
+                    bZ = o.bZ;
+                    bAlpha = o.bAlpha;
+                    bW = o.bW;
+                    lXYZ = o.lXYZ;
+                    iRGB = o.iRGB;
+                    iPasses = o.iPasses;
+                    samples.store(o.samples.load(std::memory_order_relaxed),
+                                  std::memory_order_relaxed);
+                }
+            return *this;
+        }
     };
 
     // Composite modifiers.
@@ -567,10 +631,11 @@ class FlexImageFilm : public Film
     };
     SnapshotColor MakeSnapshotColor() const;
 
-    // Composite one pixel. invP scales the light buffer (1/total samples).
+    // Composite one pixel. Light splats are normalized by each group's
+    // committed sample count.
     XYZColor CompositePixel(const std::vector<BufferSet> &sets,
-                            const SnapshotColor &sc, size_t idx, float &alpha,
-                            float invP = 0.f) const;
+                            const SnapshotColor &sc, size_t idx,
+                            float &alpha) const;
 
     // Copy the buffers of every set.
     void SnapshotAccum(std::vector<BufferSet> &out) const;
@@ -604,6 +669,10 @@ class FlexImageFilm : public Film
     // Crop window sized accumulation buffer per lightgroup.
     std::vector<BufferSet> groups_;
     std::vector<GroupModifier> gmod_;
+
+    // Resumed base captured by the master (multinode).
+    double resumeBaseTotal_ = 0.0;
+    std::vector<BufferSet> resumeBase_;
     // Written by GroupRenderPass between joined passes.
     int activeGroup_ = 0;
     // Group names for multichannel EXR AOV prefixes.
@@ -649,6 +718,10 @@ class FlexImageFilm : public Film
     int displayInterval_ = 12;
     int haltspp_ = -1;
     int halttime_ = -1;
+    // Derived halt state.
+    int perGroupHaltSpp_ = -1;
+    int sppGrain_ = 0;
+    double renderDeadline_ = 0.0;
 
     // Tonemap/colorspace state and defaults.
     int tonemapKernel_ = TMK_AUTOLINEAR;

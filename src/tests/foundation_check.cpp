@@ -400,8 +400,6 @@ CheckAPI()
     Check(luxGetUserSamplingMap() == nullptr,
           "C API: luxGetUserSamplingMap null");
     luxGetHistogramImage(nullptr, 0, 0, 0);
-    Check(luxSaveEXR("out.exr", false, false, 0, false) == 0,
-          "C API: luxSaveEXR stub returns 0");
 
     // --- Film parameter access (live routing) ----------------------------
     // The active scene committed a real fleximage film; the render has

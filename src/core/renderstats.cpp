@@ -259,7 +259,8 @@ RenderStatistics::PercentHaltTimeComplete() const
 double
 RenderStatistics::PercentHaltSppComplete() const
 {
-    return (SamplesPerPixel() / HaltSpp()) * 100.0;
+    // SamplesPerPixel() is the sum across all light groups.
+    return std::min(100.0, (SamplesPerPixel() / HaltSpp()) * 100.0);
 }
 
 double

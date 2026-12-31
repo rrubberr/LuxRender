@@ -24,13 +24,11 @@
 #include "core/dynload.h"
 #include "core/error.h"
 #include "film/fleximage.h"
-#include "core/numa/bind.h"
 #include "core/numa/proto.h"
 #include "core/numa/shm.h"
 #include "core/numa/spawn.h"
 #include "core/passclaim.h"
 #include "core/renderstats.h"
-
 #include <poll.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
@@ -38,6 +36,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cmath>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -106,6 +105,9 @@ NodeSession::Prepare()
             groups.push_back("default");
         master_->SetLightGroupCount(static_cast<int>(groups.size()));
         master_->SetLightGroupNames(groups);
+        // Only the master resumes; workers contribute incrementally.
+        master_->ResumeFromFlmIfNeeded();
+        master_->CaptureResumeBase();
     }
     // Build the surface integrator to report WholeFrame() and PhotonsPerPass().
     {
@@ -120,6 +122,36 @@ NodeSession::Prepare()
                 integrator_ = it->second(pctx);
             }
     }
+    // Build the sampler proto to read its batch (SampleCount)
+    // for pass counter seeding on resume.
+    {
+        auto &samplerReg = DynamicLoader::registeredSamplers();
+        std::string sname
+            = desc_.samplerName.empty() ? "lowdiscrepancy" : desc_.samplerName;
+        auto it = samplerReg.find(sname);
+        if (it == samplerReg.end())
+            {
+                sname = "lowdiscrepancy";
+                it = samplerReg.find(sname);
+            }
+        if (it != samplerReg.end())
+            {
+                PluginContext pctx;
+                pctx.params = &desc_.samplerParams;
+                samplerProto_ = it->second(pctx);
+            }
+    }
+    // The master film is built here.
+    if (master_)
+        {
+            const int grain
+                = samplerProto_ ? int(samplerProto_->SampleCount()) : 0;
+            std::vector<std::string> groups = desc_.lightGroups;
+            if (groups.empty() && !desc_.lights.empty())
+                groups.push_back("default");
+            master_->ConfigureHalt(master_->HaltSpp(),
+                                   static_cast<int>(groups.size()), grain);
+        }
     prepared_ = true;
     return true;
 }
@@ -166,6 +198,34 @@ NodeSession::SpawnAll()
             return false;
         }
     std::memset(ctlMap_, 0, ctlBytes_);
+
+    // Seed each group's pass counter from THAT group's resumed spp so
+    // workers halt per-group at PerGroupHaltSpp().
+    {
+        const int haltSpp = master_->PerGroupHaltSpp();
+        if (haltSpp > 0)
+            {
+                // The renderer's per-pass batch is the sampler's SampleCount
+                // (clamped to >=1).
+                const uint32_t batch
+                    = samplerProto_ ? std::max(1u, samplerProto_->SampleCount())
+                                    : 1u;
+                auto *ctl = static_cast<SharedControl *>(ctlMap_);
+                for (int g = 0; g < kMaxGroups; ++g)
+                    {
+                        const double groupBase
+                            = master_->GroupSampleCount(g);
+                        const uint64_t donePasses = groupBase > 0.0
+                                                        ? static_cast<uint64_t>(
+                                                              std::ceil(groupBase
+                                                                        / double(
+                                                                            batch)))
+                                                        : 0ull;
+                        ctl->pass[g].next.store(donePasses,
+                                                std::memory_order_relaxed);
+                    }
+            }
+    }
 
     // The master film is built by Prepare().
     const size_t filmBytes = master_->SnapshotBytes();

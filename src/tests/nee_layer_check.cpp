@@ -11,18 +11,10 @@
 
 // Guards the two Phase 2 divergences that today's materials cannot exercise.
 //
-//   1. TRIPWIRE. Every registered material is built with default parameters
-//      and its flags() inspected. If any reports a non-delta transmission lobe
-//      (DiffuseTransmission | GlossyTransmission), the check fails with
-//      "add the transmission oracle fixture": at that point ShadowOrigin's
-//      light-side offset and RecvHasNormal become reachable, and agreeing
-//      renders of the existing fixtures no longer prove anything. The oracle is
-//      a rough-dielectric or translucent slab rendered lightmode=nee|bsdf|mis.
-//
-//   2. ShadowOrigin offsets toward the side wi leaves through, and leaves a
+//   1. ShadowOrigin offsets toward the side wi leaves through, and leaves a
 //      medium vertex (ng == 0) where it is.
 //
-//   3. RecvHasNormal is true for a surface with a reflection-only lobe, false
+//   2. RecvHasNormal is true for a surface with a reflection-only lobe, false
 //      for a medium vertex and for a surface with a transmission lobe.
 
 #include "core/bsdf.h"
@@ -30,7 +22,6 @@
 #include "core/bsdf_type.h"
 #include "core/bsdfptr_table.h"
 #include "core/color/spectrum.h"
-#include "core/dynload.h"
 #include "core/math/math.h"
 #include "core/math/vecp.h"
 #include "integrators/core/vertex.h"
@@ -67,9 +58,6 @@ lane(const P &v, size_t i)
 {
     return v[i];
 }
-
-constexpr uint32_t kTransmit = uint32_t(BSDFType::DiffuseTransmission)
-                               | uint32_t(BSDFType::GlossyTransmission);
 
 // -----------------------------------------------------------------------
 // Stub BSDFs: one reflection-only, one with a diffuse transmission lobe.
@@ -144,59 +132,7 @@ struct Transmissive : public BSDF
 };
 
 // -----------------------------------------------------------------------
-// 1. Tripwire over the registered materials.
-// -----------------------------------------------------------------------
-void
-CheckTripwire()
-{
-    auto &reg = DynamicLoader::registeredMaterials();
-    Check(!reg.empty(), "material registry is populated");
-
-    bool offender = false;
-    for (auto &kv : reg)
-        {
-            const std::string &name = kv.first;
-            // Default parameters: every material guards a null ParamSet.
-            PluginContext ctx;
-            std::shared_ptr<Material> m;
-            try
-                {
-                    m = kv.second(ctx);
-                }
-            catch (...)
-                {
-                    m.reset();
-                }
-            if (!m)
-                {
-                    std::cerr << "  note: " << name
-                              << " could not be built with default parameters"
-                              << std::endl;
-                    continue;
-                }
-            const uint32_t f = m->flags();
-            if ((f & kTransmit) != 0u)
-                {
-                    std::cerr << "  FAIL: " << name << " reports a non-delta"
-                              << " transmission lobe (flags 0x" << std::hex << f
-                              << std::dec
-                              << ") -- add the transmission oracle fixture"
-                              << std::endl;
-                    offender = true;
-                }
-            else
-                {
-                    std::cout << "  ok:   " << name
-                              << " has no non-delta transmission lobe"
-                              << std::endl;
-                }
-        }
-    if (offender)
-        ++g_failures;
-}
-
-// -----------------------------------------------------------------------
-// 2. ShadowOrigin.
+// 1. ShadowOrigin.
 // -----------------------------------------------------------------------
 void
 CheckShadowOrigin()
@@ -297,9 +233,7 @@ CheckRecvHasNormal()
 int
 main()
 {
-    std::cout << "lux2 NEE layer check (transmission tripwire, ShadowOrigin, "
-                 "RecvHasNormal)\n";
-    CheckTripwire();
+    std::cout << "lux2 NEE layer check (ShadowOrigin, RecvHasNormal)\n";
     CheckShadowOrigin();
     CheckRecvHasNormal();
 

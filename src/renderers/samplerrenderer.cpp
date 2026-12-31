@@ -88,11 +88,33 @@ SamplerRenderer::Render(const Scene &scene, SurfaceIntegrator &integrator)
             return;
         }
 
-    const int haltSpp = film.HaltSpp();
+    // Halt against the ACTIVE group's target and its own accumulated spp.
+    const int haltSpp = film.PerGroupHaltSpp();
     const int haltTime = film.HaltTime();
     const auto startTime = std::chrono::steady_clock::now();
-    // Samples per pixel already present (e.g. from a resumed .flm).
-    const double startSpp = film.SampleCount();
+    // Samples per pixel already present in this group (e.g. from a resumed
+    // .flm), so a resumed group continues.
+    const double startSpp = film.GroupSampleCount(scene.GetActiveGroup());
+
+    // Wall-clock deadline.
+    auto steadyNow = [](std::chrono::steady_clock::time_point t)
+        {
+            return std::chrono::duration<double>(t.time_since_epoch()).count();
+        };
+    const double deadline
+        = film.RenderDeadline() > 0.0
+              ? film.RenderDeadline()
+              : (haltTime > 0 ? steadyNow(startTime) + double(haltTime) : 0.0);
+    auto timeUp = [&]
+        {
+            return deadline > 0.0
+                   && steadyNow(std::chrono::steady_clock::now()) >= deadline;
+        };
+
+    // Contiguous global sample range per group.
+    const uint64_t groupSampleOffset
+        = uint64_t(scene.GetActiveGroup())
+          * uint64_t(haltSpp > 0 ? haltSpp : 0);
 
     integrator.Start(scene);
 
@@ -121,12 +143,7 @@ SamplerRenderer::Render(const Scene &scene, SurfaceIntegrator &integrator)
                         uint32_t wpass = 0;
                         while (state_.load() != RenderState::Terminate)
                             {
-                                if (haltTime > 0
-                                    && std::chrono::duration<double>(
-                                           std::chrono::steady_clock::now()
-                                           - startTime)
-                                               .count()
-                                           >= double(haltTime))
+                                if (timeUp())
                                     {
                                         break;
                                     }
@@ -141,7 +158,9 @@ SamplerRenderer::Render(const Scene &scene, SurfaceIntegrator &integrator)
                                            >= double(haltSpp))
                                     break;
                                 integrator.RenderPass(scene, film, *ws0.sampler,
-                                                      wpass, ticket);
+                                                      wpass,
+                                                      ticket
+                                                          + groupSampleOffset);
                                 film.AddSampleCount(pixelCount);
                                 film.NotePassComplete();
                                 ++wpass;
@@ -172,14 +191,7 @@ SamplerRenderer::Render(const Scene &scene, SurfaceIntegrator &integrator)
     uint64_t ticket = 0;
     bool resuming = false;
     PixelBlockShared sh;
-    auto haltExpired = [&]
-        {
-            return haltTime > 0
-                   && std::chrono::duration<double>(
-                          std::chrono::steady_clock::now() - startTime)
-                              .count()
-                          >= double(haltTime);
-        };
+    auto haltExpired = [&] { return timeUp(); };
     while (true)
         {
             if (state_.load() == RenderState::Terminate)
@@ -199,7 +211,10 @@ SamplerRenderer::Render(const Scene &scene, SurfaceIntegrator &integrator)
             sh.block = std::clamp<uint32_t>(256u / batch, 1u, 64u);
             if (!resuming)
                 sh.cursor.store(0, std::memory_order_relaxed);
-            const uint64_t sampleBasis = ticket * uint64_t(batch);
+            // Offset by the group's contiguous range so groups draw distinct
+            // slices of one sequence.
+            const uint64_t sampleBasis
+                = ticket * uint64_t(batch) + groupSampleOffset;
             std::atomic<bool> exhausted{ false };
 
             auto stop = [&]

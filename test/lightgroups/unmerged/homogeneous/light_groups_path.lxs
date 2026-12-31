@@ -3,9 +3,8 @@
 Renderer "sampler"
 
 Sampler "lowdiscrepancy"
-	"integer pixelsamples" [16]
-	"string pixelsampler" ["lowdiscrepancy"]
-	"bool noiseaware" ["false"]
+	"integer pixelsamples" [128]
+	"string pixelsampler" ["hilbert"]
 
 Accelerator "embree"
 	"bool highquality" ["true"]
@@ -16,9 +15,8 @@ SurfaceIntegrator "path"
 	"float rrcontinueprob" [0.649999976158142]
 	"string rrstrategy" ["efficiency"]
 	"bool includeenvironment" ["false"]
-	"bool directlightsampling" ["true"]
+	"bool directlightsampling" ["false"]
 	"string lightstrategy" ["one"]
-
 
 VolumeIntegrator "multi"
 
@@ -50,12 +48,12 @@ Film "fleximage"
 	"bool write_flm_direct" ["false"]
 	"bool write_exr_halftype" ["false"]
 	"bool write_exr_applyimaging" ["false"]
-	"bool write_exr_ZBuf" ["true"]
+	"bool write_exr_ZBuf" ["false"]
 	"string write_exr_compressiontype" ["ZIP (lossless)"]
 	"string write_exr_zbuf_normalizationtype" ["None"]
 	"bool write_exr" ["true"]
 	"string write_exr_channels" ["RGB"]
-	"bool write_png" ["false"]
+	"bool write_png" ["true"]
 	"string write_png_channels" ["RGB"]
 	"bool write_png_16bit" ["false"]
 	"bool write_tga" ["false"]
@@ -64,9 +62,7 @@ Film "fleximage"
 	"integer displayinterval" [10]
 	"integer writeinterval" [180]
 	"integer flmwriteinterval" [900]
-	"integer haltspp" [8192]
-	"bool bm3d_enabled" ["true"]
-	"float bm3d_strength" [1.000000000000000]
+	"integer haltspp" [32768]
 	"integer variancerejection_k" [10]
 	"integer variancerejectionwarmup" [0]
 	"integer tilecount" [0]
@@ -86,7 +82,7 @@ AttributeBegin #  "Blue"
 
 Transform [1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 0.000000000000000 0.500000000000000 -0.500000000000000 2.100000143051147 1.000000000000000]
 
-LightGroup "default"
+LightGroup "Blue"
 
 NamedMaterial "Blue"
 
@@ -109,7 +105,7 @@ AttributeBegin #  "Green"
 
 Transform [1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 0.000000000000000 -0.500000000000000 -0.500000000000000 2.100000143051147 1.000000000000000]
 
-LightGroup "default"
+LightGroup "Green"
 
 NamedMaterial "Green"
 
@@ -132,7 +128,7 @@ AttributeBegin #  "White"
 
 Transform [1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 0.000000000000000 0.500000000000000 0.500000000000000 2.100000143051147 1.000000000000000]
 
-LightGroup "default"
+LightGroup "White"
 
 NamedMaterial "White"
 
@@ -155,7 +151,7 @@ AttributeBegin #  "Red"
 
 Transform [1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 0.000000000000000 1.000000000000000 0.000000000000000 -0.500000000000000 0.500000000000000 2.100000143051147 1.000000000000000]
 
-LightGroup "default"
+LightGroup "Red"
 
 NamedMaterial "Red"
 

@@ -26,6 +26,7 @@
 #include "core/math/transform.h"
 #include "film/fleximage.h"
 #include "renderers/samplerrenderer.h"
+#include "renderers/sppmrenderer.h"
 #include "renderers/grouppass.h"
 
 #include <atomic>
@@ -162,18 +163,21 @@ AsFlex(const Scene &s)
 
 // Two emissive spheres far apart, each in its own named light group (0 and 1).
 // Camera frames both. Used to check per-group routing and the wrapper loop.
+// `grain` is the sampler batch (pixelsamples); `haltspp` is the authored total
+// budget split across the two groups. haltspp < 0 keeps it equal to grain.
 std::unique_ptr<Scene>
-MakeTwoGroupScene(int spp)
+MakeTwoGroupScene(int grain, int haltspp = -1)
 {
+    const int hs = haltspp < 0 ? grain : haltspp;
     SceneDescription d;
     const int xr = 32, yr = 32;
     d.filmName = "fleximage";
     d.filmParams.AddInt("xresolution", &xr, 1);
     d.filmParams.AddInt("yresolution", &yr, 1);
-    d.filmParams.AddInt("haltspp", &spp, 1);
+    d.filmParams.AddInt("haltspp", &hs, 1);
     d.rendererName = "sampler";
     d.samplerName = "lowdiscrepancy";
-    d.samplerParams.AddInt("pixelsamples", &spp, 1);
+    d.samplerParams.AddInt("pixelsamples", &grain, 1);
     d.cameraName = "perspective";
     d.cameraTransform
         = Transform::look_at(Point3f(0.f, 0.f, 8.f), Point3f(0.f, 0.f, 0.f),
@@ -191,6 +195,55 @@ MakeTwoGroupScene(int spp)
             const RGBColor leRGB = RGBColor(Float(le), Float(le), Float(le));
             sd.areaLightParams.AddRGBColor("L", &leRGB, 1);
             // Opt out of normalization: group routing asserts authored Le.
+            const float zero = 0.f;
+            sd.areaLightParams.AddFloat("power", &zero, 1);
+            sd.areaLightParams.AddFloat("efficacy", &zero, 1);
+            sd.lightGroupIndex = groupIndex;
+            d.shapes.push_back(sd);
+        };
+    emitter(-3.f, 0u);
+    emitter(3.f, 1u);
+    d.lightGroups = { "A", "B" };
+    auto scene = std::make_unique<Scene>();
+    scene->Commit(d);
+    return scene;
+}
+
+// Two-group scene driven by the WholeFrame "sppm" renderer. Mirrors
+// MakeTwoGroupScene but selects Renderer "sppm" + SurfaceIntegrator "sppm"
+// so the SPPM pass loop (not the sampler tile loop) halts each group.
+// Whole-frame passes are one sample per pixel, so the effective grain is 1:
+// authored `haltspp` over N groups yields T = ceil(haltspp/N) per group.
+std::unique_ptr<Scene>
+MakeTwoGroupSppmScene(int haltspp)
+{
+    SceneDescription d;
+    const int xr = 16, yr = 16;
+    d.filmName = "fleximage";
+    d.filmParams.AddInt("xresolution", &xr, 1);
+    d.filmParams.AddInt("yresolution", &yr, 1);
+    d.filmParams.AddInt("haltspp", &haltspp, 1);
+    d.rendererName = "sppm";
+    d.surfIntName = "sppm";
+    d.samplerName = "lowdiscrepancy";
+    const int spp = 1;
+    d.samplerParams.AddInt("pixelsamples", &spp, 1);
+    d.cameraName = "perspective";
+    d.cameraTransform
+        = Transform::look_at(Point3f(0.f, 0.f, 8.f), Point3f(0.f, 0.f, 0.f),
+                             Vector3f(0.f, 1.f, 0.f));
+    auto emitter = [&](float x, std::uint32_t groupIndex)
+        {
+            ShapeDesc sd;
+            sd.name = "sphere";
+            sd.toWorld = Transform::translate(Vector3f(x, 0.f, 0.f));
+            const float r = 1.f;
+            sd.params.AddFloat("radius", &r, 1);
+            sd.isAreaLight = true;
+            sd.areaLightName = "area";
+            const double le = 1.0;
+            const RGBColor leRGB = RGBColor(Float(le), Float(le), Float(le));
+            sd.areaLightParams.AddRGBColor("L", &leRGB, 1);
             const float zero = 0.f;
             sd.areaLightParams.AddFloat("power", &zero, 1);
             sd.areaLightParams.AddFloat("efficacy", &zero, 1);
@@ -386,21 +439,31 @@ main()
 
     // ---- 8. Stage 5: GroupRenderPass wrapper ----------------------------
     {
-        // (a) Re-entrancy contract: two Render() calls with no Clear() in
-        //     between must ACCUMULATE into the film's buffers, not reset them.
-        //     The accumulation buffers persist and grow across passes; two
-        //     equal-budget passes should roughly double them.
+        // (a) Re-entrancy contract under halt-to-target semantics. A second
+        //     Render() at the SAME haltspp is a no-op (the group already met
+        //     its target) -- buffers persist, they are NOT reset. Raising
+        //     haltspp between passes lets the group continue and accumulate;
+        //     doubling the budget from 32 to 64 spp doubles the buffer.
         const int spp = 32;
         auto scene = MakeEmitterScene(spp, spp, -1);
         Renderer &r = scene->GetRenderer();
         r.Render(*scene, scene->GetSurfaceIntegrator());
         const FlexImageFilm *f = AsFlex(*scene);
         const double y1 = f ? ActiveBufYSum(*f) : 0.0;
+
+        // Same target: re-render adds nothing (halt-to-target), buffers kept.
+        r.Render(*scene, scene->GetSurfaceIntegrator());
+        const double ySame = f ? ActiveBufYSum(*f) : 0.0;
+        Check(y1 > 0.0 && Close(ySame, y1, 1e-3),
+              "re-entrancy: re-render at same haltspp is a no-op (not reset)");
+
+        // Raise the target: the group continues and accumulates to ~double.
+        scene->GetFilm().SetHaltSpp(2 * spp);
         r.Render(*scene, scene->GetSurfaceIntegrator());
         const double y2 = f ? ActiveBufYSum(*f) : 0.0;
-        Check(y1 > 0.0 && y2 > y1,
-              "re-entrancy: accumulation grows (not reset) across passes");
-        CheckNum("re-entrancy: two equal passes ~double the buffer", y2,
+        Check(y2 > y1,
+              "re-entrancy: raising haltspp grows the buffer (not reset)");
+        CheckNum("re-entrancy: doubling haltspp ~doubles the buffer", y2,
                  2.0 * y1, Close(y2, 2.0 * y1, 0.05));
 
         // (b) Per-group routing: the wrapper drives one pass per group; each
@@ -430,7 +493,36 @@ main()
                 const int ag = gs->GetActiveGroup();
                 Check(ag >= 0 && ag < gs->LightGroupCount(),
                       "wrapper: activeGroup is a valid index after loop");
+
+                // Per-group halt accounting: each group halted at its own
+                // target T (= grain here, since haltspp==spp divides evenly),
+                // and the film total is the sum across groups.
+                const double gA = gf->GroupSampleCount(0);
+                const double gB = gf->GroupSampleCount(1);
+                Check(Close(gA, 64.0, 0.02) && Close(gB, 64.0, 0.02),
+                      "wrapper: each group halted at its per-group target");
+                CheckNum("wrapper: film total == sum of group spp",
+                         gf->SampleCount(), gA + gB,
+                         Close(gf->SampleCount(), gA + gB, 0.02));
             }
+
+        // (b2) Effective haltspp: authored budget split across N groups and
+        //      rounded up to the sampler grain. Clean divide (256 over 2
+        //      groups, grain 128) -> T=128, total=256. Rounding (300 over 2
+        //      groups, grain 128) -> T=256, total=512 (logged warning).
+        {
+            auto clean = MakeTwoGroupScene(128, 256);
+            Check(clean->GetFilm().PerGroupHaltSpp() == 128,
+                  "haltspp: clean divide per-group target == 128");
+            Check(clean->GetFilm().HaltSpp() == 256,
+                  "haltspp: clean divide effective total == 256");
+
+            auto rounded = MakeTwoGroupScene(128, 300);
+            Check(rounded->GetFilm().PerGroupHaltSpp() == 256,
+                  "haltspp: rounding per-group target == 256");
+            Check(rounded->GetFilm().HaltSpp() == 512,
+                  "haltspp: rounding effective total == 512");
+        }
 
         // (c) D9 fast path: a single default group with an identity convert
         //     must be bit-identical to a direct Render(). RunGroupPasses
@@ -486,6 +578,52 @@ main()
             Check(GroupPassSeed(base, 1, 0) != s0,
                   "decorrelated: round advances the seed");
         }
+    }
+
+    // ---- 9. SPPM renderer: per-group halt (multi-group) ----------------
+    // The WholeFrame "sppm" renderer runs its own pass loop and must halt
+    // each light group on its OWN target T, not the N-group total. The halt
+    // target is rounded up to the sampler grain (LDSampler rounds spp up to
+    // PACKET_WIDTH=16), so authored haltspp over N groups yields
+    // T = ceil(haltspp/(N*g))*g. Regression guard: SPPM once read
+    // film.HaltSpp() (the total), so group 0 alone ran to the full budget and
+    // every other group was due another full total.
+    {
+        auto &reg = DynamicLoader::registeredRenderers();
+        Check(reg.count("sppm") == 1, "\"sppm\" renderer registered");
+
+        const int grain = 16;   // LDSampler rounds up to PACKET_WIDTH
+        const int haltspp = 32; // over 2 groups -> T = 16 each
+        auto scene = MakeTwoGroupSppmScene(haltspp);
+        Check(scene->LightGroupCount() == 2, "sppm: two groups committed");
+        auto *sr = dynamic_cast<SPPMRenderer *>(&scene->GetRenderer());
+        Check(sr != nullptr, "sppm: Commit instantiated an SPPMRenderer");
+
+        // Effective halt split (grain 16): per-group target and total.
+        Check(scene->GetFilm().PerGroupHaltSpp() == grain,
+              "sppm: per-group halt target == 16");
+        Check(scene->GetFilm().HaltSpp() == haltspp,
+              "sppm: effective total halt == authored haltspp");
+
+        RunGroupPasses(scene->GetRenderer(), *scene,
+                       scene->GetSurfaceIntegrator());
+
+        FlexImageFilm *f = dynamic_cast<FlexImageFilm *>(&scene->GetFilm());
+        Check(f != nullptr, "sppm: film is a FlexImageFilm");
+        if (f)
+            {
+                const double gA = f->GroupSampleCount(0);
+                const double gB = f->GroupSampleCount(1);
+                // Each group halted at its own share (16 spp), NOT the total.
+                Check(Close(gA, 16.0, 0.02) && Close(gB, 16.0, 0.02),
+                      "sppm: each group halted at its per-group target");
+                // Film total is the sum across groups, capped at the target.
+                CheckNum("sppm: film total == sum of group spp",
+                         f->SampleCount(), gA + gB,
+                         Close(f->SampleCount(), gA + gB, 0.02));
+                Check(f->SampleCount() <= double(haltspp) + 1e-6,
+                      "sppm: film total does not overshoot haltspp");
+            }
     }
 
     std::cout << (g_failures == 0 ? "ALL PASS" : "FAILURES") << std::endl;

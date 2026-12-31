@@ -174,6 +174,11 @@ GzipWriter::writeF64(double v)
     write(&v, sizeof v);
 }
 void
+GzipWriter::writeU32(std::uint32_t v)
+{
+    write(&v, sizeof v);
+}
+void
 GzipWriter::writeFloats(const float *src, std::size_t count)
 {
     if (!ok_ || !src || count == 0)

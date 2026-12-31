@@ -23,7 +23,6 @@
 
 #include "core/displaytimer.h"
 #include "core/film.h"
-#include "core/numa/bind.h"
 #include "core/sampler.h"
 #include "core/threadpool.h"
 #include "renderers/grouppass.h"
@@ -514,6 +513,8 @@ Context2::WorldEnd()
 
     // Propagate any resume film override to the committed film.
     desc_.resumeFlmOverride = resumeFlmOverride_;
+    // A NUMA worker must not merge the resume .flm; only the master does.
+    desc_.suppressFilmResume = suppressFilmResume_;
 
     // Build a coordinator with a master film. Rendering happens in spawned
     // workers.

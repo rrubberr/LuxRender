@@ -174,6 +174,8 @@ main(int argc, char *argv[])
     if (a.threads > 0)
         luxSetThreadCount(a.threads);
     luxInit();
+    // Only the master holds the resumed base.
+    Context2::GetActive()->SetSuppressFilmResume(true);
     luxStartRenderingAfterParse(false);
 
     if (!luxParse(a.sceneFile.c_str()) || luxStatistics("sceneIsReady") == 0.0)

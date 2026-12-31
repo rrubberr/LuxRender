@@ -26,6 +26,9 @@
 #include "core/sampler.h"
 #include "core/scene.h"
 
+#include <algorithm>
+#include <chrono>
+
 namespace lux2
 {
 
@@ -46,12 +49,42 @@ RunGroupPasses(Renderer &renderer, Scene &scene, SurfaceIntegrator &integrator,
 
     class Sampler &sampler = scene.GetSampler();
     const uint64_t baseSeed = sampler.BaseSeed();
+
+    // One wall-clock budget for the whole multi-group render. Each group is
+    // capped at remaining_time / groups_remaining.
+    double runEnd = 0.0;
+    auto steadyNow = [](std::chrono::steady_clock::time_point t)
+        {
+            return std::chrono::duration<double>(t.time_since_epoch()).count();
+        };
+    if (film.HaltTime() > 0)
+        runEnd = steadyNow(std::chrono::steady_clock::now())
+                 + double(film.HaltTime());
+
+    // Count groups that actually hold lights, to divide the budget fairly.
+    int groupsRemaining = 0;
+    for (int g = 0; g < groupCount; ++g)
+        if (scene.GroupHasLights(g))
+            ++groupsRemaining;
+
     for (int g = 0; g < groupCount; ++g)
         {
             if (aborted && aborted->load())
                 break; // abort skips remaining passes
             if (!scene.GroupHasLights(g))
                 continue; // empty group, no AOV
+            if (runEnd > 0.0)
+                {
+                    const double now = steadyNow(std::chrono::steady_clock::now());
+                    // Fair slice!
+                    const double slice
+                        = groupsRemaining > 0
+                              ? (runEnd - now) / double(groupsRemaining)
+                              : (runEnd - now);
+                    const double groupDeadline = std::min(runEnd, now + slice);
+                    film.SetRenderDeadline(groupDeadline);
+                }
+            --groupsRemaining;
             scene.SetActiveGroup(g);
             film.SetActiveGroup(g);
             // Correlated.
@@ -60,8 +93,9 @@ RunGroupPasses(Renderer &renderer, Scene &scene, SurfaceIntegrator &integrator,
                                     : RoundSeed(baseSeed, round));
             renderer.Render(scene, integrator);
         }
-    // Restore the base seed.
+    // Restore the base seed and clear the run deadline.
     sampler.SetBaseSeed(baseSeed);
+    film.SetRenderDeadline(0.0);
 }
 
 } // namespace lux2

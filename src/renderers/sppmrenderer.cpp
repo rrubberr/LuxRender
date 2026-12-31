@@ -58,9 +58,33 @@ SPPMRenderer::Render(const Scene &scene, SurfaceIntegrator &integrator)
     if (pool.Count() == 0)
         pool.Init(0); // default == hardware_concurrency
 
-    const int haltSpp = film.HaltSpp();
+    // Halt each light group on its own target.
+    const int haltSpp = film.PerGroupHaltSpp();
+    // Samples already in this group (resumed .flm); 0 on a fresh render.
+    const double startSpp = film.GroupSampleCount(scene.GetActiveGroup());
     const int haltTime = film.HaltTime();
     const auto startTime = std::chrono::steady_clock::now();
+
+    // Wall clock deadline.
+    auto steadyNow = [](std::chrono::steady_clock::time_point t)
+        {
+            return std::chrono::duration<double>(t.time_since_epoch()).count();
+        };
+    const double deadline
+        = film.RenderDeadline() > 0.0
+              ? film.RenderDeadline()
+              : (haltTime > 0 ? steadyNow(startTime) + double(haltTime) : 0.0);
+    auto timeUp = [&]
+        {
+            return deadline > 0.0
+                   && steadyNow(std::chrono::steady_clock::now()) >= deadline;
+        };
+
+    // Contiguous global sample range per group, so correlated seeds draw
+    // distinct slices of one sequence.
+    const uint64_t groupSampleOffset
+        = uint64_t(scene.GetActiveGroup())
+          * uint64_t(haltSpp > 0 ? haltSpp : 0);
 
     integrator.Start(scene);
 
@@ -73,11 +97,7 @@ SPPMRenderer::Render(const Scene &scene, SurfaceIntegrator &integrator)
                 uint32_t wpass = 0;
                 while (state_.load() != SppmRenderState::Terminate)
                     {
-                        if (haltTime > 0
-                            && std::chrono::duration<double>(
-                                   std::chrono::steady_clock::now() - startTime)
-                                       .count()
-                                   >= double(haltTime))
+                        if (timeUp())
                             {
                                 break;
                             }
@@ -85,10 +105,11 @@ SPPMRenderer::Render(const Scene &scene, SurfaceIntegrator &integrator)
                         // local pass drives node schedules.
                         const uint64_t ticket = ClaimPass(
                             scene.GetActiveGroup(), uint64_t(wpass));
-                        if (haltSpp > 0 && ticket >= uint64_t(haltSpp))
+                        if (haltSpp > 0
+                            && startSpp + double(ticket) >= double(haltSpp))
                             break;
                         integrator.RenderPass(scene, film, *sampler, wpass,
-                                              ticket);
+                                              ticket + groupSampleOffset);
                         film.AddSampleCount(pixelCount);
                         film.NotePassComplete();
                         ++wpass;

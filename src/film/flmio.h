@@ -38,6 +38,12 @@ namespace flmio
 constexpr std::int32_t kMagic = 0xCEBCD816;
 constexpr std::int32_t kVersion = 0;
 
+// Lux2 extension block appended after the legacy data.
+
+// TODO: Legacy FLM handles light groups?
+constexpr std::uint32_t kExtMagic = 0x4C555832; // "LUX2"
+constexpr std::uint32_t kExtVersion = 1;
+
 // FlmParameterType values.
 enum ParamType : std::int32_t
 {
@@ -81,6 +87,7 @@ class GzipWriter
     // Scalar/bulk float writes.
     void writeF32(float v);
     void writeF64(double v);
+    void writeU32(std::uint32_t v);
     void writeFloats(const float *src, std::size_t count);
     bool
     ok() const

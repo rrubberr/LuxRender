@@ -66,7 +66,9 @@ Make(const char *plugin, const ParamSet &params,
     return it->second(ctx);
 }
 
-// Sphere: default 64x32 grid -> 2*(63)*(31) = 3906 triangles.
+// Sphere: default 64x32 grid. TessellateGrid culls the degenerate triangles
+// at both poles, so each of the two boundary rows loses one triangle per
+// quad column: 2*(nu-1)*(nv-1) - 2*(nu-1) = 2*(nu-1)*(nv-2) = 2*63*30 = 3780.
 void
 CheckSphere()
 {
@@ -78,7 +80,7 @@ CheckSphere()
 
     std::vector<TriangleDesc> tris;
     s->Tessellate(Transform(), tris);
-    Check(tris.size() == 3906, "sphere default grid = 3906 tris");
+    Check(tris.size() == 3780, "sphere default grid = 3780 tris");
 
     // All shading normals unit length.
     bool unit = true;
@@ -99,7 +101,7 @@ CheckSphere()
     Check(b.IsValid() && Close(b.pMin.x(), -1.f) && Close(b.pMax.x(), 1.f),
           "sphere bound ~ unit");
 
-    // Param-driven resolution: 8x4 -> 2*7*3 = 42 tris.
+    // Param-driven resolution: 8x4 -> 2*7*(4-2) = 28 tris (poles culled).
     ParamSet p;
     const int nu = 8, nv = 4;
     p.AddInt("phisegments", &nu, 1);
@@ -107,7 +109,7 @@ CheckSphere()
     std::shared_ptr<Shape> s2 = Make("sphere", p);
     std::vector<TriangleDesc> tris2;
     s2->Tessellate(Transform(), tris2);
-    Check(tris2.size() == 42, "sphere 8x4 grid = 42 tris");
+    Check(tris2.size() == 28, "sphere 8x4 grid = 28 tris");
 }
 
 // PlyMesh from a real file: floor is 4 verts / 1 quad -> 2 triangles.
@@ -154,11 +156,11 @@ CheckCommit(const std::string &plyPath)
     scene.Commit(desc);
     Check(scene.IsCommitted(), "scene committed");
     Check(desc.meshes.size() == 2, "two meshes produced");
-    Check(scene.GetSummary().triangleCount == 3906 + 2,
+    Check(scene.GetSummary().triangleCount == 3780 + 2,
           "triangleCount = sphere + plymesh");
     Check(scene.GetEmbree() != nullptr, "embree built");
     if (scene.GetEmbree())
-        Check(scene.GetEmbree()->TriangleCount() == 3906 + 2,
+        Check(scene.GetEmbree()->TriangleCount() == 3780 + 2,
               "embree triangle count matches");
 }
 

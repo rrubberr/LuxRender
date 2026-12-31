@@ -34,7 +34,6 @@
 #include "media/homogeneous.h"
 #include "media/regionset.h"
 
-#include <cmath>
 #include <functional>
 #include <map>
 #include <set>
@@ -783,10 +782,14 @@ Scene::Commit(SceneDescription &desc)
                 film_->SetLightGroupCount(groupCount);
                 film_->SetLightGroupNames(desc.lightGroups);
                 // Merge a resume .flm now that groups are sized.
-                if (!desc.resumeFlmOverride.empty())
-                    film_->ApplyResumeFlmOverride(desc.resumeFlmOverride);
-                else
-                    film_->ResumeFromFlmIfNeeded();
+                if (!desc.suppressFilmResume)
+                    {
+                        if (!desc.resumeFlmOverride.empty())
+                            film_->ApplyResumeFlmOverride(
+                                desc.resumeFlmOverride);
+                        else
+                            film_->ResumeFromFlmIfNeeded();
+                    }
             }
         else
             {
@@ -794,6 +797,21 @@ Scene::Commit(SceneDescription &desc)
                     << "No film plugin registered as '" << fname << "'";
             }
     }
+
+    // Derive the halt target from haltspp, light group count, sampler batch.
+    if (film_)
+        {
+            const int grain = sampler_ ? int(sampler_->SampleCount()) : 0;
+            const int authored = film_->HaltSpp();
+            film_->ConfigureHalt(authored, groupCount, grain);
+            if (authored > 0 && grain > 0 && film_->HaltSpp() != authored)
+                LOG(LUX_WARNING, LUX_NOERROR)
+                    << "haltspp " << authored << " over " << groupCount
+                    << " light group(s) with sampler grain " << grain
+                    << " does not divide evenly: rendering "
+                    << film_->PerGroupHaltSpp() << " spp/group ("
+                    << film_->HaltSpp() << " total).";
+        }
 
     // Surface integrator.
     {

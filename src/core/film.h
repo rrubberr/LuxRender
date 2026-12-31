@@ -97,6 +97,42 @@ class Film
     {
     }
 
+    // Group halt target in SPP.
+    virtual int
+    PerGroupHaltSpp() const
+    {
+        return HaltSpp();
+    }
+
+    // Committed spp for one light group.
+    virtual double
+    GroupSampleCount(int g) const
+    {
+        (void)g;
+        return SampleCount();
+    }
+
+    // Configure derived halt values at scene setup.
+    virtual void
+    ConfigureHalt(int authoredHaltspp, int groupCount, int grain)
+    {
+        (void)authoredHaltspp;
+        (void)groupCount;
+        (void)grain;
+    }
+
+    // Wall clock deadline for a multigroup render run.
+    virtual void
+    SetRenderDeadline(double epochSeconds)
+    {
+        (void)epochSeconds;
+    }
+    virtual double
+    RenderDeadline() const
+    {
+        return 0.0;
+    }
+
     // DisplayTimer cadence in seconds. 0 disables.
     virtual int
     DisplayInterval() const

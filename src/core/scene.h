@@ -131,6 +131,8 @@ struct SceneDescription
     ParamSet filmParams;
     // Resumes from this .flm path.
     std::string resumeFlmOverride;
+    // When true, Scene::Commit must NOT merge a resume .flm.
+    bool suppressFilmResume = false;
     std::string filterName;
     ParamSet filterParams;
     std::string cameraName;

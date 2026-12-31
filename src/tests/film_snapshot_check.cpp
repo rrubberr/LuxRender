@@ -96,8 +96,8 @@ CheckSummedChannelsAdd()
     std::memset(bufA.data(), 0, bytes);
     std::memset(bufB.data(), 0, bytes);
 
-    // Layout: [double total][per group: u64 iPasses, bX,bY,bZ,bAlpha,bW,lXYZ
-    // (each npix*k floats), iRGB (npix*3 floats)].
+    // Layout: [double total][per group: u64 iPasses, double samples,
+    // bX,bY,bZ,bAlpha,bW,lXYZ (each npix*k floats), iRGB (npix*3 floats)].
     const size_t nPix = 8 * 8;
     auto writeTotal = [&](std::vector<std::byte> &buf, double t)
         { std::memcpy(buf.data(), &t, sizeof(double)); };
@@ -111,8 +111,9 @@ CheckSummedChannelsAdd()
     std::memcpy(bufB.data() + offPass, &pb, sizeof(uint64_t));
 
     // BufY is the second summed buffer after bX. Offsets within a group:
-    // iPasses(8) | bX(nPix*1) | bY(nPix*1) | ...
-    const size_t offBY = offPass + sizeof(uint64_t) + nPix * sizeof(float);
+    // iPasses(8) | samples(8) | bX(nPix*1) | bY(nPix*1) | ...
+    const size_t offBY = offPass + sizeof(uint64_t) + sizeof(double)
+                         + nPix * sizeof(float);
     auto fillBufY = [&](std::vector<std::byte> &buf, float v)
         {
             for (size_t i = 0; i < nPix; ++i)
@@ -160,7 +161,7 @@ CheckIndirectWeightedAverage()
     // kStride=4, kIndStride=3.
     const size_t kStride = 4;
     const size_t kIndStride = 3;
-    const size_t offIRGB = offPass + sizeof(uint64_t)
+    const size_t offIRGB = offPass + sizeof(uint64_t) + sizeof(double)
                            + (nPix * 5 + nPix * kStride) * sizeof(float);
     auto fillIRGB = [&](std::vector<std::byte> &buf, float v)
         {
