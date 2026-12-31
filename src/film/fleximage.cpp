@@ -1331,7 +1331,7 @@ FlexImageFilm::WriteFilmDataToStream(std::ostream &os) const
     if (!gw.ok())
         return false;
 
-    // Merge light tracing into the beauty Pixel.
+    // Merge light tracing and indirect into the beauty Pixel.
     const size_t nPix = size_t(xCount_) * size_t(yCount_);
     std::vector<float> row;
     row.resize(nPix * 5);
@@ -1361,6 +1361,15 @@ FlexImageFilm::WriteFilmDataToStream(std::ostream &os) const
                                      * w;
                             px[2] += s.lXYZ[i * BufferSet::kStride + 2] * invP
                                      * w;
+                        }
+                    if (!s.iRGB.empty())
+                        {
+                            // iRGB is already normalized so scale by w.
+                            const float *ip
+                                = &s.iRGB[i * BufferSet::kIndStride];
+                            px[0] += ip[0] * w;
+                            px[1] += ip[1] * w;
+                            px[2] += ip[2] * w;
                         }
                     px[3] = s.bAlpha[i];
                     px[4] = w;
@@ -1528,7 +1537,7 @@ FlexImageFilm::MergeFilmFromStream(std::istream &stream)
     std::vector<float> plane;
     plane.resize(nPix * 5);
     // Per-group payload weight, so the extension can unfold the
-    // baked light (bX -= lXYZ*invP_file*w).
+    // baked light and indirect (bX -= lXYZ*invP_file*w, bX -= iRGB*w).
     std::vector<std::vector<float>> wSnap;
 
     for (size_t g = 0; g < nsets; ++g)
@@ -1557,7 +1566,7 @@ FlexImageFilm::MergeFilmFromStream(std::istream &stream)
                     d.bAlpha[i] += px[3];
                     d.bW[i] += px[4];
                 }
-            if (!d.lXYZ.empty())
+            if (!d.lXYZ.empty() || !d.iRGB.empty())
                 {
                     wSnap.resize(g + 1);
                     std::vector<float> &ws = wSnap[g];
@@ -1636,7 +1645,6 @@ FlexImageFilm::MergeFilmFromStream(std::istream &stream)
                             itmp.assign(nPix * BufferSet::kIndStride, 0.f);
                             if (!gr.readFloats(itmp.data(), itmp.size()))
                                 return;
-                            // iRGB is not folded into beauty, so a plain accumulate.
                             if (g < nsets && !groups_[g].iRGB.empty())
                                 {
                                     HugeVector<float> &ir = groups_[g].iRGB;
@@ -1645,6 +1653,22 @@ FlexImageFilm::MergeFilmFromStream(std::istream &stream)
                                         ir.size());
                                     for (size_t i = 0; i < n; ++i)
                                         ir[i] += itmp[i];
+                                    // Undo the legacy-block fold: beauty was
+                                    // written with indirect baked in
+                                    // (bX += iRGB*w).
+                                    BufferSet &d = groups_[g];
+                                    const float *wf = wSnap[g].data();
+                                    const size_t np
+                                        = std::min(nPix, d.bX.size());
+                                    for (size_t i = 0; i < np; ++i)
+                                        {
+                                            const float *ip = &itmp[i
+                                                    * BufferSet::kIndStride];
+                                            const float ww = wf[i];
+                                            d.bX[i] -= ip[0] * ww;
+                                            d.bY[i] -= ip[1] * ww;
+                                            d.bZ[i] -= ip[2] * ww;
+                                        }
                                 }
                         }
                 }
