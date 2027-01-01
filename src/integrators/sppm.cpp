@@ -343,9 +343,12 @@ SPPMIntegrator::EyeAndPhotons(const Scene &scene, Film &dest, Sampler &sampler,
     const bool vol = params_.storeVolume && ctx_.hasMedia;
 
     PathConfig cfg;
-    cfg.FULL_MIS = false; // NEE only
     cfg.NEE = params_.directLightSampling;
+    // MIS between NEE and the BSDF/probe partner.
+    cfg.FULL_MIS = cfg.NEE;
     cfg.includeEnv = params_.includeEnvironment;
+    // Equiangular medium sampling.
+    cfg.equiangular = true;
     cfg.maxDepth = params_.maxEyeDepth;
     cfg.rrEfficiency = true;
     cfg.rrProb = FloatP(0.65f);

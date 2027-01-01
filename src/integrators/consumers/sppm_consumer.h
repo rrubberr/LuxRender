@@ -72,165 +72,12 @@ struct EyeHooks
 #endif
 };
 
-// A/B switch for equiangular (light importance) sampling of the
-// scatter distance in participating media.
-constexpr bool kEquiangular = true;
-
-// Lets ForEachNeeLight draw from a private RNG stream.
-struct RngSource
-{
-    RNGP *rng;
-    MaskP m;
-    FloatP
-    Get1D(const UInt32P &) const
-    {
-        return rng->NextFloat(m);
-    }
-    Point2fP
-    Get2D(const UInt32P &) const
-    {
-        const FloatP a = rng->NextFloat(m);
-        const FloatP b = rng->NextFloat(m);
-        return Point2fP(a, b);
-    }
-};
-
 class SppmEyeConsumer : public PathConsumer
 {
   public:
     SppmEyeConsumer(const TileCtx &c, const PathConfig &cfg, const EyeHooks &h)
         : PathConsumer(c, cfg), hooks_(h)
     {
-    }
-
-    // Equiangular direct light at a medium segment.
-    void
-    OnMediumSegment(const LaneCore &core, const Point3fP &o, const Vector3fP &d,
-                    const FloatP &tMin, const FloatP &tEnd,
-                    const UInt32P &medID, const MediumPtr &med,
-                    const Int32P &bounce, const Int32P &depth,
-                    const MaskP &inMed)
-    {
-        if (!kEquiangular || !cfg_.NEE || !ctx_.hasMedia)
-            return;
-        const MaskP gate = inMed && (mL.depth < Int32P(cfg_.maxDepth));
-        if (!any(gate))
-            return;
-
-        const SpectrumWavelengthsP &sw = core.sw;
-        RNGP rng = KeyedRNG(core.seed, core.sampleIdx, bounce, depth,
-                            UInt32P(0u), UInt64P(0xE9A1u));
-        const RngSource src{ &rng, gate };
-        const UInt32P z(0u);
-
-        ForEachNeeLight(
-            ctx_, src, gate, [&](uint32_t) { return z; }, NeeOneDims{ z, z, z },
-            [&](const auto &light, const UInt32P &lightIdx, const UInt32P &key,
-                const FloatP &infF, const FloatP &pSel, const Point2fP &u2,
-                const FloatP &uc, const MaskP &la)
-                {
-                    // Equiangular handles finite area lights only so point/
-                    // spot keep their Sample_Li volume NEE in OnVertex.
-                    const MaskP isArea
-                        = enoki::gather<FloatP>(ctx_.areaByLightIdx.data(),
-                                                lightIdx, la)
-                          > FloatP(0.f);
-                    MaskP m = la && (infF < FloatP(0.5f)) && isArea;
-                    if (!any(m))
-                        return;
-
-                    BSDFPtr unused(nullptr);
-                    DifferentialGeometryP ldg;
-                    ldg.p = Point3fP(0.f);
-                    ldg.n = Normal3fP(0.f, 0.f, 1.f);
-                    FloatP pdfArea(0.f);
-                    SWCSpectrumP Le(0.f);
-                    m = m
-                        && light->Sample_Le(sw, u2.x(), u2.y(), uc, &unused,
-                                            &ldg, &pdfArea, &Le, m);
-                    if (!any(m))
-                        return;
-
-                    // Equiangular distance along the segment.
-                    const Vector3fP toL(ldg.p - o);
-                    const FloatP delta = dot(toL, d);
-                    const Vector3fP perp = toL - d * delta;
-                    const FloatP D = max(sqrt(dot(perp, perp)), FloatP(1e-4f));
-                    const FloatP thA = atan((tMin - delta) / D);
-                    const FloatP thB = atan((tEnd - delta) / D);
-                    const FloatP xi = rng.NextFloat(m);
-                    const FloatP th = thA + (thB - thA) * xi;
-                    const FloatP t = min(max(delta + D * tan(th), tMin), tEnd);
-                    const FloatP pdfT
-                        = D
-                          / max((thB - thA) * (D * D + enoki::sqr(t - delta)),
-                                FloatP(1e-20f));
-                    const Point3fP x = o + d * t;
-
-                    const Vector3fP seg(ldg.p - x);
-                    const FloatP r2 = dot(seg, seg);
-                    const FloatP dist = sqrt(r2);
-                    const Vector3fP wi = seg / max(dist, FloatP(EPS_DENOM));
-                    const FloatP cosL = -dot(ldg.n, wi);
-
-                    LiSample li;
-                    li.ok = m && (thB > thA) && (cosL > FloatP(0.f));
-                    li.p = ldg.p;
-                    li.wi = wi;
-                    li.n = ldg.n;
-                    li.dist = dist;
-                    li.tmax = ShortenForEmitter(dist);
-                    li.pdfPos = pdfArea;
-                    li.pdfL = pdfArea * pSel;
-                    li.Le = Le;
-                    if (!any(li.ok))
-                        return;
-
-                    VertexP v;
-                    v.valid = li.ok;
-                    v.isMedium = li.ok;
-                    v.p = x;
-                    v.dg.p = x;
-                    v.dg.n = Normal3fP(0.f);
-                    v.dg.ng = Normal3fP(0.f);
-                    v.wo = -d;
-                    v.k = FloatP(0.f); // isotropic
-                    v.bsdf = BSDFPtr(nullptr);
-                    v.med = med;
-
-                    const ShadowRng sr{ core.seed,
-                                        core.sampleIdx,
-                                        bounce,
-                                        depth,
-                                        key | UInt32P(0x40000000u),
-                                        SHADOW_SALT };
-                    const DirectEval de
-                        = ShadeDirect(ctx_.shadow, v, sw, li, sr,
-                                      [&](const Vector3fP &) { return medID; });
-                    if (!any(de.ok))
-                        return;
-
-                    // Transmittance along the eye segment, o -> x.
-                    const ShadowRng er{ core.seed,
-                                        core.sampleIdx,
-                                        bounce,
-                                        depth,
-                                        key | UInt32P(0x20000000u),
-                                        SHADOW_SALT };
-                    const Occlusion eye
-                        = Occlude(ctx_.shadow, o, d, medID, t, sw, er, de.ok);
-
-                    // Sample_Le gives area density only, so the geometric
-                    // term (cosL / r^2) is applied explicitly.
-                    const SWCSpectrumP ss = med->SigmaS(sw, x, eye.ok);
-                    mL.L = mL.L
-                           + select(
-                               eye.ok,
-                               core.beta * eye.Tr * ss * de.ev.f * li.Le * de.Tr
-                                   * cosL
-                                   / max(r2 * pdfT * li.pdfL, FloatP(1e-20f)),
-                               SWCSpectrumP(0.f));
-                });
     }
 
     // Surface and medium vertices.
@@ -244,8 +91,10 @@ class SppmEyeConsumer : public PathConsumer
         const Int32P &bounce = mL.bounce;
         const SpectrumWavelengthsP &sw = core.sw;
 
-        const MaskP mediumEvent = mediumEvent_;
-        const MaskP hitMask = ev.surface;
+        // A probe ends at whatever it reached; OnEvent has added the emission.
+        alive &= !probe_;
+        const MaskP mediumEvent = mediumEvent_ && !probe_;
+        const MaskP hitMask = ev.surface && !probe_;
         const MaskP valid = hitMask || mediumEvent;
         if (!any(valid))
             return;
@@ -300,14 +149,11 @@ class SppmEyeConsumer : public PathConsumer
                         {
                             // Equiangular handles finite area lights at the
                             // medium vertex so disable their surface NEE.
-                            const MaskP isArea
-                                = enoki::gather<FloatP>(
-                                      ctx_.areaByLightIdx.data(), lightIdx, la)
-                                  > FloatP(0.f);
                             const MaskP lb
                                 = la
-                                  && !(MaskP(kEquiangular) && mediumEvent
-                                       && (infF < FloatP(0.5f)) && isArea);
+                                  && !(MaskP(UseEquiangular()) && mediumEvent
+                                       && EquiHandles(ctx_, lightIdx, infF,
+                                                      la));
 
                             const LiSample li
                                 = SampleLi(sw, light, infF, vtx.p, vtx.dg.n,
@@ -326,9 +172,21 @@ class SppmEyeConsumer : public PathConsumer
                                     });
                             if (!any(de.ok))
                                 return;
+                            FloatP neeW(1.f);
+                            if (cfg_.FULL_MIS)
+                                {
+                                    // Volume hitpoints get no probe partner.
+                                    const MaskP noPartner
+                                        = IsDeltaLight(ctx_, lightIdx, la)
+                                          || storeVol;
+                                    neeW = select(
+                                        noPartner, FloatP(1.f),
+                                        misWeight(li.pdfL, de.ev.pdf));
+                                }
                             const SWCSpectrumP contrib
                                 = select(de.ok,
-                                         throughput * li.Le * de.ev.f * de.Tr
+                                         neeW * throughput * li.Le * de.ev.f
+                                             * de.Tr
                                              / max(li.pdfL, FloatP(EPS_DENOM)),
                                          SWCSpectrumP(0.f));
                             L = L + contrib;
@@ -366,8 +224,10 @@ class SppmEyeConsumer : public PathConsumer
         urr_ = src.Get1D(dims.base + UInt32P(2u));
 
         BSDFSampleP sSpec, sAll;
-        const MaskP mSpec = contAlive && storeSurf;
-        const MaskP mAll = contAlive && !storeSurf;
+        const MaskP mis = MaskP(cfg_.FULL_MIS && cfg_.NEE);
+        // Under MIS stored hitpoints take a full-BSDF sample.
+        const MaskP mSpec = contAlive && storeSurf && !mis;
+        const MaskP mAll = contAlive && !mSpec;
         // Each call gets its own sample and the results are merged.
         sSpec.wi = sAll.wi = Vector3fP(0.f);
         sSpec.f = sAll.f = SWCSpectrumP(0.f);
@@ -382,6 +242,11 @@ class SppmEyeConsumer : public PathConsumer
             SampleVertex(vtx, sw, u2.x(), u2.y(), ucomp, &sAll, mAll);
         sample_ = MergeSample(mSpec, sSpec, sAll);
         alive &= !(contAlive && (sample_.pdf <= FloatP(0.f)));
+
+        // A stored hitpoint whose full BSDF sample picked a non-specular lobe
+        // continues as a probe that collects direct emission.
+        probe_ = mis && alive && contAlive && storeSurf
+                 && !has_flag(sample_.sampledType, BSDFType::Specular);
     }
 
     // A lane's pixel is unique within a pass.
@@ -389,6 +254,7 @@ class SppmEyeConsumer : public PathConsumer
     ResetClaims(const MaskP &fresh)
     {
         claimed_ &= !fresh;
+        probe_ &= !fresh;
     }
 
   private:

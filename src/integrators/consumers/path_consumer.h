@@ -27,6 +27,7 @@
 #include "integrators/core/vertex.h"
 #include "integrators/wavefront/lane/advance.h"
 #include "integrators/wavefront/lane/direct.h"
+#include "integrators/wavefront/lane/equiangular.h"
 #include "integrators/wavefront/lane/geom.h"
 #include "integrators/wavefront/lane/jobs.h"
 #include "integrators/wavefront/lane/keys.h"
@@ -52,6 +53,8 @@ struct PathConfig
 {
     bool FULL_MIS = false, NEE = false, includeEnv = false;
     bool rrEfficiency = false;
+    // Equiangular sampling of medium scatter distance.
+    bool equiangular = false;
     int maxDepth = 8;
     FloatP rrProb = FloatP(0.95f);
 };
@@ -64,12 +67,13 @@ struct PathLanes
     FloatP alpha, prevPdf;
     Point3fP prevP;
     Normal3fP prevN;
-    Int32P depth;  // semantic bounce count
-    Int32P bounce; // RNG stream counter
+    Int32P depth;               // semantic bounce count
+    Int32P bounce;              // RNG stream counter
     MaskP specularBounce;
     MaskP prevRecvHasN;
-    FloatP x, y, camWeight; // film position and weight for retire
-    FloatP zDepth;          // camera-to-first-hit distance, INF_F if none
+    MaskP areaCovered;          // last vertex was handled by equiangular
+    FloatP x, y, camWeight;     // film position and weight for retire
+    FloatP zDepth;              // camera-to-first-hit distance, INF_F if none
 
     static PathLanes
     Fresh(const PixelPlan &plan)
@@ -100,6 +104,7 @@ struct PathLanes
         // First bounce is treated as specular for MIS weighting.
         s.specularBounce = MaskP(true);
         s.prevRecvHasN = MaskP(true);
+        s.areaCovered = MaskP(false);
         s.x = plan.x;
         s.y = plan.y;
         s.camWeight = plan.camWeight;
@@ -109,7 +114,7 @@ struct PathLanes
 };
 
 LUX2_BLEND(PathLanes, core, L, alpha, prevPdf, prevP, prevN, depth, bounce,
-           specularBounce, prevRecvHasN, x, y, camWeight, zDepth)
+           specularBounce, prevRecvHasN, areaCovered, x, y, camWeight, zDepth)
 
 class PathConsumer
 {
@@ -130,6 +135,33 @@ class PathConsumer
     DepthBase(const LaneCore &core) const
     {
         return mL.depth;
+    }
+
+    // Equiangular medium NEE is active when enabled and media are present.
+    bool
+    UseEquiangular() const
+    {
+        return cfg_.equiangular && cfg_.NEE && ctx_.hasMedia;
+    }
+
+    // Equiangular direct light at a medium segment.
+    void
+    OnMediumSegment(const LaneCore &core, const Point3fP &o, const Vector3fP &d,
+                    const FloatP &tMin, const FloatP &tEnd,
+                    const UInt32P &medID, const MediumPtr &med,
+                    const Int32P &bounce, const Int32P &depth,
+                    const MaskP &inMed)
+    {
+        if (!UseEquiangular())
+            return;
+        // A probe segment collects only direct emission.
+        const MaskP gate
+            = inMed && !probe_ && (mL.depth < Int32P(cfg_.maxDepth));
+        if (!any(gate))
+            return;
+        mL.L = mL.L
+               + EquiangularDirect(ctx_, core, o, d, tMin, tEnd, medID, med,
+                                   bounce, depth, gate);
     }
 
     // An emissive Null crossing.
@@ -156,6 +188,9 @@ class PathConsumer
         const Vector3fP wo = -core.d;
         const DifferentialGeometryP dg = MakeDG(h, core.d, m);
         MaskP emCount = m && neq(h.lightID, UInt32P(LUX_NO_LIGHT));
+        // A phase sampled continuation whose previous medium vertex was
+        // already integrated by equiangular must not recount that emitter!
+        emCount = emCount && !mL.areaCovered;
         emCount = InActiveAreaGroup(ctx_, h.lightID, emCount);
         if (!any(emCount))
             return;
@@ -179,7 +214,7 @@ class PathConsumer
         const Vector3fP rayD = core.d;
 
         // Medium flight radiance.
-        L = L + ev.flightEmission;
+        L = L + select(probe_, SWCSpectrumP(0.f), ev.flightEmission);
 
         const MaskP hitMask = ev.surface;
         const HitP &hit = ev.hit;
@@ -251,6 +286,9 @@ class PathConsumer
                     = hitMask && neq(hit.lightID, UInt32P(LUX_NO_LIGHT));
                 if (!cfg_.FULL_MIS && cfg_.NEE)
                     emCount = emCount && mL.specularBounce;
+                // Skip an emitter already integrated at the previous medium
+                // vertex by equiangular sampling.
+                emCount = emCount && !mL.areaCovered;
                 emCount = InActiveAreaGroup(ctx_, hit.lightID, emCount);
                 if (any(emCount))
                     {
@@ -320,10 +358,17 @@ class PathConsumer
                         const FloatP &pSel, const Point2fP &u2,
                         const FloatP &uc, const MaskP &la)
                         {
+                            // Equiangular already covers finite area lights
+                            // at a medium vertex; skip their surface NEE.
+                            const MaskP lb
+                                = la && !(MaskP(UseEquiangular())
+                                          && mediumEvent
+                                          && EquiHandles(ctx_, lightIdx, infF,
+                                                         la));
                             const LiSample li
                                 = SampleLi(sw, light, infF, vtx.p, vtx.dg.n,
                                            RecvHasNormal(hitMask, ev.bsdf),
-                                           pSel, u2, uc, la);
+                                           pSel, u2, uc, lb);
                             const ShadowRng rng{ core.seed, core.sampleIdx,
                                                  bounce,    depth,
                                                  shadowKey, SHADOW_SALT };
@@ -428,6 +473,11 @@ class PathConsumer
         mL.prevPdf = select(valid, sample_.pdf, mL.prevPdf);
         mL.prevRecvHasN
             = select(valid, RecvHasNormal(hitMask, ev.bsdf), mL.prevRecvHasN);
+
+        // Record whether this medium vertex was integrated by equiangular.
+        mL.areaCovered
+            = select(valid, mediumEvent && MaskP(UseEquiangular()),
+                     mL.areaCovered);
     }
 
     // A stride 6 (geometry) or stride 7 (media) block keyed by the bounce
@@ -467,6 +517,8 @@ class PathConsumer
     MaskP mediumEvent_ = MaskP(false);
     BSDFSampleP sample_;
     FloatP urr_ = FloatP(0.f);
+    // MIS probe.
+    MaskP probe_ = MaskP(false);
 };
 
 } // namespace lux2

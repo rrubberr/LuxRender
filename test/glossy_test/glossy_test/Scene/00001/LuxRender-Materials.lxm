@@ -32,11 +32,11 @@ MakeNamedMaterial "Glossy Blue"
 	"color Kd" [0.04666509 0.31854680 0.31854680]
 	"color Ks" [0.04000000 0.04000000 0.04000000]
 	"float index" [0.000000000000000]
+	"float energycap" [0.20000000000000]
 	"texture uroughness" ["Stripe_float"]
 	"texture vroughness" ["Stripe_float"]
 	"float sigma" [0.050000000745058]
 	"string type" ["glossy"]
-	"float energycap" [10.00000000000000]
 
 Texture "Grid_color" "color" "imagemap"
 	"string filename" ["/home/jbrenneman/Github/luxrender/test/glossy_test/Grid.tif"]

@@ -104,13 +104,15 @@ RunPathLanes(const Camera &camera, const TileCtx &ctx, const PathConfig &cfg,
 PathConfig
 MakePathConfig(int maxDepth, const std::string &rrStrategy,
                float rrContinueProb, bool includeEnv, bool directLightSampling,
-               PathIntegrator::LightMode lightMode)
+               PathIntegrator::LightMode lightMode, bool equiangular)
 {
     using LightMode = PathIntegrator::LightMode;
     PathConfig cfg;
     cfg.FULL_MIS = (lightMode == LightMode::MIS);
     cfg.NEE = (lightMode != LightMode::BSDF) && directLightSampling;
     cfg.includeEnv = includeEnv;
+    // Equiangular medium sampling needs NEE.
+    cfg.equiangular = equiangular;
     cfg.maxDepth = maxDepth;
     cfg.rrEfficiency = (rrStrategy == "efficiency");
     cfg.rrProb = FloatP(rrContinueProb);
@@ -130,7 +132,8 @@ PathIntegrator::RenderPixels(const Scene &scene, PixelBlockSource &src,
 
     const PathConfig cfg
         = MakePathConfig(maxDepth_, rrStrategy_, rrContinueProb_,
-                         includeEnvironment_, directLightSampling_, lightMode_);
+                         includeEnvironment_, directLightSampling_, lightMode_,
+                         equiangular_);
     PixelBlockJobs jobs(src, spp);
     RunPathLanes(camera, ctx_, cfg, sampler, jobs, dest, sampleBasis);
     OccupancyRunEnd("path", unsigned(PACKET_WIDTH));
@@ -155,6 +158,8 @@ PathIntegrator::CreateSurfaceIntegrator(const PluginContext &ctx)
         = params.FindOneBool("includeenvironment", true);
     const bool directLightSampling
         = params.FindOneBool("directlightsampling", true);
+    // Equiangular medium sampling.
+    const bool equiangular = params.FindOneBool("equiangular", true);
     // Debug estimator selection: "mis" (default), "nee", or "bsdf".
     const std::string lightModeStr = params.FindOneString("lightmode", "mis");
     PathIntegrator::LightMode lightMode = PathIntegrator::LightMode::MIS;
@@ -168,7 +173,7 @@ PathIntegrator::CreateSurfaceIntegrator(const PluginContext &ctx)
 
     return std::make_shared<PathIntegrator>(
         maxDepth, rrContinueProb, rrStrategy, includeEnvironment,
-        directLightSampling, lightStrategy, lightMode);
+        directLightSampling, lightStrategy, lightMode, equiangular);
 }
 
 LUX2_REGISTER_SURFACE_INTEGRATOR(PathIntegrator, "path");

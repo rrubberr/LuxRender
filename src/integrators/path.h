@@ -52,11 +52,13 @@ class PathIntegrator : public SurfaceIntegrator
     PathIntegrator(int maxDepth, float rrContinueProb,
                    const std::string &rrStrategy, bool includeEnvironment,
                    bool directLightSampling, const std::string &lightStrategy,
-                   LightMode lightMode = LightMode::MIS)
+                   LightMode lightMode = LightMode::MIS,
+                   bool equiangular = false)
         : maxDepth_(maxDepth), rrContinueProb_(rrContinueProb),
           rrStrategy_(rrStrategy), includeEnvironment_(includeEnvironment),
           directLightSampling_(directLightSampling),
-          lightStrategy_(lightStrategy), lightMode_(lightMode)
+          lightStrategy_(lightStrategy), lightMode_(lightMode),
+          equiangular_(equiangular)
     {
     }
 
@@ -115,6 +117,11 @@ class PathIntegrator : public SurfaceIntegrator
     {
         return lightMode_;
     }
+    bool
+    Equiangular() const
+    {
+        return equiangular_;
+    }
 
     static std::shared_ptr<SurfaceIntegrator>
     CreateSurfaceIntegrator(const PluginContext &ctx);
@@ -127,6 +134,8 @@ class PathIntegrator : public SurfaceIntegrator
     bool directLightSampling_;
     std::string lightStrategy_;
     LightMode lightMode_;
+    // Equiangular medium sampling.
+    bool equiangular_;
 
     // Light sampling tables.
     std::vector<LightsSamplingStrategy> ls_;
