@@ -25,7 +25,9 @@
 #include "core/math/ray.h"
 #include "core/math/geometry.h"
 #include "core/math/bbox.h"
+#include "core/math/vecp.h"
 #include "core/memory/huge_alloc.h"
+#include "core/geom_xform.h"
 
 #include <embree4/rtcore.h>
 
@@ -37,6 +39,10 @@ namespace lux2
 
 struct SceneDescription;
 struct MeshDesc;
+struct InstanceDesc;
+
+// "No site material override".
+constexpr std::uint32_t kNoOverride = 0xFFFFFFFFu;
 
 // Packed triangle shading record.
 constexpr std::uint32_t TRI_WORDS = 32;
@@ -76,8 +82,15 @@ class EmbreeScene
     // Build device + scene + tables from tessellated meshes in desc.
     void Build(SceneDescription &desc);
 
-    // Build directly from a vector of worldspace meshes.
+    // Build directly from a vector of worldspace meshes (no instances).
     void BuildFromMeshes(const std::vector<MeshDesc> &meshes);
+
+    // Build with Embree instances.
+    void BuildPlaced(const std::vector<MeshDesc> &meshes,
+                     const std::vector<std::vector<MeshDesc>> &protoMeshes,
+                     const std::vector<InstanceDesc> &instances,
+                     GeomXformTable &geomXforms, GeomXformTable &liftXforms,
+                     std::vector<std::uint32_t> &geomToBaseOut);
 
     // Packet intersect.
     void Intersect(RayP &ray, HitP &hit, Coherent hint = Coherent::No) const;
@@ -86,9 +99,10 @@ class EmbreeScene
     MaskP Occluded(const RayP &ray, MaskP active,
                    Coherent hint = Coherent::No) const;
 
-    // Fill from the tables. ShadeHit uses the transposed record load.
-    void ShadeHit(HitP &hit) const;
-    void ShadeHit_gather(HitP &hit) const;
+    // Fill from the tables. ShadeHit uses the transposed record load. isInst
+    // marks lanes that hit an instance and need a prototype->world lift.
+    void ShadeHit(HitP &hit, MaskP isInst = MaskP(false)) const;
+    void ShadeHit_gather(HitP &hit, MaskP isInst = MaskP(false)) const;
 
     // Medium id containing the world point.
     std::uint32_t MediumIDAt(const Point3f &p) const;
@@ -115,7 +129,20 @@ class EmbreeScene
 
     // Global triangle index -> triRecords[g * TRI_WORDS + word].
     HugeVector<std::uint32_t> triRecords;
-    std::vector<std::uint32_t> geomToBase; // geomID -> base index
+    std::vector<std::uint32_t> geomToBase; // placement index P -> base index
+
+    // Instancing.
+    std::uint32_t staticMeshCount_ = 0;
+    bool hasInstances_ = false;
+    std::vector<RTCScene> childScenes_;         // one per prototype
+    std::vector<InstanceDesc> instances_;
+    std::vector<std::uint32_t> instBase_;       // site i -> placement base
+    std::vector<std::uint32_t> placementMat_;   // P -> site matID or kNoOverride
+    // Prototype-space -> world lift for instanced hits (slot P+1).
+    GeomXformTable liftXforms_;
+
+    // Collapse Embree's (geomID, instID[0]) into the placement index P.
+    void CollapseToPlacement(UInt32P &geomID, MaskP &isInst) const;
 };
 
 } // namespace lux2

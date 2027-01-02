@@ -48,7 +48,13 @@ WriteRecord(std::uint32_t *dst, const Transform &L2W)
     for (int r = 0; r < 3; ++r)
         for (int c = 0; c < 3; ++c)
             w[12 + r * 3 + c] = f(c, r);
-    std::memset(w + 21, 0, (GeomXformTable::STRIDE - 21) * sizeof(float));
+    // Forward translation L2W(0..2,3), so the record can lift a prototype
+    // point to world (words 21..23). Words 24..31 stay zero.
+    const Vector3f t = L2W.translation();
+    w[21] = t.x();
+    w[22] = t.y();
+    w[23] = t.z();
+    std::memset(w + 24, 0, (GeomXformTable::STRIDE - 24) * sizeof(float));
 }
 
 inline const float *
@@ -136,6 +142,92 @@ GeomXformTable::ToObject(const UInt32P &slot, const Point3fP &p,
             out.z() = w8 * p.x() + w9 * p.y() + w10 * p.z() + w11;
         }
     return select(active, out, p);
+}
+
+namespace
+{
+// Per-lane record indices for a lift, clamped.
+inline void
+ClampSlots(std::uint32_t *ids, const UInt32P &slot, std::size_t records)
+{
+    alignas(64) std::uint32_t raw[SimdLanes];
+    enoki::store(raw, slot);
+    for (int i = 0; i < SimdLanes; ++i)
+        ids[i] = (raw[i] < records) ? raw[i] : 0u;
+}
+} // namespace
+
+Point3fP
+GeomXformTable::LiftPoint(const UInt32P &slot, const Point3fP &p,
+                          const MaskP &active) const
+{
+    if (none(active))
+        return p;
+    alignas(64) std::uint32_t ids[SimdLanes];
+    ClampSlots(ids, slot, records_);
+    const unsigned bits = LaneBits(active);
+    SimdVec f[STRIDE];
+    LoadRecords<STRIDE>(f, Words(), ids, bits);
+    const FloatP x = p.x(), y = p.y(), z = p.z();
+    // Forward matrix column-major: col0=w12..14, col1=w15..17,
+    // col2=w18..20, translation=w21..23.
+    const FloatP ox = fmadd(FloatP(f[12]), x,
+                            fmadd(FloatP(f[15]), y,
+                                  fmadd(FloatP(f[18]), z, FloatP(f[21]))));
+    const FloatP oy = fmadd(FloatP(f[13]), x,
+                            fmadd(FloatP(f[16]), y,
+                                  fmadd(FloatP(f[19]), z, FloatP(f[22]))));
+    const FloatP oz = fmadd(FloatP(f[14]), x,
+                            fmadd(FloatP(f[17]), y,
+                                  fmadd(FloatP(f[20]), z, FloatP(f[23]))));
+    return Point3fP(select(active, ox, x), select(active, oy, y),
+                    select(active, oz, z));
+}
+
+Normal3fP
+GeomXformTable::LiftNormal(const UInt32P &slot, const Normal3fP &n,
+                           const MaskP &active) const
+{
+    if (none(active))
+        return n;
+    alignas(64) std::uint32_t ids[SimdLanes];
+    ClampSlots(ids, slot, records_);
+    const unsigned bits = LaneBits(active);
+    SimdVec f[STRIDE];
+    LoadRecords<STRIDE>(f, Words(), ids, bits);
+    const FloatP x = n.x(), y = n.y(), z = n.z();
+    // Inverse transpose 3x3 stored row major at w0..w10.
+    const FloatP ox = fmadd(FloatP(f[0]), x,
+                            fmadd(FloatP(f[1]), y, FloatP(f[2]) * z));
+    const FloatP oy = fmadd(FloatP(f[4]), x,
+                            fmadd(FloatP(f[5]), y, FloatP(f[6]) * z));
+    const FloatP oz = fmadd(FloatP(f[8]), x,
+                            fmadd(FloatP(f[9]), y, FloatP(f[10]) * z));
+    return Normal3fP(select(active, ox, x), select(active, oy, y),
+                     select(active, oz, z));
+}
+
+Vector3fP
+GeomXformTable::LiftVector(const UInt32P &slot, const Vector3fP &v,
+                           const MaskP &active) const
+{
+    if (none(active))
+        return v;
+    alignas(64) std::uint32_t ids[SimdLanes];
+    ClampSlots(ids, slot, records_);
+    const unsigned bits = LaneBits(active);
+    SimdVec f[STRIDE];
+    LoadRecords<STRIDE>(f, Words(), ids, bits);
+    const FloatP x = v.x(), y = v.y(), z = v.z();
+    // Forward matrix column major, no translation.
+    const FloatP ox = fmadd(FloatP(f[12]), x,
+                            fmadd(FloatP(f[15]), y, FloatP(f[18]) * z));
+    const FloatP oy = fmadd(FloatP(f[13]), x,
+                            fmadd(FloatP(f[16]), y, FloatP(f[19]) * z));
+    const FloatP oz = fmadd(FloatP(f[14]), x,
+                            fmadd(FloatP(f[17]), y, FloatP(f[20]) * z));
+    return Vector3fP(select(active, ox, x), select(active, oy, y),
+                     select(active, oz, z));
 }
 
 } // namespace lux2

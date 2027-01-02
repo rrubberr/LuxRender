@@ -27,6 +27,8 @@
 #include "core/error.h"
 
 #include <cstring>
+#include <limits>
+#include <tuple>
 
 namespace lux2
 {
@@ -75,12 +77,106 @@ EmbreeScene::~EmbreeScene()
 {
     if (scene_)
         rtcReleaseScene(scene_);
+    // Child scenes are retained by the instances, but we also hold a
+    // reference from rtcNewScene/rtcAttachGeometry; release ours.
+    for (RTCScene c : childScenes_)
+        if (c)
+            rtcReleaseScene(c);
     // Device intentionally not released.
 }
 
 // ---------------------------------------------------------------------------
 // Scene Build
 // ---------------------------------------------------------------------------
+
+namespace
+{
+// Append mesh's triangle shading records.
+void
+AppendMeshRecords(HugeVector<std::uint32_t> &recs, const MeshDesc &m,
+                  std::uint32_t base)
+{
+    for (size_t i = 0; i < m.tris.size(); ++i)
+        {
+            const TriangleDesc &td = m.tris[i];
+            uint32_t *rec = recs.data() + size_t(base + i) * TRI_WORDS;
+            auto putF = [&](uint32_t w, float v)
+                { std::memcpy(rec + w, &v, sizeof(v)); };
+            auto putU = [&](uint32_t w, uint32_t v) { rec[w] = v; };
+            putF(kTri_v0 + 0, td.v0.x());
+            putF(kTri_v0 + 1, td.v0.y());
+            putF(kTri_v0 + 2, td.v0.z());
+            putF(kTri_v1 + 0, td.v1.x());
+            putF(kTri_v1 + 1, td.v1.y());
+            putF(kTri_v1 + 2, td.v1.z());
+            putF(kTri_v2 + 0, td.v2.x());
+            putF(kTri_v2 + 1, td.v2.y());
+            putF(kTri_v2 + 2, td.v2.z());
+            putF(kTri_n0 + 0, td.n0.x());
+            putF(kTri_n0 + 1, td.n0.y());
+            putF(kTri_n0 + 2, td.n0.z());
+            putF(kTri_n1 + 0, td.n1.x());
+            putF(kTri_n1 + 1, td.n1.y());
+            putF(kTri_n1 + 2, td.n1.z());
+            putF(kTri_n2 + 0, td.n2.x());
+            putF(kTri_n2 + 1, td.n2.y());
+            putF(kTri_n2 + 2, td.n2.z());
+            putF(kTri_uv0 + 0, td.uv0.u);
+            putF(kTri_uv0 + 1, td.uv0.v);
+            putF(kTri_uv1 + 0, td.uv1.u);
+            putF(kTri_uv1 + 1, td.uv1.v);
+            putF(kTri_uv2 + 0, td.uv2.u);
+            putF(kTri_uv2 + 1, td.uv2.v);
+            putU(kTri_matID, td.matID);
+            putU(kTri_lightID, uint32_t(td.lightID));
+            putU(kTri_medFront, td.mediumFrontID);
+            putU(kTri_medBack, td.mediumBackID);
+        }
+}
+
+// Create a triangle geometry from a mesh and attach it to `scene` at
+// `geomID`. Empty meshes are skipped. Returns true when attached.
+bool
+AttachTriangleMesh(RTCDevice device, RTCScene scene, const MeshDesc &m,
+                   unsigned geomID)
+{
+    const size_t n = m.tris.size();
+    if (n == 0)
+        return false;
+
+    RTCGeometry geom = rtcNewGeometry(device, RTC_GEOMETRY_TYPE_TRIANGLE);
+    // Triangle i references verts[3i..3i+2], so the vertex buffer holds 3n vertices.
+    float *verts = static_cast<float *>(rtcSetNewGeometryBuffer(
+        geom, RTC_BUFFER_TYPE_VERTEX, 0, RTC_FORMAT_FLOAT3, 3 * sizeof(float),
+        3 * n));
+    unsigned *tris = static_cast<unsigned *>(rtcSetNewGeometryBuffer(
+        geom, RTC_BUFFER_TYPE_INDEX, 0, RTC_FORMAT_UINT3,
+        3 * sizeof(unsigned), n));
+    for (size_t i = 0; i < n; ++i)
+        {
+            const TriangleDesc &td = m.tris[i];
+            float *v = verts + 9 * i;
+            v[0] = td.v0.x();
+            v[1] = td.v0.y();
+            v[2] = td.v0.z();
+            v[3] = td.v1.x();
+            v[4] = td.v1.y();
+            v[5] = td.v1.z();
+            v[6] = td.v2.x();
+            v[7] = td.v2.y();
+            v[8] = td.v2.z();
+            tris[3 * i + 0] = static_cast<unsigned>(3 * i + 0);
+            tris[3 * i + 1] = static_cast<unsigned>(3 * i + 1);
+            tris[3 * i + 2] = static_cast<unsigned>(3 * i + 2);
+        }
+    rtcSetGeometryMask(geom, m.tris[0].groupMask);
+    rtcSetGeometryBuildQuality(geom, RTC_BUILD_QUALITY_HIGH);
+    rtcCommitGeometry(geom);
+    rtcAttachGeometryByID(scene, geom, geomID);
+    rtcReleaseGeometry(geom); // scene retains it
+    return true;
+}
+} // namespace
 
 void
 EmbreeScene::Build(SceneDescription &desc)
@@ -91,118 +187,185 @@ EmbreeScene::Build(SceneDescription &desc)
 void
 EmbreeScene::BuildFromMeshes(const std::vector<MeshDesc> &meshes)
 {
-    // Release any prior scene so rebuilds do not leak.
+    // No prototypes or instances!
+    GeomXformTable geomXforms, liftXforms;
+    BuildPlaced(meshes, {}, {}, geomXforms, liftXforms, geomToBase);
+}
+
+void
+EmbreeScene::BuildPlaced(const std::vector<MeshDesc> &meshes,
+                         const std::vector<std::vector<MeshDesc>> &protoMeshes,
+                         const std::vector<InstanceDesc> &instances,
+                         GeomXformTable &geomXforms, GeomXformTable &liftXforms,
+                         std::vector<std::uint32_t> &geomToBaseOut)
+{
+    // Release any prior scene/children so rebuilds do not leak.
     if (scene_)
         {
             rtcReleaseScene(scene_);
             scene_ = nullptr;
         }
+    for (RTCScene c : childScenes_)
+        if (c)
+            rtcReleaseScene(c);
+    childScenes_.clear();
     bound_ = BBox();
 
     device_ = AcquireDevice();
     scene_ = rtcNewScene(device_);
-    // Default scene flags and build quality.
 
-    // Single reserve pass.
+    staticMeshCount_ = static_cast<std::uint32_t>(meshes.size());
+    instances_ = instances;
+    hasInstances_ = !instances_.empty();
+
+    // One slot per static mesh, plus one per (site, prototype shape).
+    std::size_t placementCount = meshes.size();
+    for (const InstanceDesc &inst : instances_)
+        {
+            const std::size_t p = inst.prototype;
+            const std::size_t n
+                = (p < protoMeshes.size()) ? protoMeshes[p].size() : 0u;
+            placementCount += n;
+        }
+
+    // All static meshes, then each prototype's shapes once.
     triCount_ = 0;
     for (const MeshDesc &m : meshes)
         triCount_ += m.tris.size();
-
+    for (const auto &proto : protoMeshes)
+        for (const MeshDesc &m : proto)
+            triCount_ += m.tris.size();
     triRecords.assign(size_t(triCount_) * TRI_WORDS, 0u);
 
-    geomToBase.assign(meshes.size(), 0u);
+    // Build the placement table locally.
+    std::vector<std::uint32_t> &g2b = geomToBase;
+    g2b.assign(placementCount, 0u);
+    placementMat_.assign(placementCount, kNoOverride);
+    instBase_.assign(instances_.size(), 0u);
+
     std::uint32_t base = 0;
 
+    // Record base and Embree geometry at geomID == mesh index.
     for (size_t mi = 0; mi < meshes.size(); ++mi)
         {
             const MeshDesc &m = meshes[mi];
-            const size_t n = m.tris.size();
-            geomToBase[mi] = base;
-            if (n == 0)
+            g2b[mi] = base;
+            if (!m.tris.empty())
+                {
+                    AppendMeshRecords(triRecords, m, base);
+                    bound_ = Union(bound_, m.bound);
+                    AttachTriangleMesh(device_, scene_, m,
+                                       static_cast<unsigned>(mi));
+                    base += static_cast<std::uint32_t>(m.tris.size());
+                }
+        }
+
+    // Shared records written in prototype space.
+    std::vector<std::uint32_t> protoBase(protoMeshes.size(), 0u);
+    std::vector<std::size_t> protoShapeCount(protoMeshes.size(), 0u);
+    for (std::size_t p = 0; p < protoMeshes.size(); ++p)
+        {
+            protoBase[p] = base;
+            protoShapeCount[p] = protoMeshes[p].size();
+            for (const MeshDesc &m : protoMeshes[p])
+                {
+                    if (!m.tris.empty())
+                        {
+                            AppendMeshRecords(triRecords, m, base);
+                            base += static_cast<std::uint32_t>(m.tris.size());
+                        }
+                }
+        }
+
+    // Child scene per prototype shape j attached with ID j.
+    childScenes_.assign(protoMeshes.size(), nullptr);
+    for (std::size_t p = 0; p < protoMeshes.size(); ++p)
+        {
+            RTCScene child = rtcNewScene(device_);
+            for (std::size_t j = 0; j < protoMeshes[p].size(); ++j)
+                AttachTriangleMesh(device_, child, protoMeshes[p][j],
+                                   static_cast<unsigned>(j));
+            rtcCommitScene(child);
+            childScenes_[p] = child;
+        }
+
+    // One Embree instance per site at top-level ID S + i.
+    std::uint32_t P = staticMeshCount_;
+    for (std::size_t i = 0; i < instances_.size(); ++i)
+        {
+            const InstanceDesc &inst = instances_[i];
+            const std::size_t p = inst.prototype;
+            const std::size_t n
+                = (p < protoShapeCount.size()) ? protoShapeCount[p] : 0u;
+            instBase_[i] = P;
+            for (std::size_t j = 0; j < n; ++j)
+                g2b[P + j]
+                    = protoBase[p]
+                      + [&]
+                        {
+                            std::uint32_t off = 0;
+                            for (std::size_t k = 0; k < j; ++k)
+                                off += static_cast<std::uint32_t>(
+                                    protoMeshes[p][k].tris.size());
+                            return off;
+                        }();
+            P += static_cast<std::uint32_t>(n);
+
+            RTCScene child = (p < childScenes_.size()) ? childScenes_[p]
+                                                        : nullptr;
+            if (!child)
                 continue;
-
-            //  Append into tables.
-            for (size_t i = 0; i < n; ++i)
-                {
-                    const TriangleDesc &td = m.tris[i];
-                    const size_t g = base + i;
-                    uint32_t *rec = triRecords.data() + g * TRI_WORDS;
-                    auto putF = [&](uint32_t w, float v)
-                        { std::memcpy(rec + w, &v, sizeof(v)); };
-                    auto putU = [&](uint32_t w, uint32_t v) { rec[w] = v; };
-                    putF(kTri_v0 + 0, td.v0.x());
-                    putF(kTri_v0 + 1, td.v0.y());
-                    putF(kTri_v0 + 2, td.v0.z());
-                    putF(kTri_v1 + 0, td.v1.x());
-                    putF(kTri_v1 + 1, td.v1.y());
-                    putF(kTri_v1 + 2, td.v1.z());
-                    putF(kTri_v2 + 0, td.v2.x());
-                    putF(kTri_v2 + 1, td.v2.y());
-                    putF(kTri_v2 + 2, td.v2.z());
-                    putF(kTri_n0 + 0, td.n0.x());
-                    putF(kTri_n0 + 1, td.n0.y());
-                    putF(kTri_n0 + 2, td.n0.z());
-                    putF(kTri_n1 + 0, td.n1.x());
-                    putF(kTri_n1 + 1, td.n1.y());
-                    putF(kTri_n1 + 2, td.n1.z());
-                    putF(kTri_n2 + 0, td.n2.x());
-                    putF(kTri_n2 + 1, td.n2.y());
-                    putF(kTri_n2 + 2, td.n2.z());
-                    putF(kTri_uv0 + 0, td.uv0.u);
-                    putF(kTri_uv0 + 1, td.uv0.v);
-                    putF(kTri_uv1 + 0, td.uv1.u);
-                    putF(kTri_uv1 + 1, td.uv1.v);
-                    putF(kTri_uv2 + 0, td.uv2.u);
-                    putF(kTri_uv2 + 1, td.uv2.v);
-                    putU(kTri_matID, td.matID);
-                    putU(kTri_lightID, uint32_t(td.lightID));
-                    putU(kTri_medFront, td.mediumFrontID);
-                    putU(kTri_medBack, td.mediumBackID);
-                }
-            bound_ = Union(bound_, m.bound);
-
-            // Embree triangle geometry.
-            RTCGeometry geom
-                = rtcNewGeometry(device_, RTC_GEOMETRY_TYPE_TRIANGLE);
-
-            // Triangle i references verts[3i..3i+2], so the
-            // vertex buffer holds 3n vertices.
-            float *verts = static_cast<float *>(rtcSetNewGeometryBuffer(
-                geom, RTC_BUFFER_TYPE_VERTEX, 0, RTC_FORMAT_FLOAT3,
-                3 * sizeof(float), 3 * n));
-            unsigned *tris = static_cast<unsigned *>(rtcSetNewGeometryBuffer(
-                geom, RTC_BUFFER_TYPE_INDEX, 0, RTC_FORMAT_UINT3,
-                3 * sizeof(unsigned), n));
-            for (size_t i = 0; i < n; ++i)
-                {
-                    const TriangleDesc &td = m.tris[i];
-                    // Each triangle = 3 vertices = 9 floats; 9*i so
-                    // consecutive triangles don't overlap. Identity indices
-                    // refer to vertex slots 3i, 3i+1, 3i+2.
-                    float *v = verts + 9 * i;
-                    v[0] = td.v0.x();
-                    v[1] = td.v0.y();
-                    v[2] = td.v0.z();
-                    v[3] = td.v1.x();
-                    v[4] = td.v1.y();
-                    v[5] = td.v1.z();
-                    v[6] = td.v2.x();
-                    v[7] = td.v2.y();
-                    v[8] = td.v2.z();
-                    tris[3 * i + 0] = static_cast<unsigned>(3 * i + 0);
-                    tris[3 * i + 1] = static_cast<unsigned>(3 * i + 1);
-                    tris[3 * i + 2] = static_cast<unsigned>(3 * i + 2);
-                }
-            rtcSetGeometryMask(geom, m.tris[0].groupMask);
-            rtcSetGeometryBuildQuality(geom, RTC_BUILD_QUALITY_HIGH);
-            rtcCommitGeometry(geom);
-            // geomID == mesh index.
-            rtcAttachGeometryByID(scene_, geom, static_cast<unsigned>(mi));
-            rtcReleaseGeometry(geom); // scene retains it
-            base += static_cast<std::uint32_t>(n);
+            RTCGeometry g = rtcNewGeometry(device_, RTC_GEOMETRY_TYPE_INSTANCE);
+            rtcSetGeometryInstancedScene(g, child);
+            rtcSetGeometryTransform(g, 0, RTC_FORMAT_FLOAT4X4_COLUMN_MAJOR,
+                                    &inst.toWorld.matrix);
+            rtcSetGeometryMask(g, 0xFFFFFFFFu);
+            rtcCommitGeometry(g);
+            rtcAttachGeometryByID(scene_, g,
+                                  staticMeshCount_ + static_cast<unsigned>(i));
+            rtcReleaseGeometry(g);
         }
 
     rtcCommitScene(scene_);
+
+    // With instances, union in the committed scene bounds.
+    if (hasInstances_ && triCount_ > 0)
+        {
+            RTCBounds b;
+            rtcGetSceneBounds(scene_, &b);
+            bound_ = Union(bound_,
+                           BBox(Point3f(b.lower_x, b.lower_y, b.lower_z),
+                                Point3f(b.upper_x, b.upper_y, b.upper_z)));
+        }
+
+    // Fill the placement tables owned by Scene (local-texture xforms) and
+    // EmbreeScene (hit lift).
+    geomXforms.Resize(placementCount);
+    liftXforms.Resize(placementCount);
+    for (size_t mi = 0; mi < meshes.size(); ++mi)
+        {
+            geomXforms.Set(mi, Transform());
+            liftXforms.Set(mi, Transform());
+        }
+    P = staticMeshCount_;
+    for (std::size_t i = 0; i < instances_.size(); ++i)
+        {
+            const InstanceDesc &inst = instances_[i];
+            const std::size_t p = inst.prototype;
+            const std::size_t n
+                = (p < protoMeshes.size()) ? protoMeshes[p].size() : 0u;
+            for (std::size_t j = 0; j < n; ++j)
+                {
+                    // Local texture xform site * declaration CTM.
+                    const Transform &shapeToWorld
+                        = protoMeshes[p][j].toWorld;
+                    geomXforms.Set(P + j, inst.toWorld * shapeToWorld);
+                    liftXforms.Set(P + j, inst.toWorld);
+                }
+            P += static_cast<std::uint32_t>(n);
+        }
+    liftXforms_ = std::move(liftXforms);
+    geomToBaseOut = g2b;
 }
 
 // ---------------------------------------------------------------------------
@@ -213,7 +376,10 @@ namespace
 {
 
 void
-IntersectPacket(const RTCScene scene, RayP &ray, HitP &hit, Coherent hint)
+IntersectPacket(const RTCScene scene, RayP &ray, HitP &hit, Coherent hint,
+                std::uint32_t S, const std::vector<std::uint32_t> &instBase,
+                bool hasInstances, UInt32P *outGeomID = nullptr,
+                MaskP *outIsInst = nullptr)
 {
     alignas(64) int valid[PACKET_WIDTH];
     enoki::store(valid, enoki::select(ray.alive, Int32P(-1), Int32P(0)));
@@ -245,7 +411,12 @@ IntersectPacket(const RTCScene scene, RayP &ray, HitP &hit, Coherent hint)
     enoki::store(rh.ray.id, UInt32P(0));
     enoki::store(rh.ray.flags, UInt32P(0));
     for (size_t l = 0; l < PACKET_WIDTH; ++l)
-        rh.hit.geomID[l] = RTC_INVALID_GEOMETRY_ID;
+        {
+            rh.hit.geomID[l] = RTC_INVALID_GEOMETRY_ID;
+            // Without priming, RH{} leaves miss lanes at instID == 0, which
+            // would alias instance site 0.
+            rh.hit.instID[0][l] = RTC_INVALID_GEOMETRY_ID;
+        }
 
 #if defined(__AVX512F__)
     rtcIntersect16(valid, scene, &rh, &args);
@@ -277,12 +448,29 @@ IntersectPacket(const RTCScene scene, RayP &ray, HitP &hit, Coherent hint)
     const FloatP newT = select(hit.hit, t, ray.maxt);
     // Dead lanes are left untouched.
     hit.t = select(ray.alive, newT, hit.t);
-    hit.geomID = geomID;
     hit.primID = primID;
     hit.b1 = b1;
     hit.b2 = b2;
     hit.ngeo = ngeo;
     ray.maxt = select(ray.alive, newT, ray.maxt);
+
+    // Collapse (instID[0], child geomID) into the placement index.
+    MaskP isInst(false);
+    UInt32P collapsed = geomID;
+    if (hasInstances)
+        {
+            const UInt32P instID = enoki::load<UInt32P>(rh.hit.instID[0]);
+            isInst = hit.hit && neq(instID, UInt32P(RTC_INVALID_GEOMETRY_ID));
+            const UInt32P base = enoki::gather<UInt32P>(
+                instBase.data(),
+                enoki::reinterpret_array<Int32P>(instID - UInt32P(S)), isInst);
+            collapsed = select(isInst, base + geomID, geomID);
+        }
+    hit.geomID = collapsed;
+    if (outGeomID)
+        *outGeomID = collapsed;
+    if (outIsInst)
+        *outIsInst = isInst;
 }
 
 MaskP
@@ -341,8 +529,11 @@ EmbreeScene::Intersect(RayP &ray, HitP &hit, Coherent hint) const
     if (!scene_ || none(ray.alive))
         return;
 
-    IntersectPacket(scene_, ray, hit, hint);
-    ShadeHit(hit);
+    UInt32P collapsed;
+    MaskP isInst(false);
+    IntersectPacket(scene_, ray, hit, hint, staticMeshCount_, instBase_,
+                    hasInstances_, &collapsed, &isInst);
+    ShadeHit(hit, isInst);
 }
 
 // ---------------------------------------------------------------------------
@@ -365,9 +556,12 @@ EmbreeScene::Occluded(const RayP &ray, MaskP active, Coherent hint) const
 namespace
 {
 // Shading math shared by the transposed and gather load path.
+// Interpolate and (for instanced lanes) lift a hit to world space.
 template <typename GetF, typename GetU>
 void
-ShadeFromFields(HitP &hit, GetF F, GetU U)
+ShadeFromFields(HitP &hit, GetF F, GetU U, MaskP isInst,
+                const GeomXformTable &lift,
+                const std::vector<std::uint32_t> &placementMat)
 {
     const FloatP b0 = FloatP(1.f) - hit.b1 - hit.b2;
 
@@ -378,33 +572,29 @@ ShadeFromFields(HitP &hit, GetF F, GetU U)
                  v1z_ = F(kTri_v1 + 2);
     const FloatP v2x_ = F(kTri_v2 + 0), v2y_ = F(kTri_v2 + 1),
                  v2z_ = F(kTri_v2 + 2);
-    hit.p = Point3fP(fmadd(b0, v0x_, fmadd(hit.b1, v1x_, hit.b2 * v2x_)),
-                     fmadd(b0, v0y_, fmadd(hit.b1, v1y_, hit.b2 * v2y_)),
-                     fmadd(b0, v0z_, fmadd(hit.b1, v1z_, hit.b2 * v2z_)));
+    Point3fP p(fmadd(b0, v0x_, fmadd(hit.b1, v1x_, hit.b2 * v2x_)),
+               fmadd(b0, v0y_, fmadd(hit.b1, v1y_, hit.b2 * v2y_)),
+               fmadd(b0, v0z_, fmadd(hit.b1, v1z_, hit.b2 * v2z_)));
 
-    // Fall back to the geometric normal on degenerate interpolation to stay NaN
-    // free.
+    // Interpolated vertex normal (pre-lift).
     const FloatP n0x_ = F(kTri_n0 + 0), n0y_ = F(kTri_n0 + 1),
                  n0z_ = F(kTri_n0 + 2);
     const FloatP n1x_ = F(kTri_n1 + 0), n1y_ = F(kTri_n1 + 1),
                  n1z_ = F(kTri_n1 + 2);
     const FloatP n2x_ = F(kTri_n2 + 0), n2y_ = F(kTri_n2 + 1),
                  n2z_ = F(kTri_n2 + 2);
-    const Normal3fP n(fmadd(b0, n0x_, fmadd(hit.b1, n1x_, hit.b2 * n2x_)),
-                      fmadd(b0, n0y_, fmadd(hit.b1, n1y_, hit.b2 * n2y_)),
-                      fmadd(b0, n0z_, fmadd(hit.b1, n1z_, hit.b2 * n2z_)));
-    const FloatP sn2 = squared_norm(n);
-    const Normal3fP nhat(n * rsqrt(sn2));
-    hit.sh_n = select(sn2 > FloatP(0.f), nhat, hit.ngeo);
+    Normal3fP n(fmadd(b0, n0x_, fmadd(hit.b1, n1x_, hit.b2 * n2x_)),
+                fmadd(b0, n0y_, fmadd(hit.b1, n1y_, hit.b2 * n2y_)),
+                fmadd(b0, n0z_, fmadd(hit.b1, n1z_, hit.b2 * n2z_)));
 
-    // UV interpolation.
+    // UV interpolation (invariant under the affine lift).
     const FloatP u0_ = F(kTri_uv0 + 0), v0_ = F(kTri_uv0 + 1);
     const FloatP u1_ = F(kTri_uv1 + 0), v1_ = F(kTri_uv1 + 1);
     const FloatP u2_ = F(kTri_uv2 + 0), v2_ = F(kTri_uv2 + 1);
     hit.uv = Point2fP(fmadd(b0, u0_, fmadd(hit.b1, u1_, hit.b2 * u2_)),
                       fmadd(b0, v0_, fmadd(hit.b1, v1_, hit.b2 * v2_)));
 
-    // UV gradient solve for the shading frame.
+    // UV gradient solve for the shading frame (pre-lift).
     const Vector3fP dp1(v0x_ - v2x_, v0y_ - v2y_, v0z_ - v2z_);
     const Vector3fP dp2(v1x_ - v2x_, v1y_ - v2y_, v1z_ - v2z_);
     const FloatP du1 = u0_ - u2_, du2 = u1_ - u2_;
@@ -414,9 +604,35 @@ ShadeFromFields(HitP &hit, GetF F, GetU U)
     const FloatP invdet = select(nonDet, FloatP(1.f) / det, FloatP(0.f));
     Vector3fP dpdu = (dp1 * dv2 - dp2 * dv1) * invdet;
     Vector3fP dpdv = (dp2 * du1 - dp1 * du2) * invdet;
-    // Make sure degenerate UVs stay finite.
-    const auto fallback = coordinate_system(
-        Vector3fP(hit.ngeo.x(), hit.ngeo.y(), hit.ngeo.z()));
+
+    // Order matters: ngeo first, then p, n, dpdu/dpdv.
+    if (any(isInst))
+        {
+            const UInt32P slot = hit.geomID + UInt32P(1u);
+            hit.ngeo = lift.LiftNormal(slot, hit.ngeo, isInst);
+            {
+                const Normal3fP &ng = hit.ngeo;
+                const FloatP l
+                    = rsqrt(fmadd(ng.x(), ng.x(),
+                                  fmadd(ng.y(), ng.y(), ng.z() * ng.z())));
+                hit.ngeo = Normal3fP(ng.x() * l, ng.y() * l, ng.z() * l);
+            }
+            p = lift.LiftPoint(slot, p, isInst);
+            n = lift.LiftNormal(slot, n, isInst);
+            dpdu = lift.LiftVector(slot, dpdu, isInst);
+            dpdv = lift.LiftVector(slot, dpdv, isInst);
+        }
+    hit.p = p;
+
+    // Normalize the (lifted) interpolated normal.
+    const FloatP sn2 = squared_norm(n);
+    const Normal3fP nhat(n * rsqrt(sn2));
+    hit.sh_n = select(sn2 > FloatP(0.f), nhat, hit.ngeo);
+
+    // Degenerate-UV fallback built from the world geometric normal.
+    const auto fallback
+        = coordinate_system(Vector3fP(hit.ngeo.x(), hit.ngeo.y(),
+                                      hit.ngeo.z()));
     enoki::masked(dpdu, !nonDet) = fallback.first;
     enoki::masked(dpdv, !nonDet) = fallback.second;
     hit.dp_du = dpdu;
@@ -438,11 +654,23 @@ ShadeFromFields(HitP &hit, GetF F, GetU U)
     hit.lightID = U(kTri_lightID);
     hit.mediumFrontID = U(kTri_medFront);
     hit.mediumBackID = U(kTri_medBack);
+
+    // Site material override per-placement.
+    if (any(isInst) && !placementMat.empty())
+        {
+            const UInt32P ovr
+                = enoki::gather<UInt32P>(placementMat.data(),
+                                         enoki::reinterpret_array<Int32P>(
+                                             hit.geomID),
+                                         isInst);
+            enoki::masked(hit.matID, isInst && neq(ovr, UInt32P(kNoOverride)))
+                = ovr;
+        }
 }
 } // namespace
 
 void
-EmbreeScene::ShadeHit(HitP &hit) const
+EmbreeScene::ShadeHit(HitP &hit, MaskP isInst) const
 {
     const MaskP active = hit.hit;
     if (none(active))
@@ -466,15 +694,16 @@ EmbreeScene::ShadeHit(HitP &hit) const
     LoadRecords<TRI_WORDS>(f, triRecords.data(), recA, laneBits);
     ShadeFromFields(
         hit, [&](std::uint32_t w) { return FloatP(f[w]); },
-        [&](std::uint32_t w) { return UInt32P(RecBits(f[w])); });
+        [&](std::uint32_t w) { return UInt32P(RecBits(f[w])); }, isInst,
+        liftXforms_, placementMat_);
 #else
-    ShadeHit_gather(hit);
+    ShadeHit_gather(hit, isInst);
 #endif
 }
 
 // The expensive scatter/gather version for reference.
 void
-EmbreeScene::ShadeHit_gather(HitP &hit) const
+EmbreeScene::ShadeHit_gather(HitP &hit, MaskP isInst) const
 {
     const MaskP active = hit.hit;
     if (none(active))
@@ -499,7 +728,8 @@ EmbreeScene::ShadeHit_gather(HitP &hit) const
             {
                 return enoki::gather<UInt32P>(triRecords.data(),
                                               base + Int32P(w), active);
-            });
+            },
+        isInst, liftXforms_, placementMat_);
 }
 
 namespace
@@ -509,7 +739,8 @@ namespace
 bool
 CastMedium(const RTCScene scene, const Point3f &p, const Vector3f &dir,
            const std::vector<std::uint32_t> &base, const std::uint32_t *recs,
-           std::uint32_t *out)
+           std::uint32_t S, const std::vector<std::uint32_t> &instBase,
+           bool hasInstances, const GeomXformTable &lift, std::uint32_t *out)
 {
     float tcur = 0.f;
     for (int hop = 0; hop < 16; ++hop)
@@ -527,6 +758,7 @@ CastMedium(const RTCScene scene, const Point3f &p, const Vector3f &dir,
             rh.ray.mask = 0xFFFFFFFFu;
             rh.ray.flags = 0;
             rh.hit.geomID = RTC_INVALID_GEOMETRY_ID;
+            rh.hit.instID[0] = RTC_INVALID_GEOMETRY_ID;
 
             RTCIntersectArguments args;
             rtcInitIntersectArguments(&args);
@@ -536,7 +768,16 @@ CastMedium(const RTCScene scene, const Point3f &p, const Vector3f &dir,
             if (rh.hit.geomID == RTC_INVALID_GEOMETRY_ID)
                 return false; // escaped: no boundary this direction
 
-            const std::size_t g = base[rh.hit.geomID] + rh.hit.primID;
+            // Collapse to the placement index P.
+            std::uint32_t P = rh.hit.geomID;
+            bool isInst = false;
+            if (hasInstances && rh.hit.instID[0] != RTC_INVALID_GEOMETRY_ID)
+                {
+                    P = instBase[rh.hit.instID[0] - S] + rh.hit.geomID;
+                    isInst = true;
+                }
+
+            const std::size_t g = base[P] + rh.hit.primID;
             const std::uint32_t *rec = recs + g * TRI_WORDS;
             const std::uint32_t f = rec[kTri_medFront], b = rec[kTri_medBack];
             if (f == b)
@@ -546,8 +787,19 @@ CastMedium(const RTCScene scene, const Point3f &p, const Vector3f &dir,
                     continue;
                 }
 
-            const float dnd = dir.x() * rh.hit.Ng_x + dir.y() * rh.hit.Ng_y
-                              + dir.z() * rh.hit.Ng_z;
+            // Embree returns Ng in object space for instanced hits.
+            float ngx = rh.hit.Ng_x, ngy = rh.hit.Ng_y, ngz = rh.hit.Ng_z;
+            if (isInst)
+                {
+                    const Normal3fP nl = lift.LiftNormal(
+                        UInt32P(P + 1u),
+                        Normal3fP(Normal3f(ngx, ngy, ngz)), MaskP(true));
+                    ngx = nl.x()[0];
+                    ngy = nl.y()[0];
+                    ngz = nl.z()[0];
+                }
+            const float dnd
+                = dir.x() * ngx + dir.y() * ngy + dir.z() * ngz;
             // dot(d, ng) > 0: ray leaves through the back side, so p sits
             // on the back half space.
             *out = (dnd > 0.f) ? b : f;
@@ -576,7 +828,8 @@ EmbreeScene::MediumIDAt(const Point3f &p) const
         {
             std::uint32_t med = LUX2_MEDIUM_CLEAR;
             if (!CastMedium(scene_, p, dirs[i], geomToBase, triRecords.data(),
-                            &med))
+                            staticMeshCount_, instBase_, hasInstances_,
+                            liftXforms_, &med))
                 med = LUX2_MEDIUM_CLEAR;
 
             if (votes[0] == 0 || med == vote[0])

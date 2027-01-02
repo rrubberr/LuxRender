@@ -364,6 +364,10 @@ class Context2
     unsigned int shapeNo_ = 0; // anonymous shape counter
     bool startRenderingAfterParse_ = true;
 
+    // Prototype capture state.
+    bool inPrototype_ = false;
+    std::size_t protoIndex_ = 0;
+
     // Reproducibility (legacy parity): debugMode or !randomMode pins the
     // base seed. randomMode also selects decorrelated group passes.
     bool debugMode_ = false;

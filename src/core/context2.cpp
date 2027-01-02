@@ -47,6 +47,8 @@ Context2::Init()
     gs_.clear();
     gs_.emplace_back();
     shapeNo_ = 0;
+    inPrototype_ = false;
+    protoIndex_ = 0;
     aborted_.store(false);
     terminated_.store(false);
 }
@@ -261,6 +263,12 @@ Context2::LightSource(const std::string &name, const ParamSet &params)
 {
     if (!RequireWorld("LightSource"))
         return;
+    if (inPrototype_)
+        {
+            LOG(LUX_WARNING, LUX_UNIMPLEMENT)
+                << "LightSource inside ObjectBegin is not instanced; skipped";
+            return;
+        }
     LightDesc d;
     d.name = name;
     d.params = params;
@@ -347,6 +355,14 @@ Context2::Shape(const std::string &name, const ParamSet &params)
     d.interior = gs().interior;
     d.exterior = gs().exterior;
 
+    if (inPrototype_ && gs().areaLightActive)
+        {
+            // TODO: Area lights inside a prototype.
+            LOG(LUX_WARNING, LUX_UNIMPLEMENT)
+                << "AreaLightSource inside ObjectBegin is not instanced; "
+                   "shape kept as plain geometry";
+            gs().areaLightActive = false;
+        }
     if (gs().areaLightActive)
         {
             d.isAreaLight = true;
@@ -357,7 +373,10 @@ Context2::Shape(const std::string &name, const ParamSet &params)
             // An area light applies to exactly one following shape.
             gs().areaLightActive = false;
         }
-    desc_.shapes.push_back(std::move(d));
+    if (inPrototype_)
+        desc_.prototypes[protoIndex_].shapes.push_back(std::move(d));
+    else
+        desc_.shapes.push_back(std::move(d));
     ++shapeNo_;
 }
 
@@ -370,6 +389,8 @@ Context2::AttributeBegin()
     if (!RequireWorld("AttributeBegin"))
         return;
     gs_.push_back(gs());
+    // Keep xform_ paired with gs_.
+    xform_.push();
 }
 
 void
@@ -378,7 +399,11 @@ Context2::AttributeEnd()
     if (!RequireWorld("AttributeEnd"))
         return;
     if (gs_.size() > 1)
-        gs_.pop_back();
+        {
+            gs_.pop_back();
+            // Pop the transform pushed by the matching AttributeBegin.
+            xform_.pop();
+        }
     else
         LOG(LUX_ERROR, LUX_NESTING)
             << "AttributeEnd without matching AttributeBegin";
@@ -497,6 +522,8 @@ Context2::WorldBegin()
     gs_.clear();
     gs_.emplace_back();
     shapeNo_ = 0;
+    inPrototype_ = false;
+    protoIndex_ = 0;
 }
 
 void
@@ -504,6 +531,13 @@ Context2::WorldEnd()
 {
     if (!RequireWorld("WorldEnd"))
         return;
+    if (inPrototype_)
+        {
+            LOG(LUX_WARNING, LUX_NESTING)
+                << "WorldEnd reached inside ObjectBegin; closing prototype";
+            inPrototype_ = false;
+            AttributeEnd();
+        }
     state_ = LUX2_STATE_OPTIONS_BLOCK;
 
     // Build from the parsed description.
@@ -845,22 +879,67 @@ Context2::MotionEnd()
 void
 Context2::ObjectBegin(const std::string &name)
 {
-    (void)name;
-    LOG(LUX_WARNING, LUX_UNIMPLEMENT) << LUX2_UNSUPPORTED_TAG << " ObjectBegin";
+    if (!RequireWorld("ObjectBegin"))
+        return;
+    if (inPrototype_)
+        {
+            LOG(LUX_ERROR, LUX_NESTING)
+                << "ObjectBegin called inside of instance definition";
+            return;
+        }
+    // AttributeBegin scopes both the graphics state and the CTM.
+    AttributeBegin();
+    desc_.prototypes.emplace_back();
+    protoIndex_ = desc_.prototypes.size() - 1;
+    // A redefinition appends a new prototype and remaps the name, so earlier
+    // instances keep the geometry they referenced.
+    desc_.prototypeByName[name] = protoIndex_;
+    inPrototype_ = true;
 }
 
 void
 Context2::ObjectEnd()
 {
-    LOG(LUX_WARNING, LUX_UNIMPLEMENT) << LUX2_UNSUPPORTED_TAG << " ObjectEnd";
+    if (!RequireWorld("ObjectEnd"))
+        return;
+    if (!inPrototype_)
+        {
+            LOG(LUX_ERROR, LUX_NESTING)
+                << "ObjectEnd called outside of instance definition";
+            return;
+        }
+    inPrototype_ = false;
+    AttributeEnd();
 }
 
 void
 Context2::ObjectInstance(const std::string &name)
 {
-    (void)name;
-    LOG(LUX_WARNING, LUX_UNIMPLEMENT)
-        << LUX2_UNSUPPORTED_TAG << " ObjectInstance";
+    if (!RequireWorld("ObjectInstance"))
+        return;
+    if (inPrototype_)
+        {
+            LOG(LUX_WARNING, LUX_UNIMPLEMENT)
+                << "Nested ObjectInstance ('" << name
+                << "') inside a prototype is unsupported; skipped";
+            return;
+        }
+    auto it = desc_.prototypeByName.find(name);
+    if (it == desc_.prototypeByName.end())
+        {
+            LOG(LUX_ERROR, LUX_BADTOKEN)
+                << "Unable to find instance named '" << name << "'";
+            return;
+        }
+    if (gs().interior.valid() || gs().exterior.valid())
+        LOG(LUX_WARNING, LUX_UNIMPLEMENT)
+            << "Interior/Exterior on ObjectInstance '" << name
+            << "' is ignored; the prototype's media are kept";
+    InstanceDesc inst;
+    inst.prototype = it->second;
+    inst.toWorld = xform_.current();
+    inst.material = gs().material;
+    desc_.instances.push_back(std::move(inst));
 }
 
 } // namespace lux2

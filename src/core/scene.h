@@ -103,6 +103,20 @@ struct MediumDesc
     Transform toWorld; // region-to-world at declaration time
 };
 
+// A prototype recorded between ObjectBegin/ObjectEnd.
+struct PrototypeDesc
+{
+    std::vector<ShapeDesc> shapes;
+};
+
+// An ObjectInstance site referencing a prototype.
+struct InstanceDesc
+{
+    std::size_t prototype = 0; // index into SceneDescription::prototypes
+    Transform toWorld;         // site CTM
+    MaterialBinding material;  // may be invalid so keep prototype materials
+};
+
 // -----------------------------------------------------------------------
 // Commit-output descriptors
 // -----------------------------------------------------------------------
@@ -112,6 +126,8 @@ struct MeshDesc
 {
     std::vector<TriangleDesc> tris; // world space triangles
     BBox bound;                     // world space bound
+    // Object-to-world in effect at the shape's declaration.
+    Transform toWorld;
 };
 
 // -----------------------------------------------------------------------
@@ -147,6 +163,11 @@ struct SceneDescription
     std::vector<LightDesc> lights;
     std::vector<MediumDesc> volumeRegions;
 
+    // ObjectBegin/ObjectEnd prototypes and ObjectInstance sites.
+    std::vector<PrototypeDesc> prototypes;
+    std::map<std::string, std::size_t> prototypeByName; // latest definition
+    std::vector<InstanceDesc> instances;
+
     // Ordered lightgroup names.
     std::vector<std::string> lightGroups;
 
@@ -161,6 +182,8 @@ struct SceneDescription
 
     // Tessellated meshes and resolved materials.
     std::vector<MeshDesc> meshes;
+    // Commit output for prototypes.
+    std::vector<std::vector<MeshDesc>> protoMeshes;
     std::vector<std::shared_ptr<Material>> materials;
 
     // Resolved media.
@@ -411,6 +434,8 @@ class Scene
 
     // Transforms for local texture coordinates.
     GeomXformTable geomXforms_;
+    // Prototype->world lift for instanced hits.
+    GeomXformTable liftXforms_;
 
     // Lightgroup tables.
     std::vector<std::string> lightGroups_; // use order

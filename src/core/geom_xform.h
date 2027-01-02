@@ -96,6 +96,14 @@ class GeomXformTable
     Point3fP ToObject(const UInt32P &slot, const Point3fP &p,
                       const MaskP &active) const;
 
+    // Lift a prototype quantity to world.
+    Point3fP LiftPoint(const UInt32P &slot, const Point3fP &p,
+                       const MaskP &active) const;
+    Normal3fP LiftNormal(const UInt32P &slot, const Normal3fP &n,
+                         const MaskP &active) const;
+    Vector3fP LiftVector(const UInt32P &slot, const Vector3fP &v,
+                         const MaskP &active) const;
+
   private:
     // 64 byte aligned base for LoadRecords; small enough for normal pages.
     std::vector<std::uint32_t, AlignedAllocator<std::uint32_t>> words_;

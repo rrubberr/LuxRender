@@ -2,21 +2,28 @@
 
 Renderer "sampler"
 
-Sampler "metropolis"
-	"float largemutationprob" [0.400000005960464]
-	"bool usevariance" ["false"]
+Sampler "lowdiscrepancy"
+	"integer pixelsamples" [128]
+	"string pixelsampler" ["hilbert"]
 
-Accelerator "qbvh"
+Accelerator "embree"
+	"bool highquality" ["true"]
+	"bool robust" ["true"]
 
-SurfaceIntegrator "bidirectional"
-	"integer eyedepth" [48]
-	"integer lightdepth" [48]
+SurfaceIntegrator "path"
+	"integer maxdepth" [6]
+	"float rrcontinueprob" [0.649999976158142]
+	"string rrstrategy" ["efficiency"]
+	"bool includeenvironment" ["false"]
+	"bool directlightsampling" ["true"]
+	"string lightstrategy" ["one"]
 
 VolumeIntegrator "multi"
-	"float stepsize" [1.000000000000000]
 
-PixelFilter "mitchell"
-	"bool supersample" ["true"]
+PixelFilter "gaussian"
+	"float xwidth" [3.299999952316284]
+	"float ywidth" [3.299999952316284]
+	"float alpha" [1.000000000000000]
 
 LookAt 3.876106 -4.371810 7.572081 3.535682 -3.937974 6.737875 -0.499441 0.668262 0.551348
 
@@ -45,7 +52,8 @@ Film "fleximage"
 	"bool write_tga" ["false"]
 	"string ldr_clamp_method" ["lum"]
 	"integer displayinterval" [10]
-	"integer writeinterval" [180]
+	"integer writeinterval" [60]
+	"integer haltspp" [4096]
 	"string tonemapkernel" ["reinhard"]
 	"float reinhard_prescale" [1.000000000000000]
 	"float reinhard_postscale" [1.200000047683716]

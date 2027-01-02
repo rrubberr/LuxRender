@@ -146,6 +146,7 @@ Scene::Commit(SceneDescription &desc)
 {
     summary_ = Summary{};
     desc.meshes.clear();
+    desc.protoMeshes.clear();
     desc.materials.clear();
     bsdfTable_.ptrs.clear();
 
@@ -455,10 +456,62 @@ Scene::Commit(SceneDescription &desc)
     };
     std::vector<AreaLightRecord> areaLightRecords;
 
+    // Instantiate a shape, tessellate, flip, and stamp matID/lightID/medium IDs.
+    auto buildMesh = [&](const ShapeDesc &shape, std::uint32_t lightID)
+        -> MeshDesc
+    {
+        MeshDesc md;
+        md.toWorld = shape.toWorld;
+        auto it = shapeRegistry.find(shape.name);
+        if (it == shapeRegistry.end())
+            {
+                LOG(LUX_ERROR, LUX_BADHANDLE)
+                    << "No shape plugin registered as '" << shape.name << "'";
+                return md;
+            }
+        PluginContext pctx;
+        pctx.params = const_cast<ParamSet *>(&shape.params);
+        pctx.transform = shape.toWorld;
+        std::shared_ptr<Shape> s = it->second(pctx);
+        if (!s)
+            {
+                LOG(LUX_ERROR, LUX_SYNTAX)
+                    << "Shape plugin '" << shape.name << "' failed to create";
+                return md;
+            }
+        const std::uint32_t matID = resolveMatID(shape.material);
+        const std::uint32_t medIn = resolveMediumID(shape.interior);
+        const std::uint32_t medOut = resolveMediumID(shape.exterior);
+        s->Tessellate(Transform(), md.tris);
+        if (shape.reverseOrientation ^ shape.toWorld.SwapsHandedness())
+            {
+                for (auto &td : md.tris)
+                    {
+                        std::swap(td.v1, td.v2);
+                        std::swap(td.n1, td.n2);
+                        std::swap(td.uv1, td.uv2);
+                        td.n0 = -td.n0;
+                        td.n1 = -td.n1;
+                        td.n2 = -td.n2;
+                    }
+            }
+        for (auto &td : md.tris)
+            {
+                // matID/medFront/medBack are packed 16-bit.
+                td.matID = ClampPackedID(matID, "material");
+                td.lightID = lightID;
+                // Legacy half space convention.
+                td.mediumFrontID = ClampPackedID(medOut, "medium");
+                td.mediumBackID = ClampPackedID(medIn, "medium");
+            }
+        md.bound = s->WorldBound();
+        return md;
+    };
+
+    // Static shapes, world space meshes.
     for (const auto &shape : desc.shapes)
         {
             summary_.shapeCount++;
-
             std::uint32_t lightID = LUX_NO_LIGHT;
             if (shape.isAreaLight)
                 {
@@ -471,73 +524,66 @@ Scene::Commit(SceneDescription &desc)
                                                  &shape.areaLightParams,
                                                  shape.lightGroupIndex });
                 }
-
-            // Instantiate the shape plugin and tessellate to world space
-            // triangles.
-            auto it = shapeRegistry.find(shape.name);
-            if (it == shapeRegistry.end())
-                {
-                    LOG(LUX_ERROR, LUX_BADHANDLE)
-                        << "No shape plugin registered as '" << shape.name
-                        << "'";
-                    desc.meshes.emplace_back();
-                    continue;
-                }
-
-            PluginContext pctx;
-            pctx.params = const_cast<ParamSet *>(&shape.params);
-            pctx.transform = shape.toWorld;
-            std::shared_ptr<Shape> s = it->second(pctx);
-            if (!s)
-                {
-                    LOG(LUX_ERROR, LUX_SYNTAX) << "Shape plugin '" << shape.name
-                                               << "' failed to create";
-                    desc.meshes.emplace_back();
-                    continue;
-                }
-
-            const std::uint32_t matID = resolveMatID(shape.material);
-            // Resolve mesh bound volumes.
-            const std::uint32_t medIn = resolveMediumID(shape.interior);
-            const std::uint32_t medOut = resolveMediumID(shape.exterior);
-            MeshDesc md;
-            s->Tessellate(Transform(), md.tris);
-
-            // Flip both geometric and shading normal so Ng and sh_n stay
-            // consistent.
-            if (shape.reverseOrientation ^ shape.toWorld.SwapsHandedness())
-                {
-                    for (auto &td : md.tris)
-                        {
-                            std::swap(td.v1, td.v2);
-                            std::swap(td.n1, td.n2);
-                            std::swap(td.uv1, td.uv2);
-                            td.n0 = -td.n0;
-                            td.n1 = -td.n1;
-                            td.n2 = -td.n2;
-                        }
-                }
-
-            for (auto &td : md.tris)
-                {
-                    // matID/medFront/medBack are packed 16-bit.
-                    td.matID = ClampPackedID(matID, "material");
-                    td.lightID = lightID;
-                    // Legacy half space convention.
-                    td.mediumFrontID = ClampPackedID(medOut, "medium");
-                    td.mediumBackID = ClampPackedID(medIn, "medium");
-                }
-            md.bound = s->WorldBound();
+            MeshDesc md = buildMesh(shape, lightID);
             summary_.triangleCount += static_cast<int>(md.tris.size());
-            // Record this mesh's object to world at the slot its Embree geomID
-            // will occupy.
-            geomXforms_.Set(desc.meshes.size(), shape.toWorld);
             desc.meshes.push_back(std::move(md));
         }
 
-    // Build Embree accelerator from tessellated meshes.
+    // Tessellate once each in prototype space.
+    desc.protoMeshes.resize(desc.prototypes.size());
+    for (std::size_t p = 0; p < desc.prototypes.size(); ++p)
+        {
+            desc.protoMeshes[p].reserve(desc.prototypes[p].shapes.size());
+            for (const auto &shape : desc.prototypes[p].shapes)
+                {
+                    MeshDesc md = buildMesh(shape, LUX_NO_LIGHT);
+                    summary_.triangleCount += static_cast<int>(md.tris.size());
+                    desc.protoMeshes[p].push_back(std::move(md));
+                }
+        }
+
+    // Size the local texture table for every static or instanced.
+    {
+        std::size_t placementCount = desc.meshes.size();
+        for (const InstanceDesc &inst : desc.instances)
+            {
+                const std::size_t pp = inst.prototype;
+                if (pp < desc.protoMeshes.size())
+                    placementCount += desc.protoMeshes[pp].size();
+            }
+        geomXforms_.Resize(placementCount);
+    }
+    // Static local texture xforms.
+    for (std::size_t mi = 0; mi < desc.meshes.size(); ++mi)
+        geomXforms_.Set(mi, desc.meshes[mi].toWorld);
+
+    // Site material override indexed by P.
+    std::vector<std::uint32_t> placementMat(
+        geomXforms_.Records(), kNoOverride);
+    {
+        std::uint32_t P = static_cast<std::uint32_t>(desc.meshes.size());
+        for (const InstanceDesc &inst : desc.instances)
+            {
+                const std::size_t pp = inst.prototype;
+                const std::size_t n
+                    = (pp < desc.protoMeshes.size())
+                          ? desc.protoMeshes[pp].size()
+                          : 0u;
+                const std::uint32_t ovr
+                    = inst.material.valid()
+                          ? ClampPackedID(resolveMatID(inst.material),
+                                          "material")
+                          : kNoOverride;
+                for (std::size_t j = 0; j < n; ++j)
+                    placementMat[P + j] = ovr;
+                P += static_cast<std::uint32_t>(n);
+            }
+    }
+
+    // Build Embree accelerator (static meshes + native instances).
     embree_ = std::make_unique<EmbreeScene>();
-    embree_->BuildFromMeshes(desc.meshes);
+    embree_->BuildPlaced(desc.meshes, desc.protoMeshes, desc.instances,
+                         geomXforms_, liftXforms_, placementMat);
     worldBound_ = embree_->WorldBound();
 
     // All media are registered.
