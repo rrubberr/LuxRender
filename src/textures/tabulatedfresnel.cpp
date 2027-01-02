@@ -151,6 +151,9 @@ ParseSopra(const std::string &filename, std::vector<float> *wlOut,
            std::vector<float> *nOut, std::vector<float> *kOut)
 {
     std::ifstream fs(filename.c_str());
+    // A missing or empty filename is not an error here.
+    if (!fs.is_open())
+        return false;
     std::string line;
     if (!std::getline(fs, line).good())
         {
