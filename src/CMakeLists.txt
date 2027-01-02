@@ -134,6 +134,14 @@ ADD_LIBRARY(lux2 SHARED
 	${LUX2_CORE_SRC}
 )
 
+# core/blender_noise.* is a port of legacy Blender noise for compatibility.
+set_source_files_properties(
+    core/blender_noise.cpp
+    textures/blender_texlib.cpp
+    textures/blender_base.cpp
+    PROPERTIES COMPILE_OPTIONS "-ffp-contract=off"
+)
+
 TARGET_INCLUDE_DIRECTORIES(lux2 PUBLIC
 	${CMAKE_CURRENT_SOURCE_DIR}
 	${CMAKE_CURRENT_BINARY_DIR}

@@ -244,6 +244,12 @@ add_lux2_check(
 )
 
 add_lux2_check(
+	NAME lux2blendernoisecheck
+	SOURCES blender_noise_check.cpp
+	LINKS lux2 Threads::Threads
+)
+
+add_lux2_check(
 	NAME lux2noisefamilycheck
 	SOURCES noise_family_check.cpp
 	LINKS lux2 Threads::Threads
